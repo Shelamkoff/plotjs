@@ -1,0 +1,165 @@
+import type { LinearScale } from './scales.js';
+import type { ResolvedStyle, SeriesStyle } from './theme.js';
+import { nonempty, positive } from './theme.js';
+
+export interface DataPoint { readonly x: number; readonly y: number | null }
+export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number }
+export interface Polyline { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
+export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }
+export interface Polygon { readonly type: 'polygon'; readonly coordinates: Float64Array; readonly color: string }
+export interface Rects { readonly type: 'rects'; readonly coordinates: Float64Array; readonly color: string }
+export type Mark = Polyline | Dots | Polygon | Rects;
+export interface SeriesContext { readonly x: LinearScale; readonly y: LinearScale; readonly style: ResolvedStyle }
+export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number }
+export interface SeriesDefinition {
+  measure?(series: SeriesSpec, style: ResolvedStyle): SeriesMeasurement;
+  build(series: SeriesSpec, context: SeriesContext): readonly Mark[];
+}
+export class SeriesRegistry {
+  readonly #definitions = new Map<string, SeriesDefinition>();
+  register(kind: string, definition: SeriesDefinition): this {
+    nonempty(kind);
+    if (this.#definitions.has(kind)) throw new Error(`Duplicate series kind: ${kind}`);
+    if (typeof definition?.build !== 'function') throw new TypeError('Invalid series definition');
+    if (definition.measure !== undefined && typeof definition.measure !== 'function') throw new TypeError('Invalid series measurement');
+    const build = definition.build.bind(definition);
+    const measure = definition.measure?.bind(definition);
+    this.#definitions.set(kind,Object.freeze(measure ? {build,measure} : {build}));
+    return this;
+  }
+  get(kind: string): SeriesDefinition {
+    const definition = this.#definitions.get(kind);
+    if (!definition) throw new Error(`Unknown series kind: ${kind}`);
+    return definition;
+  }
+}
+
+function project(data: readonly DataPoint[], start: number, end: number, context: SeriesContext): Float64Array {
+  const coordinates = new Float64Array((end-start)*2);
+  for (let i=start;i<end;i++) {
+    const p = data[i]!;
+    coordinates[(i-start)*2] = context.x.map(p.x);
+    coordinates[(i-start)*2+1] = context.y.map(p.y!);
+  }
+  return coordinates;
+}
+const line: SeriesDefinition = {
+  build(series,context) {
+    const marks: Mark[] = [];
+    let start = 0;
+    const flush = (end: number): void => {
+      if (end === start) return;
+      const coordinates = project(series.data,start,end,context);
+      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
+      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+    };
+    for(let i=0;i<series.data.length;i++) if (series.data[i]!.y === null) { flush(i); start=i+1; }
+    flush(series.data.length);
+    return marks;
+  }
+};
+const scatter: SeriesDefinition = {
+  build(series,context) {
+    let count=0;
+    for(const p of series.data) if(p.y!==null) count++;
+    if(count===0) return [];
+    const coordinates = new Float64Array(count*2);
+    let index=0;
+    for(const p of series.data) if(p.y!==null) {coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
+    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}];
+  }
+};
+function baseline(series: SeriesSpec): number {
+  const value = series.baseline ?? 0;
+  if (!Number.isFinite(value)) throw new RangeError('Baseline must be finite');
+  return value;
+}
+function baselineMeasure(series: SeriesSpec): SeriesMeasurement {
+  const base = baseline(series);
+  return { yValues: series.data.some(p => p.y !== null) ? [base] : [] };
+}
+const area: SeriesDefinition = {
+  measure: baselineMeasure,
+  build(series, context) {
+    const marks: Mark[] = [];
+    const base = series.data.some(p => p.y !== null) ? context.y.map(baseline(series)) : 0;
+    let start = 0;
+    const flush = (end: number): void => {
+      if (end === start) return;
+      const coordinates = project(series.data,start,end,context);
+      if (end-start === 1) {
+        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
+        return;
+      }
+      const polygon = new Float64Array(coordinates.length+4);
+      polygon[0] = coordinates[0]!; polygon[1] = base;
+      polygon.set(coordinates,2);
+      polygon[polygon.length-2] = coordinates[coordinates.length-2]!;
+      polygon[polygon.length-1] = base;
+      marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+    };
+    for (let i=0;i<series.data.length;i++) {
+      const p=series.data[i]!;
+      if (p.y === null) { flush(i); start=i+1; }
+      else if (i>start && p.x<series.data[i-1]!.x) throw new RangeError('Area requires nondecreasing X order within a segment');
+    }
+    flush(series.data.length);
+    return marks;
+  }
+};
+const bar: SeriesDefinition = {
+  measure(series,style) {
+    const m=baselineMeasure(series);
+    return {...m,xPadding: m.yValues!.length ? style.barWidth/2 : 0};
+  },
+  build(series,context) {
+    let count=0;
+    for (const p of series.data) if (p.y!==null) count++;
+    if (!count) return [];
+    const base=context.y.map(baseline(series)), width=context.style.barWidth;
+    const coordinates=new Float64Array(count*4);
+    let i=0;
+    for (const p of series.data) if (p.y!==null) {
+      const y=context.y.map(p.y);
+      coordinates[i++]=context.x.map(p.x)-width/2;
+      coordinates[i++]=Math.min(y,base);
+      coordinates[i++]=width;
+      coordinates[i++]=Math.abs(y-base);
+    }
+    return [{type:'rects',coordinates,color:context.style.fill}];
+  }
+};
+export function createRegistry(): SeriesRegistry {
+  return new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar);
+}
+export function validateMark(mark: Mark): void {
+  if (!(mark.coordinates instanceof Float64Array) || mark.coordinates.length%2!==0) throw new TypeError('Invalid coordinate buffer');
+  nonempty(mark.color);
+  for(const n of mark.coordinates) if(!Number.isFinite(n)) throw new RangeError('Nonfinite coordinate');
+  if(mark.type==='polyline') {positive(mark.lineWidth);if(mark.coordinates.length<4) throw new RangeError('Polyline needs two points');}
+  else if(mark.type==='dots') {positive(mark.radius);if(mark.coordinates.length<2) throw new RangeError('Dots need a point');}
+  else if(mark.type==='polygon') {if(mark.coordinates.length<6) throw new RangeError('Polygon needs three points');}
+  else if(mark.type==='rects') {
+    if(mark.coordinates.length<4||mark.coordinates.length%4!==0) throw new RangeError('Invalid rectangle buffer');
+    for(let i=0;i<mark.coordinates.length;i+=4) {
+      const x=mark.coordinates[i]!,y=mark.coordinates[i+1]!,w=mark.coordinates[i+2]!,h=mark.coordinates[i+3]!;
+      if(w<=0||h<0||!Number.isFinite(x+w)||!Number.isFinite(y+h)) throw new RangeError('Invalid rectangle extent');
+    }
+  }
+  else throw new TypeError('Unsupported mark');
+}
+
+/** Copies mutable coordinate storage; the returned mark belongs to the caller. */
+export function copyMark(mark: Mark): Mark {
+  // Allocate ordinary, independent storage even if the source is a shared view.
+  if(!(mark.coordinates instanceof Float64Array)) throw new TypeError('Invalid coordinate buffer');
+  const coordinates=new Float64Array(mark.coordinates),color=mark.color;
+  switch(mark.type) {
+    case 'polyline':return Object.freeze({type:mark.type,coordinates,color,lineWidth:mark.lineWidth});
+    case 'dots':return Object.freeze({type:mark.type,coordinates,color,radius:mark.radius});
+    case 'polygon':return Object.freeze({type:mark.type,coordinates,color});
+    case 'rects':return Object.freeze({type:mark.type,coordinates,color});
+    default:throw new TypeError('Unsupported mark');
+  }
+}

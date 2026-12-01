@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildScene, createRegistry, createChartEngine } from '../dist/index.js';
+import { createChart } from '../dist/canvas.js';
+const point = (x,y) => ({x,y});
+const series = (kind,data,extra={}) => ({id:'s',kind,data,...extra});
+const spec = (s,extra={}) => ({width:640,height:320,series:[s],...extra});
+const sample = spec(series('line',[point(0,1),point(1,2)]));
+function canvasFixture() {
+  const ctx=new Proxy({fillStyle:'#000000',font:'10px sans-serif'},{get(t,k){return k in t?t[k]:(()=>{});},set(t,k,v){if(v!=='invalid-paint'&&v!=='invalid-font')t[k]=v;return true;}});
+  return {width:300,height:150,getContext(){return ctx;}};
+}
+test('area includes baseline and separates gaps, even below zero',()=>{
+  const s=buildScene(spec(series('area',[point(0,-2),point(1,3),point(2,null),point(3,4)],{baseline:10})));
+  assert.deepEqual(s.yScale.domain,[-2,10]);
+  const [fill,line,dot]=s.marks;
+  assert.equal(fill.type,'polygon');assert.equal(line.type,'polyline');assert.equal(dot.type,'dots');
+  assert.deepEqual([...fill.coordinates],[s.xScale.map(0),s.yScale.map(10),s.xScale.map(0),s.yScale.map(-2),s.xScale.map(1),s.yScale.map(3),s.xScale.map(1),s.yScale.map(10)]);
+  assert.throws(()=>buildScene(spec(series('area',[point(2,1),point(1,2)]))),/order/i);
+  assert.deepEqual(buildScene(spec(series('area',[point(0,null)]))).yScale.domain,[0,1]);
+});
+test('bar geometry includes baseline and does not clip edge bars',()=>{
+  const s=buildScene(spec(series('bar',[point(0,-3),point(1,0),point(2,7)],{style:{barWidth:20}})));
+  assert.deepEqual(s.yScale.domain,[-3,7]);const m=s.marks[0],base=s.yScale.map(0);assert.equal(m.type,'rects');
+  assert.deepEqual([...m.coordinates],[s.plot.x,base,20,s.yScale.map(-3)-base,s.xScale.map(1)-10,base,20,0,s.plot.x+s.plot.width-20,s.yScale.map(7),20,base-s.yScale.map(7)]);
+  assert.throws(()=>buildScene(spec(series('bar',[point(1,2)],{style:{barWidth:1000}}))),/padding/i);
+});
+test('registry captures callback and scene detaches plugin buffer',()=>{
+  const buffer=new Float64Array([1,2]);const d={build(){return [{type:'dots',coordinates:buffer,color:'red',radius:1}];}};
+  const r=createRegistry().register('custom',d);d.build=()=>[];
+  const s=buildScene(spec(series('custom',[point(1,2)])),r);buffer[0]=99;
+  assert.equal(s.marks[0].coordinates[0],1);
+});
+test('invalid plugin measurements and rectangle extents fail',()=>{
+  for(const measure of [()=>({yValues:[Infinity]}),()=>({xPadding:-1}),()=>({xPadding:10000})]) {
+    const r=createRegistry().register('custom',{measure,build(){return [];}});
+    assert.throws(()=>buildScene(spec(series('custom',[])),r));
+  }
+  const r=createRegistry().register('custom',{build(){return [{type:'rects',coordinates:new Float64Array([0,0,-1,2]),color:'red'}];}});
+  assert.throws(()=>buildScene(spec(series('custom',[])),r));
+});
+test('generic engine owns renderer, snapshots scene and rejects reentry',()=>{
+  let chart,disposed=0,fail=false;
+  const renderer={render(){if(chart){assert.throws(()=>chart.destroy(),/busy/i);assert.throws(()=>chart.update(sample),/busy/i);if(fail)throw new Error('device');}},destroy(){disposed++;}};
+  chart=createChartEngine(sample,renderer);
+  const snapshot=chart.getScene();snapshot.marks[0].coordinates[0]=123;
+  assert.notEqual(chart.getScene().marks[0].coordinates[0],123);
+  chart.update({...sample,width:800});fail=true;assert.throws(()=>chart.update(sample),/device/);assert.equal(chart.getScene().width,800);
+  chart.destroy();chart.destroy();assert.equal(disposed,1);assert.throws(()=>chart.getScene(),/destroyed/i);
+});
+test('failed engine construction releases renderer',()=>{
+  let disposed=0;assert.throws(()=>createChartEngine({...sample,width:1},{render(){assert.fail();},destroy(){disposed++;}}));assert.equal(disposed,1);
+});
+test('canvas ownership and invalid paint failure are recoverable',()=>{
+  const canvas=canvasFixture();assert.throws(()=>createChart(canvas,{...sample,theme:{background:'invalid-paint'}}),/paint/i);assert.equal(canvas.width,300);
+  const chart=createChart(canvas,sample);assert.throws(()=>createChart(canvas,sample),/owned/i);
+  assert.throws(()=>chart.update({...sample,width:800,theme:{font:'invalid-font'}}),/font/i);assert.equal(canvas.width,640);assert.equal(chart.getScene().width,640);
+  chart.destroy();createChart(canvas,sample).destroy();
+});
+test('canvas renders filled area and rectangle marks, not accidental scatter paths',()=>{
+  const calls=[];
+  const ctx=new Proxy({}, {get(t,k){return k in t?t[k]:(...args)=>calls.push([k,...args]);},set(t,k,v){t[k]=v;return true;}});
+  const canvas={width:1,height:1,getContext(){return ctx;}};
+  const chart=createChart(canvas,spec(series('area',[point(0,-1),point(1,2)])));
+  assert.ok(calls.some(c=>c[0]==='closePath'));assert.ok(calls.some(c=>c[0]==='fill'));assert.ok(!calls.some(c=>c[0]==='arc'));
+  calls.length=0;chart.update(spec(series('bar',[point(0,-1),point(1,2)])));
+  const rects=calls.filter(c=>c[0]==='fillRect');const coords=chart.getScene().marks[0].coordinates;
+  assert.deepEqual(rects.slice(1).map(c=>c.slice(1)),[[...coords.slice(0,4)],[...coords.slice(4)]]);
+  chart.destroy();
+});
+test('format callbacks cannot reenter an update, and cleanup failures are terminal',()=>{
+  const renderer={render(){},destroy(){throw Error('cleanup');}};
+  const chart=createChartEngine(sample,renderer);
+  chart.update({...sample,xAxis:{format(n){assert.throws(()=>chart.update(sample),/busy/);assert.throws(()=>chart.destroy(),/busy/);return String(n);}}});
+  assert.throws(()=>chart.destroy(),/cleanup/);chart.destroy();assert.throws(()=>chart.getScene(),/destroyed/);
+});
+test('non-Float64 plugin buffers do not become valid by copying',()=>{
+  const r=createRegistry().register('array',{build(){return [{type:'dots',coordinates:[1,2],radius:1,color:'red'}];}});
+  assert.throws(()=>buildScene(spec(series('array',[])),r),/coordinate buffer/);
+});
+test('same-paint sentinel values remain valid',()=>{
+  const canvas=canvasFixture();
+  createChart(canvas,{...sample,theme:{background:'#010203',foreground:'#040506',font:'10px sans-serif'}}).destroy();
+});

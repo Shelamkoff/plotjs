@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><pre id="result"></pre><script type="module">
+import {buildScene, darkTheme} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+try {
+ const canvas=document.querySelector('#chart');
+ const config={width:400,height:240,theme:darkTheme,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:null},{x:2,y:2}]},{id:'b',kind:'scatter',data:[{x:1,y:1}],style:{fill:'#ff0000',radius:6}}]};
+ const chart=createChart(canvas,config,{pixelRatio:2});
+ check(canvas.width===800 && canvas.height===480,'DPR sizing');
+ const {xScale,yScale}=chart.getScene();
+ const px=canvas.getContext('2d').getImageData(Math.round(xScale.map(1)*2),Math.round(yScale.map(1)*2),1,1).data;
+ check(px[0]===255&&px[1]===0&&px[2]===0&&px[3]===255,'Expected red interior scatter point');
+ const old=chart.getScene();try{chart.update({...config,width:0});throw Error('Expected invalid update');}catch(e){check(e instanceof RangeError,'Unexpected update failure');}
+ check(chart.getScene().width===old.width&&canvas.width===800,'Invalid update changed scene or backing size');
+ chart.update({...config,series:[]});check(chart.getScene().marks.length===0,'Update failed');
+ const bars={width:400,height:240,theme:darkTheme,series:[{id:'bars',kind:'bar',data:[{x:0,y:-4},{x:1,y:5}],style:{fill:'#00ff00',barWidth:20}}]};
+ chart.update(bars);
+ const bs=chart.getScene(), xy=bs.marks[0].coordinates;
+ const pixel=canvas.getContext('2d').getImageData(Math.round((xy[0]+xy[2]/2)*2),Math.round((xy[1]+xy[3]/2)*2),1,1).data;
+ check(pixel[0]===0&&pixel[1]===255&&pixel[2]===0,'Expected green bar interior');
+ try{chart.update({...bars,theme:{background:'definitely-invalid-color'}});throw Error('Expected invalid paint');}catch(e){check(e instanceof TypeError,'Unexpected paint failure');}
+ chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
+ check(buildScene(config).marks.length===3,'Gap rendering failed');
+ document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
+}catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
+</script></body></html>

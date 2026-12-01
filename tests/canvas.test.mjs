@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildScene } from '../dist/index.js';
+import { renderCanvas, createChart } from '../dist/canvas.js';
+
+const spec = (extra={}) => ({width:640,height:320,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:1},{x:2,y:null},{x:3,y:3}]}],...extra});
+function fixture() {
+  const calls=[];
+  const context = new Proxy({}, {get(target,key){if(key in target)return target[key];return (...args)=>calls.push([key,...args]);},set(target,key,value){calls.push([key,value]);target[key]=value;return true;}});
+  return {calls,canvas:{width:300,height:150,getContext(type){assert.equal(type,'2d');return context;}}};
+}
+test('canvas applies DPR and clips data marks, balances save/restore',()=>{
+  const {canvas,calls}=fixture();const s=buildScene(spec());renderCanvas(canvas,s,2);
+  assert.equal(canvas.width,1280);assert.equal(canvas.height,640);
+  assert.ok(calls.some(c=>c[0]==='setTransform'&&c[1]===2&&c[4]===2));
+  const clip=calls.findIndex(c=>c[0]==='clip');assert.ok(clip>0);
+  assert.ok(calls.slice(clip).some(c=>c[0]==='arc'));
+  assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+});
+test('backing allocation is checked before modifying canvas',()=>{
+  const {canvas,calls}=fixture();const s=buildScene(spec());
+  for(const dpr of [0,NaN,Infinity,100])assert.throws(()=>renderCanvas(canvas,s,dpr),RangeError);
+  assert.throws(()=>renderCanvas(canvas,buildScene(spec({width:5000,height:5000})),1),RangeError);
+  assert.equal(canvas.width,300);assert.equal(canvas.height,150);assert.equal(calls.length,0);
+});
+test('invalid update preserves scene and canvas; destroy is idempotent',()=>{
+  const {canvas,calls}=fixture();const chart=createChart(canvas,spec());const old=chart.getScene();const n=calls.length;
+  assert.throws(()=>chart.update(spec({width:1})));assert.deepEqual(chart.getScene(),old);assert.equal(calls.length,n);assert.equal(canvas.width,640);
+  chart.update(spec({width:800}));assert.equal(chart.getScene().width,800);assert.equal(canvas.width,800);
+  chart.destroy();chart.destroy();assert.throws(()=>chart.update(spec()));assert.throws(()=>chart.getScene());assert.equal(canvas.width,800);
+});
+test('missing Canvas context is reported',()=>{
+  const canvas={width:10,height:10,getContext(){return null;}};
+  assert.throws(()=>createChart(canvas,spec()),/context/i);assert.equal(canvas.width,10);
+});
+test('render failure does not commit new scene and restores state',()=>{
+  const {canvas}=fixture();const ctx=canvas.getContext('2d');const chart=createChart(canvas,spec());const old=chart.getScene();
+  let saves=0,restores=0;ctx.save=()=>saves++;ctx.restore=()=>restores++;ctx.stroke=()=>{throw new Error('device failure');};
+  assert.throws(()=>chart.update(spec({width:700})),/device failure/);assert.deepEqual(chart.getScene(),old);assert.equal(saves,restores);
+});
+test('canvas rejects nonfinite transforms before changing backing size',()=>{
+  const {canvas,calls}=fixture();
+  const s=buildScene(spec({width:Number.MIN_VALUE,height:Number.MIN_VALUE,insets:{left:0,right:0,top:0,bottom:0},series:[]}));
+  assert.throws(()=>renderCanvas(canvas,s),RangeError);
+  assert.equal(canvas.width,300);assert.equal(calls.length,0);
+});
