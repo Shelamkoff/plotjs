@@ -85,7 +85,7 @@ test('streamed hit targets retain exact data and current local indices after evi
  const incremental=countMaps(()=>chart.update(next)),full=countMaps(()=>buildScene(next));
  assert.ok(incremental<full/10,`${incremental} vs ${full}`);
  const before=old.hitTargets.find(t=>t.source.pointIndex===20),after=r.scene.hitTargets.find(t=>t.source.pointIndex===17);
- assert.equal(after.source.point,before.source.point);assert.equal(after.geometry,before.geometry);
+ assert.deepEqual(after.source.point,before.source.point);assert.deepEqual(after.geometry,before.geometry);
  assert.equal(after.source.pointIndex,17);assert.equal(before.source.pointIndex,20);
  assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
 });
@@ -100,11 +100,11 @@ test('streamed hit shape changes between singleton dot and polyline, and indices
   }chart.destroy();
  }
 });
-test('append without eviction preserves retained hit object identity when shape is unchanged',()=>{
+test('append without eviction preserves retained hit values and unchanged mark identity',()=>{
  const ring=new RingBuffer(12);ring.appendMany([{x:1,y:1},{x:2,y:null},{x:3,y:3},{x:4,y:4}]);
  const r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),{hitTesting:true}),r),old=r.scene;
  ring.append({x:5,y:5});const next=cfg(ring.snapshot(),{hitTesting:true});chart.update(next);
- assert.equal(r.scene.hitTargets[0],old.hitTargets[0]);assert.equal(r.scene.hitTargets[1],old.hitTargets[1]);assert.equal(r.scene.marks[0],old.marks[0]);
+ assert.deepEqual(r.scene.hitTargets[0],old.hitTargets[0]);assert.deepEqual(r.scene.hitTargets[1],old.hitTargets[1]);assert.equal(r.scene.marks[0],old.marks[0]);
  assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
 });
 test('heavily fragmented snapshots fall back without losing points or gap boundaries',()=>{

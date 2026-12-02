@@ -34,3 +34,7 @@ Fixed-capacity mutable streaming ingestion with atomically validated batches and
 - Alpha.23: overlapping ring snapshots also reuse whole non-null native Line runs, project only new vertices in changed runs, handle singleton/line transitions, and preserve exact hit sources with snapshot-relative indices after eviction. Highly fragmented sources without run tables, sampling and culling fall back to full builds. Hit list assembly and changed-stream spatial index construction remain O(n). See [streaming geometry](stream-geometry-contract.md).
 
 - Alpha.24: lazily update native ring-backed Line hit grids using immutable copy-on-write buckets and stable dense hit ordinals across FIFO updates. Unchanged plot and geometry dependencies, chronological overlap and sufficient retained hits are required. High churn, large density changes and other ineligible cases rebuild. Scene hit assembly and snapshot copying still cost O(n). See [streaming hit testing](stream-hit-contract.md).
+
+## Compact hit records
+
+Cached Cartesian scenes keep ordered indexed hit ranges. Native unsampled/unculled ring-backed Line ranges with bounded run metadata store run spans and current committed mark/source references instead of per-vertex records. The engine resolves a winning hit on demand; `getFrame()` and grid construction do not flatten hit ranges. Public `hitTargets` is an ordinary immutable array on first read, and standalone builds remain eager. See [compact hit storage](compact-hit-contract.md).

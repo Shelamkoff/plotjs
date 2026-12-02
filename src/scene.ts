@@ -10,6 +10,8 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
+import {HitList,arrayHits,lineHits} from './hit-storage.js';
+import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
@@ -238,37 +240,45 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
   const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
-  const marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
+  const marks:Mark[]=[],ranges:HitRange[]=[],hitTesting=spec.hitTesting===true;
+  // Standalone builds retain the original eager, single-array path.
+  const directHits=!cache&&hitTesting?[] as HitTarget[]:undefined;
+  let hitCount=0;
   const geometry=new Map<string,GeometryEntry>();
   for(const {series,definition,style,plan} of definitions) {
-    const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTargets?{hitTesting:true}:{})});
     const prepared=barPlan?.bars.get(series.id);
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)
-      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTargets!==undefined):undefined;
+      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
+    const streamSource=key&&hitTesting&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined&&isRingSnapshot(series.data)?series.data:undefined;
+    const runs=streamSource?columnarSummary(streamSource).runs:undefined;
+    const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTesting&&runs===undefined?{hitTesting:true}:{})});
     const old=key&&previous?.geometry.get(series.id);
-    const markStart=marks.length,hitStart=hitTargets?.length??0;
+    const markStart=marks.length,hitStart=hitCount;
     const reused=key&&old&&sameGeometryKey(key,old.key);
+    let range:HitRange|undefined;
     if(reused) {
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
-      if(hitTargets)for(let i=old.hitStart;i<old.hitEnd;i++)hitTargets.push(previous!.scene.hitTargets![i]!);
+      if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
       const extended=key&&old&&previous&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined
-        ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal,series.id):undefined;
+        ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal):undefined;
+      const targets:HitTarget[]=directHits??[];
       if(extended){
-        for(const mark of extended.marks)marks.push(mark);
-        if(hitTargets)for(const hit of extended.hits)hitTargets.push(hit);
+        for(const mark of extended)marks.push(mark);
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Validate the detached buffer rather than a potentially shared input view.
         const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
-        if(hitTargets)collectCartesianHits(hitTargets,copy,'pointIndices' in mark?mark.pointIndices:undefined,series);
+        if(hitTesting&&runs===undefined)collectCartesianHits(targets,copy,'pointIndices' in mark?mark.pointIndices:undefined,series);
         marks.push(copy);
       }
+      if(hitTesting&&!directHits)range=streamSource&&runs!==undefined?lineHits(streamSource,series.id,runs,marks.slice(markStart)):arrayHits(targets);
     }
-    if(key){
-      const streamSource=hitTargets&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined&&isRingSnapshot(series.data)?series.data:undefined;
-      geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitTargets?.length??0,...(streamSource?{streamSource}:{})});
-    }
+    if(range){ranges.push(range);hitCount+=range.length;}
+    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource}:{})});
   }
-  const scene:Scene=Object.freeze({coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
-  return {scene,geometry};
+  const hits=cache&&hitTesting?new HitList(ranges):undefined;
+  const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};
+  if(directHits)Object.defineProperty(scene,'hitTargets',{enumerable:true,value:Object.freeze(directHits)});
+  else if(hits)Object.defineProperty(scene,'hitTargets',{enumerable:true,get:()=>hits.materialize()});
+  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{})};
 }

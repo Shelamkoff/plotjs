@@ -4,37 +4,18 @@ import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
 import type {Dots,Polyline,SeriesContext} from './series.js';
-import type {HitGeometry,HitTarget} from './hit.js';
-
 type LineMark=Polyline|Dots;
-interface ExtendedLine {readonly marks:readonly LineMark[];readonly hits:readonly HitTarget[]}
-function geometry(mark:LineMark,index:number):HitGeometry {
-  const x=mark.coordinates[index*2]!,y=mark.coordinates[index*2+1]!;
-  return Object.freeze(mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y});
-}
-function retainedHit(target:HitTarget,index:number,mark:LineMark,vertex:number):HitTarget {
-  // Every retained target belongs to the same native line series. Only its
-  // window-relative index or singleton geometry may have changed.
-  const source=target.source;
-  if(source.kind!=='cartesian')throw new Error('Invalid committed line hit');
-  const sameIndex=source.pointIndex===index,sameShape=target.geometry.kind===(mark.type==='dots'?'circle':'point');
-  if(sameIndex&&sameShape)return target;
-  return Object.freeze({source:sameIndex?source:Object.freeze({kind:'cartesian',seriesId:source.seriesId,pointIndex:index,point:source.point}),geometry:sameShape?target.geometry:geometry(mark,vertex)});
-}
-
 /** Internal: reuse retained native line runs; no mutation of the committed frame.
  * Undefined means the caller must perform a complete build. */
-export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,seriesId:string):ExtendedLine|undefined {
+export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly LineMark[]|undefined {
   const source=old.key[0];
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
   const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
   if(!oldRuns||!runs||old.markEnd-old.markStart!==oldRuns.length)return undefined;
-  const previousHits=previous.hitTargets;
-  if(context.hitTesting&&!previousHits)return undefined;
-  const {offset,count}=overlap,marks:LineMark[]=[],hits:HitTarget[]=[];
-  let oldRunIndex=0,oldHitStart=old.hitStart;
+  const {offset,count}=overlap,marks:LineMark[]=[];
+  let oldRunIndex=0;
   for(const run of runs){
     const {start,end}=run,length=end-start,retained=Math.max(0,Math.min(end,count)-start);
     let prior:LineMark|undefined,from=0;
@@ -43,7 +24,7 @@ export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:Geome
       // interval. Advancing monotonically is linear in the number of runs.
       const originalStart=start+offset;
       while(oldRunIndex<oldRuns.length&&oldRuns[oldRunIndex]!.end<=originalStart){
-        const skipped=oldRuns[oldRunIndex++]!;oldHitStart+=skipped.end-skipped.start;
+        oldRunIndex++;
       }
       const original=oldRuns[oldRunIndex],mark=previous.marks[old.markStart+oldRunIndex];
       if(!original||original.start>originalStart||original.end<originalStart+retained||
@@ -64,13 +45,6 @@ export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:Geome
       mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
     }
     marks.push(mark);
-    if(context.hitTesting){
-      for(let j=0;j<retained;j++)hits.push(retainedHit(previousHits![oldHitStart+from+j]!,start+j,mark,j));
-      for(let j=retained;j<length;j++){
-        const pointIndex=start+j,point=Object.freeze(data.at(pointIndex)!);
-        hits.push(Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point}),geometry:geometry(mark,j)}));
-      }
-    }
   }
-  return {marks,hits};
+  return marks;
 }

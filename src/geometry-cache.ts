@@ -3,6 +3,7 @@ import type {ResolvedStyle} from './theme.js';
 import type {AxisView} from './viewport.js';
 import type {Scene} from './scene.js';
 import type {ColumnarData} from './data.js';
+import type {HitList} from './hit-storage.js';
 
 /** Internal: a range in the committed scene, not an additional geometry copy. */
 export interface GeometryEntry {
@@ -14,6 +15,7 @@ export interface GeometryEntry {
 export interface CartesianBuild {
   readonly scene:Scene;
   readonly geometry:ReadonlyMap<string,GeometryEntry>;
+  readonly hits?:HitList;
 }
 
 /** Snapshot scalar dependencies rather than retaining mutable option objects. */

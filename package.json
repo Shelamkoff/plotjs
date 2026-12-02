@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.24",
+  "version": "0.1.0-alpha.25",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -47,7 +47,8 @@
     "benchmark:stream-runs": "npm run build && node benchmarks/stream-runs.mjs",
     "benchmark:snapshot": "npm run build && node benchmarks/snapshot.mjs",
     "benchmark:ring-summary": "npm run build && node benchmarks/ring-summary.mjs",
-    "benchmark:stream-hit": "npm run build && node benchmarks/stream-hit.mjs"
+    "benchmark:stream-hit": "npm run build && node benchmarks/stream-hit.mjs",
+    "benchmark:compact-hits": "npm run build && node --expose-gc benchmarks/compact-hits.mjs"
   },
   "engines": {
     "node": ">=22"

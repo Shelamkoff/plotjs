@@ -33,7 +33,7 @@ export class ChartEventError extends AggregateError {
 }
 function frameOf(scene:RenderScene):ChartFrame {
   const {width,height,plot,coordinateSystem,theme,legend}=scene;
-  return Object.freeze({width,height,plot,coordinateSystem,theme,legend,hitTesting:scene.hitTargets!==undefined,...(scene.coordinateSystem==='cartesian'?{navigation:scene.navigation}:{})});
+  return Object.freeze({width,height,plot,coordinateSystem,theme,legend,hitTesting:'hitTargets' in scene,...(scene.coordinateSystem==='cartesian'?{navigation:scene.navigation}:{})});
 }
 export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   /** Detached snapshot; copies all geometry buffers. O(total geometry). */
