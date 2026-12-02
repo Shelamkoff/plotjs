@@ -1,4 +1,4 @@
-import { extent, LinearScale, LogScale, TimeScale, validateEpoch, validateTickCount } from './scales.js';
+import { extent, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
@@ -8,12 +8,14 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
+import { resolveAxisView, projectionScale } from './viewport.js';
+import type { AxisView, CartesianNavigation } from './viewport.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 interface AxisLabels { readonly ticks?: number; readonly format?: (value: number) => string }
-export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds }
-export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never }
+export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds; readonly viewport?: Bounds }
+export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never; readonly viewport?: Bounds }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
 /** Additional logical value axis; primary is reserved for ChartSpec.yAxis. */
 export interface NamedValueAxisSpec extends AxisSpec { readonly id: string; readonly offset?: number }
@@ -30,7 +32,7 @@ export interface ChartSpec { readonly hitTesting?: boolean; readonly orientation
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
 export interface LegendItem {readonly id:string;readonly label:string;readonly kind:string;readonly color:string}
 export interface SceneBase { readonly legend:readonly LegendItem[]; readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
-export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
+export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly navigation:CartesianNavigation; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
 
 export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=false): PlotRect {
   positive(spec.width);positive(spec.height);
@@ -69,7 +71,7 @@ function axisTicks(scale:NumericScale,spec:AxisLabels,values:readonly number[],d
   for(const label of labels) if(typeof label!=='string') throw new TypeError('Axis formatter must return a string');
   return Object.freeze(values.map((value,i)=>Object.freeze({value,position:scale.map(value),label:labels[i]!})));
 }
-function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[]} {
+function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
   const kind=spec.scale??'linear';
   if(kind!=='linear'&&kind!=='log'&&kind!=='time')throw new TypeError('Unknown numeric scale');
   let domain=spec.domain;
@@ -91,21 +93,22 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{sca
       else domain=[Math.max(-8_640_000_000_000_000,min-1),Math.min(8_640_000_000_000_000,min+1)];
     }
   }
-  const scale=kind==='log'?new LogScale(domain,range):kind==='time'?new TimeScale(domain,range):new LinearScale(domain,range);
+  const {scale,view}=resolveAxisView(kind,domain,range,spec.viewport);
   const ticks=axisTicks(scale,spec,scale.ticks(spec.ticks??5),kind==='time'?v=>new Date(v).toISOString():defaultFormat);
-  return {scale,ticks};
+  return {scale,ticks,view};
 }
-function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[]} {
+function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
   if(spec.domain!==undefined)throw new TypeError('Category axes do not support explicit domains');
   if(!Array.isArray(spec.categories)||spec.categories.length===0)throw new TypeError('Categories must be a nonempty array');
   const labels=Array.from(spec.categories,nonempty);
   if(new Set(labels).size!==labels.length)throw new TypeError('Duplicate category label');
   for(const value of source)if(!Number.isInteger(value)||value<0||value>=labels.length)throw new RangeError('Unknown category index');
   const count=spec.ticks??5;validateTickCount(count);
-  const n=Math.min(count,labels.length),indices:number[]=[];
-  for(let i=0;i<n;i++)indices.push(n===1?0:Math.round(i*(labels.length-1)/(n-1)));
-  const scale=new LinearScale([-0.5,labels.length-0.5],range);
-  return {scale,ticks:axisTicks(scale,spec,indices,v=>labels[v]!)};
+  const {scale,view}=resolveAxisView('category',[-0.5,labels.length-0.5],range,spec.viewport);
+  const first=Math.max(0,Math.ceil(scale.domain[0])),last=Math.min(labels.length-1,Math.floor(scale.domain[1]));
+  const n=Math.min(count,Math.max(0,last-first+1)),indices:number[]=[];
+  for(let i=0;i<n;i++)indices.push(n===1?first:first+Math.round(i*(last-first)/(n-1)));
+  return {scale,view,ticks:axisTicks(scale,spec,indices,v=>labels[v]!)};
 }
 /** Transpose owned logical geometry into physical screen coordinates. */
 function transpose(mark: Mark): void {
@@ -178,27 +181,33 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     plan.padding=Math.max(plan.padding,yp);
     for(const v of m.yValues??[]) plan.extraValues.push(v);
   }
+  if(spec.xAxis?.viewport!==undefined)xPadding=0;
   const start=(horizontal?plot.y:plot.x)+xPadding;
   const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
   if(!(start<end)) throw new RangeError('X padding exhausts plot width');
   const xAxis=spec.xAxis??{};
-  const {scale:xScale,ticks:xTicks}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
+  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
   const axes=new Map<string, ValueAxis>();
+  const valueViews=new Map<string,AxisView>();
   for(const plan of plans.values()) {
     const primary=plan.id==='primary';
+    if(plan.spec.viewport!==undefined)plan.padding=0;
     const yStart=(horizontal?plot.x:plot.y)+plan.padding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-plan.padding;
     if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
     function* yValues():Iterable<number> {yield* values(plan.series,'y');yield* plan.extraValues;}
-    const {scale,ticks}=continuousAxis(plan.spec,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
+    const {scale,ticks,view}=continuousAxis(plan.spec,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
     const side=primary?(horizontal?'bottom':'left'):(horizontal?'top':'right');
     const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
     if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
     axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks}));
+    valueViews.set(plan.id,view);
   }
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
+  const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
+  const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
   const marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
   for(const {series,definition,style,plan} of definitions) {
-    const context=Object.freeze({x:xScale,y:axes.get(plan.id)!.scale,style,...(hitTargets?{hitTesting:true}:{})});
+    const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTargets?{hitTesting:true}:{})});
     const prepared=barPlan?.bars.get(series.id);
     for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
       // Validate the detached buffer rather than a potentially shared input view.
@@ -207,5 +216,5 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
       marks.push(copy);
     }
   }
-  return Object.freeze({coordinateSystem:'cartesian',legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
+  return Object.freeze({coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

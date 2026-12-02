@@ -15,3 +15,6 @@ export type { RadialChartSpec, RadialDatum, RadialSlice, RadialScene, RenderScen
 export { NO_POINT } from './series.js';
 export { createHitIndex } from './hit.js';
 export type { HitIndex, HitTarget, HitResult, HitSource, HitGeometry } from './hit.js';
+
+export {zoomViewport,panViewport} from './viewport.js';
+export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation} from './viewport.js';

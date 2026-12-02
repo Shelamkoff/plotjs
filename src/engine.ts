@@ -9,6 +9,7 @@ import type { HitIndex, HitResult } from './hit.js';
 import { EventHub } from './events.js';
 import type { LegendItem, PlotRect } from './scene.js';
 import type { Theme } from './theme.js';
+import type { CartesianNavigation } from './viewport.js';
 
 /** A trusted synchronous rendering strategy, exclusively owned by an engine. */
 export interface Renderer<S extends RenderScene=Scene> {
@@ -18,7 +19,7 @@ export interface Renderer<S extends RenderScene=Scene> {
 export interface ChartFrame {
   readonly width:number;readonly height:number;readonly plot:PlotRect;
   readonly coordinateSystem:RenderScene['coordinateSystem'];readonly theme:Theme;
-  readonly legend:readonly LegendItem[];readonly hitTesting:boolean;
+  readonly legend:readonly LegendItem[];readonly hitTesting:boolean;readonly navigation?:CartesianNavigation;
 }
 export interface ChartEvents {
   readonly update:{readonly type:'update';readonly frame:ChartFrame};
@@ -30,7 +31,7 @@ export class ChartEventError extends AggregateError {
 }
 function frameOf(scene:RenderScene):ChartFrame {
   const {width,height,plot,coordinateSystem,theme,legend}=scene;
-  return Object.freeze({width,height,plot,coordinateSystem,theme,legend,hitTesting:scene.hitTargets!==undefined});
+  return Object.freeze({width,height,plot,coordinateSystem,theme,legend,hitTesting:scene.hitTargets!==undefined,...(scene.coordinateSystem==='cartesian'?{navigation:scene.navigation}:{})});
 }
 export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   /** Detached snapshot; copies all geometry buffers. O(total geometry). */
