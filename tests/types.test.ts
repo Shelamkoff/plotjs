@@ -95,3 +95,11 @@ pickable.update(appendSeriesData(columnSpec,'a',columnar));
 new ColumnarData({x:new Float32Array(1),y:new Float64Array(1)});
 // @ts-expect-error backing storage is not exposed
 columnar.x.fill(0);
+
+import {sampleIndices} from 'plotjs';
+import type {SamplingOptions} from 'plotjs';
+const sampling:SamplingOptions={algorithm:'lttb',maxPointsPerSegment:100};
+const sampled:Uint32Array=sampleIndices(columnar,sampling);
+buildScene({...cart,series:[{id:'sampled',kind:'line',data:columnar,sampling}]});
+// @ts-expect-error sampling method is a closed union
+sampleIndices(columnar,{algorithm:'mean',maxPointsPerSegment:100});

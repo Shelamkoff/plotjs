@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {buildScene, darkTheme} from '../dist/index.js';
+import {ColumnarData,buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
@@ -68,8 +68,8 @@ try {
  const interactive={...config,hitTesting:true,series:[{id:'p',label:'<b>literal</b>',kind:'scatter',data:[{x:1,y:2}],style:{radius:5}}]};
  const active=createChart(canvas,interactive,{pixelRatio:2});
  const binding=mountChartOverlay(active,canvas,root,{formatTooltip:()=>'<img src=x onerror=alert(1)>'});mountLegend(active,legendRoot,{onToggle:({id,visible})=>active.update({...interactive,hiddenIds:visible?[]:[id]})});
- const xy=active.getScene().marks[0].coordinates,rect=canvas.getBoundingClientRect();
- canvas.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.left+xy[0],clientY:rect.top+xy[1],isPrimary:true}));
+ const hoverXY=active.getScene().marks[0].coordinates,rect=canvas.getBoundingClientRect();
+ canvas.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.left+hoverXY[0],clientY:rect.top+hoverXY[1],isPrimary:true}));
  const overlay=root.querySelector('[data-plotjs-role="overlay"]'),tip=overlay.lastElementChild;
  check(!tip.hidden&&tip.textContent==='<img src=x onerror=alert(1)>'&&!tip.querySelector('img'),'Literal tooltip and mapped Canvas position');
  check(legendRoot.textContent==='<b>literal</b>'&&!legendRoot.querySelector('b'),'Literal legend');
@@ -99,6 +99,13 @@ try {
  check(middle[0]===255&&middle[1]===0&&middle[2]===0&&outside[0]===255&&outside[1]===255&&outside[2]===255,'Viewport Canvas clipping');
  check(viewSvg.getScene().marks[0].coordinates.every((v,i)=>v===coords[i])&&svg.querySelector('[data-plotjs-role="plot"]').getAttribute('overflow')==='hidden','Viewport SVG parity');
  viewChart.destroy();viewSvg.destroy();zoomBinding.destroy();
+ // Both real adapters receive the same reduced source geometry and pick the original peak.
+ const sampledConfig={width:400,height:240,hitTesting:true,series:[{id:'sampled',kind:'line',data:new ColumnarData({x:Float64Array.of(0,1,2,3,4),y:Float64Array.of(0,1,20,1,0)}),sampling:{algorithm:'lttb',maxPointsPerSegment:3}}]};
+ const sampledCanvas=createChart(canvas,sampledConfig),sampledSvg=createSvgChart(svg,sampledConfig);
+ const sampledScene=sampledCanvas.getScene(),sampledCoords=sampledScene.marks[0].coordinates;
+ check(sampledCoords.length===6&&sampledSvg.getScene().marks[0].coordinates.every((v,i)=>v===sampledCoords[i]),'Sampled column geometry parity');
+ check(sampledCanvas.hitTest(sampledCoords[2],sampledCoords[3],0).source.pointIndex===2&&sampledSvg.hitTest(sampledCoords[2],sampledCoords[3],0).source.point.y===20,'Original sampled peak');
+ sampledCanvas.destroy();sampledSvg.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

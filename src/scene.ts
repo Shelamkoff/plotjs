@@ -1,10 +1,11 @@
+import {validateSampling} from './sampling.js';
 import {ColumnarData,xAt,yAt} from './data.js';
 import { extent, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId, supportsSampling } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
@@ -57,7 +58,8 @@ function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): 
   if(!Array.isArray(series)) throw new TypeError('Expected series array');
   const ids = new Set<string>();
   for(const s of series) {
-    nonempty(s.id);nonempty(s.kind);registry.get(s.kind);
+    nonempty(s.id);nonempty(s.kind);const definition=registry.get(s.kind);
+    if(s.sampling!==undefined){if(!supportsSampling(definition))throw new TypeError('Sampling requires a built-in line or area');validateSampling(s.sampling);}
     if(s.label!==undefined&&typeof s.label!=='string')throw new TypeError('Series label must be a string');
     if(ids.has(s.id)) throw new Error(`Duplicate series ID: ${s.id}`);
     ids.add(s.id);

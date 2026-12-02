@@ -3,9 +3,11 @@ import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
 import {pointAt,xAt,yAt,hasY} from './data.js';
 import type {SeriesData} from './data.js';
+import {sampleSegment} from './sampling.js';
+import type {SamplingOptions} from './sampling.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
-export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: SeriesData; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
+export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: SeriesData; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number; readonly sampling?: SamplingOptions }
 // Internal canonical ID for the primary logical value axis.
 export const valueAxisId = (series: SeriesSpec): string => series.yAxis === undefined ? 'primary' : nonempty(series.yAxis);
 export type StepMode = 'before' | 'after' | 'middle';
@@ -56,8 +58,8 @@ function rangeIndices(start:number,end:number):Uint32Array {
   for(let i=0;i<indices.length;i++)indices[i]=start+i;
   return indices;
 }
-function pickIndices(context:SeriesContext,start:number,end:number):PickMapping {
-  return context.hitTesting?{pointIndices:rangeIndices(start,end)}:{};
+function pickIndices(context:SeriesContext,start:number,end:number,indices?:Uint32Array):PickMapping {
+  return context.hitTesting?{pointIndices:indices??rangeIndices(start,end)}:{};
 }
 export function nonNullIndices(series:SeriesSpec,context:SeriesContext):PickMapping {
   if(!context.hitTesting)return {};
@@ -65,11 +67,13 @@ export function nonNullIndices(series:SeriesSpec,context:SeriesContext):PickMapp
   for(let i=0;i<series.data.length;i++)if(yAt(series.data,i)!==null)indices.push(i);
   return {pointIndices:Uint32Array.from(indices)};
 }
-function project(data: SeriesData, start: number, end: number, context: SeriesContext): Float64Array {
-  const coordinates = new Float64Array((end-start)*2);
-  for (let i=start;i<end;i++) {
-    coordinates[(i-start)*2] = context.x.map(xAt(data,i));
-    coordinates[(i-start)*2+1] = context.y.map(yAt(data,i)!);
+function project(data: SeriesData, start: number, end: number, context: SeriesContext, indices?:Uint32Array): Float64Array {
+  const count=indices?.length??end-start;
+  const coordinates = new Float64Array(count*2);
+  for (let j=0;j<count;j++) {
+    const i=indices?indices[j]!:start+j;
+    coordinates[j*2] = context.x.map(xAt(data,i));
+    coordinates[j*2+1] = context.y.map(yAt(data,i)!);
   }
   return coordinates;
 }
@@ -79,9 +83,10 @@ const line: SeriesDefinition = {
     let start = 0;
     const flush = (end: number): void => {
       if (end === start) return;
-      const coordinates = project(series.data,start,end,context);
-      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});
-      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
+      const indices=sampleSegment(series.data,start,end,series.sampling);
+      const coordinates = project(series.data,start,end,context,indices);
+      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end,indices)});
+      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end,indices)});
     };
     for(let i=0;i<series.data.length;i++) if (yAt(series.data,i) === null) { flush(i); start=i+1; }
     flush(series.data.length);
@@ -191,9 +196,10 @@ const area: SeriesDefinition = {
     let start = 0;
     const flush = (end: number): void => {
       if (end === start) return;
-      const coordinates = project(series.data,start,end,context);
+      const indices=sampleSegment(series.data,start,end,series.sampling);
+      const coordinates = project(series.data,start,end,context,indices);
       if (end-start === 1) {
-        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});
+        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end,indices)});
         return;
       }
       const polygon = new Float64Array(coordinates.length+4);
@@ -202,7 +208,7 @@ const area: SeriesDefinition = {
       polygon[polygon.length-2] = coordinates[coordinates.length-2]!;
       polygon[polygon.length-1] = base;
       marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
-      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end,indices)});
     };
     for (let i=0;i<series.data.length;i++) {
       if (yAt(series.data,i) === null) { flush(i); start=i+1; }
@@ -237,12 +243,15 @@ const bar: SeriesDefinition = {
 // Composition of built-in bars is a chart-level concern. Do not silently
 // replace an independently registered extension's build implementation.
 const builtInBars = new WeakSet<SeriesDefinition>();
+const builtInSampling = new WeakSet<SeriesDefinition>();
+export function supportsSampling(definition:SeriesDefinition):boolean{return builtInSampling.has(definition);}
 export function isBuiltInBar(definition: SeriesDefinition): boolean {
   return builtInBars.has(definition);
 }
 export function createRegistry(): SeriesRegistry {
   const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar).register('step-line',stepLine).register('bubble',bubble);
   builtInBars.add(registry.get('bar'));
+  builtInSampling.add(registry.get('line'));builtInSampling.add(registry.get('area'));
   return registry;
 }
 export function validateMark(mark: Mark): void {

@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
+const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
+const make=ys=>ys.map((y,x)=>({x,y}));
+const spec=(data,kind,sampling,extra={})=>({width:400,height:300,hitTesting:true,series:[{id:'a',kind,data,...(sampling===undefined?{}:{sampling})}],...extra});
+test('min-max keeps endpoints and exact interior extrema in source order',()=>{
+ const data=make([0,5,-8,3,7,-4,1,6,2,0]);
+ assert.deepEqual([...sampleIndices(data,opts('min-max',6))],[0,2,4,5,7,9]);
+ assert.deepEqual([...sampleIndices(data,opts('min-max',4))],[0,2,4,9]);
+ assert.deepEqual([...sampleIndices(make([0,1,1,1,1,0]),opts('min-max',4))],[0,1,5]);
+});
+test('LTTB chooses the maximum triangle and uses stable earliest ties',()=>{
+ const data=make([0,1,10,1,0]);assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,4]);
+ assert.deepEqual([...sampleIndices(make([0,0,0,0,0]),opts('lttb',3))],[0,1,4]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',4))],[0,1,2,4]);
+});
+test('gaps, short segments, empty input, duplicates and extreme binary64 values',()=>{
+ for(const a of ['min-max','lttb']){
+  const data=make([null,null,1,null,2,3,null,null,4,null]);assert.deepEqual([...sampleIndices(data,opts(a,4))],[0,2,3,4,5,6,8,9]);
+  assert.deepEqual([...sampleIndices([],opts(a,4))],[]);
+  assert.deepEqual([...sampleIndices(make([null,null]),opts(a,4))],[0]);
+  const extremes=[{x:-Number.MAX_VALUE,y:-Number.MAX_VALUE},{x:-1,y:Number.MIN_VALUE},{x:0,y:Number.MAX_VALUE},{x:0,y:-1},{x:1,y:0},{x:Number.MAX_VALUE,y:0}];
+  const c=new ColumnarData({x:Float64Array.from(extremes,p=>p.x),y:Float64Array.from(extremes,p=>p.y)});
+  const sampled=[...sampleIndices(extremes,opts(a,4))];assert.equal(sampled[0],0);assert.equal(sampled.at(-1),5);assert.ok(sampled.length<=4);assert.deepEqual([...sampleIndices(c,opts(a,4))],sampled);
+ }
+});
+test('sampling is opt-in and rejects invalid settings, rows and unsupported definitions',()=>{
+ const d=make([0,1,2,3,4]);for(const o of [opts('bad',4),opts('min-max',3),opts('lttb',2),opts('lttb',3.5),opts('lttb',Infinity),null])assert.throws(()=>sampleIndices(d,o));
+ for(const data of [[{x:NaN,y:1}],[{x:0,y:Infinity}],[{x:0,y:NaN}],null,[null]])assert.throws(()=>sampleIndices(data,opts('lttb',3)));
+ for(const kind of ['bar','scatter','bubble','step-line'])assert.throws(()=>buildScene(spec(d,kind,opts('lttb',3))),/sampling/i);
+ const registry=new SeriesRegistry().register('line',{build:()=>[]});assert.throws(()=>buildScene(spec(d,'line',opts('lttb',3)),registry),/sampling/i);
+ assert.throws(()=>buildScene(spec(d,'line',opts('bad',4))));
+});
+test('line and area preserve domains, source indices, gaps and unsampled validation',()=>{
+ const d=make([1,3,10,2,1,null,4,8,-9,6,2]);
+ for(const algorithm of ['min-max','lttb'])for(const kind of ['line','area'])for(const orientation of ['vertical','horizontal']){
+  const o=opts(algorithm,4),full=buildScene(spec(d,kind,undefined,{orientation})),sampled=buildScene(spec(d,kind,o,{orientation}));
+  const expected=[...sampleIndices(d,o)].filter(i=>d[i].y!==null);
+  assert.deepEqual(sampled.xTicks,full.xTicks);assert.deepEqual(sampled.yTicks,full.yTicks);assert.deepEqual(sampled.navigation,full.navigation);
+  assert.deepEqual(sampled.hitTargets.map(t=>t.source.pointIndex),expected);assert.deepEqual(sampled.hitTargets.map(t=>t.source.point),expected.map(i=>d[i]));
+  assert.equal(sampled.marks.filter(m=>m.type==='polyline').length,2);
+  for(const t of sampled.hitTargets){const hit=createHitIndex(sampled).hitTest(t.geometry.x,t.geometry.y,0);assert.equal(hit?.source.pointIndex,t.source.pointIndex);}
+  const plain=buildScene({...spec(d,kind,o,{orientation}),hitTesting:false});assert.deepEqual(plain.marks,sampled.marks);assert.equal(plain.hitTargets,undefined);
+ }
+ assert.throws(()=>buildScene(spec([{x:0,y:0},{x:2,y:1},{x:1,y:0},{x:3,y:1},{x:4,y:0}],'area',opts('lttb',3))),/nondecreasing/);
+ assert.throws(()=>buildScene(spec(d,'line',opts('lttb',3),{yAxis:{domain:[0,10]}})),/outside fixed domain/);
+});
+
+test('seeded integer oracle verifies LTTB triangles and exact min-max bucket extrema',()=>{
+ let seed=98761;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const integer=n=>Math.floor(rand()*n);
+ const bound=(b,count,inner)=>1+Number(BigInt(b)*BigInt(inner)/BigInt(count));
+ const abs=n=>n<0n?-n:n;
+ for(let trial=0;trial<800;trial++){
+  const n=6+integer(180),data=Array.from({length:n},()=>({x:integer(201)-100,y:integer(201)-100}));
+  const budget=4+integer(n-4),inner=n-2;
+  const mm=[...sampleIndices(data,opts('min-max',budget))],count=Math.floor((budget-2)/2),expected=[0];
+  for(let b=0;b<count;b++){
+   const from=bound(b,count,inner),to=bound(b+1,count,inner),indices=Array.from({length:to-from},(_,i)=>from+i);
+   const lo=indices.reduce((a,i)=>data[i].y<data[a].y?i:a),hi=indices.reduce((a,i)=>data[i].y>data[a].y?i:a);
+   expected.push(...[...new Set([lo,hi])].sort((a,b)=>a-b));
+  }
+  expected.push(n-1);assert.deepEqual(mm,expected);
+  const ll=[...sampleIndices(data,opts('lttb',budget))],buckets=budget-2;
+  assert.equal(ll.length,budget);assert.equal(ll[0],0);assert.equal(ll.at(-1),n-1);
+  for(let b=0;b<buckets;b++){
+   const from=bound(b,buckets,inner),to=bound(b+1,buckets,inner),next=b===buckets-1?n:bound(b+2,buckets,inner);
+   const chosen=ll[b+1],a=data[ll[b]],k=BigInt(next-to);assert.ok(chosen>=from&&chosen<to);
+   let sx=0n,sy=0n;for(let i=to;i<next;i++){sx+=BigInt(data[i].x);sy+=BigInt(data[i].y);}
+   const area=i=>abs(BigInt(data[i].x-a.x)*(sy-k*BigInt(a.y))-(sx-k*BigInt(a.x))*BigInt(data[i].y-a.y));
+   let best=0n;for(let i=from;i<to;i++){const value=area(i);if(value>best)best=value;}
+   assert.equal(area(chosen),best);
+  }
+ }
+});
+test('sampling retains ordered original indices through random gaps and column input',()=>{
+ let seed=42;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ for(let trial=0;trial<200;trial++){
+  const data=Array.from({length:100},(_,i)=>({x:i,y:rand()<.25?null:rand()*1e100-5e99}));
+  const columns=new ColumnarData({x:Float64Array.from(data,p=>p.x),y:Float64Array.from(data,p=>p.y??NaN)});
+  for(const a of ['min-max','lttb']){
+   const options=opts(a,4),indices=[...sampleIndices(data,options)],selected=new Set(indices);
+   assert.deepEqual([...sampleIndices(columns,options)],indices);assert.ok(indices.every((i,j)=>j===0||i>indices[j-1]));
+   let i=0;while(i<data.length){const start=i,missing=data[i].y===null;while(i<data.length&&(data[i].y===null)===missing)i++;
+    const keep=indices.filter(j=>j>=start&&j<i);assert.ok(selected.has(start));if(missing)assert.deepEqual(keep,[start]);else{assert.ok(selected.has(i-1));assert.ok(keep.length<=4);}
+   }
+  }
+ }
+});

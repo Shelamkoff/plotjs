@@ -25,3 +25,6 @@ export type {AppendSeriesOptions} from './data-update.js';
 
 export {ColumnarData,pointAt} from './data.js';
 export type {NumericColumns,SeriesData} from './data.js';
+
+export {sampleIndices} from './sampling.js';
+export type {SamplingOptions} from './sampling.js';
