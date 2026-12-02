@@ -5,7 +5,7 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId, supportsSampling } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId, supportsSampling, supportsCulling } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
@@ -59,6 +59,7 @@ function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): 
   const ids = new Set<string>();
   for(const s of series) {
     nonempty(s.id);nonempty(s.kind);const definition=registry.get(s.kind);
+    if(s.viewportCulling!==undefined&&(typeof s.viewportCulling!=='boolean'||(s.viewportCulling&&!supportsCulling(definition))))throw new TypeError('Viewport culling requires a built-in line, area or step-line and a boolean option');
     if(s.sampling!==undefined){if(!supportsSampling(definition))throw new TypeError('Sampling requires a built-in line or area');validateSampling(s.sampling);}
     if(s.label!==undefined&&typeof s.label!=='string')throw new TypeError('Series label must be a string');
     if(ids.has(s.id)) throw new Error(`Duplicate series ID: ${s.id}`);

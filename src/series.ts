@@ -4,10 +4,11 @@ import { nonempty, positive } from './theme.js';
 import {pointAt,xAt,yAt,hasY} from './data.js';
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
+import {trimSegment} from './culling.js';
 import type {SamplingOptions} from './sampling.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
-export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: SeriesData; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number; readonly sampling?: SamplingOptions }
+export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: SeriesData; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number; readonly sampling?: SamplingOptions; readonly viewportCulling?: boolean }
 // Internal canonical ID for the primary logical value axis.
 export const valueAxisId = (series: SeriesSpec): string => series.yAxis === undefined ? 'primary' : nonempty(series.yAxis);
 export type StepMode = 'before' | 'after' | 'middle';
@@ -81,12 +82,13 @@ const line: SeriesDefinition = {
   build(series,context) {
     const marks: CartesianMark[] = [];
     let start = 0;
-    const flush = (end: number): void => {
-      if (end === start) return;
-      const indices=sampleSegment(series.data,start,end,series.sampling);
-      const coordinates = project(series.data,start,end,context,indices);
-      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end,indices)});
-      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end,indices)});
+    const flush = (runEnd: number): void => {
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+      if (end === from) return;
+      const indices=sampleSegment(series.data,from,end,series.sampling);
+      const coordinates = project(series.data,from,end,context,indices);
+      if (end-from === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end,indices)});
+      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,from,end,indices)});
     };
     for(let i=0;i<series.data.length;i++) if (yAt(series.data,i) === null) { flush(i); start=i+1; }
     flush(series.data.length);
@@ -99,18 +101,19 @@ const stepLine: SeriesDefinition = {
     if(mode!=='before'&&mode!=='after'&&mode!=='middle')throw new TypeError('Unknown step mode');
     const marks: CartesianMark[]=[];
     let start=0;
-    const flush=(end:number):void=>{
-      const count=end-start;
+    const flush=(runEnd:number):void=>{
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+      const count=end-from;
       if(count===0)return;
-      const first=pointAt(series.data,start)!;
+      const first=pointAt(series.data,from)!;
       let x0=context.x.map(first.x),y0=context.y.map(first.y!);
-      if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});return;}
+      if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end)});return;}
       const coordinates=new Float64Array(2+(count-1)*(mode==='middle'?6:4));
       coordinates[0]=x0;coordinates[1]=y0;
       const pointIndices=context.hitTesting?new Uint32Array(coordinates.length/2).fill(NO_POINT):undefined;
-      if(pointIndices)pointIndices[0]=start;
+      if(pointIndices)pointIndices[0]=from;
       let out=2;
-      for(let i=start+1;i<end;i++){
+      for(let i=from+1;i<end;i++){
         const p=pointAt(series.data,i)!,x=context.x.map(p.x),y=context.y.map(p.y!);
         if(mode==='middle'){
           const mid=x0+(x-x0)/2;
@@ -194,12 +197,13 @@ const area: SeriesDefinition = {
     const marks: CartesianMark[] = [];
     const base = hasY(series.data) ? context.y.map(baseline(series)) : 0;
     let start = 0;
-    const flush = (end: number): void => {
-      if (end === start) return;
-      const indices=sampleSegment(series.data,start,end,series.sampling);
-      const coordinates = project(series.data,start,end,context,indices);
-      if (end-start === 1) {
-        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end,indices)});
+    const flush = (runEnd: number): void => {
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+      if (end === from) return;
+      const indices=sampleSegment(series.data,from,end,series.sampling);
+      const coordinates = project(series.data,from,end,context,indices);
+      if (end-from === 1) {
+        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end,indices)});
         return;
       }
       const polygon = new Float64Array(coordinates.length+4);
@@ -208,7 +212,7 @@ const area: SeriesDefinition = {
       polygon[polygon.length-2] = coordinates[coordinates.length-2]!;
       polygon[polygon.length-1] = base;
       marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
-      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end,indices)});
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,from,end,indices)});
     };
     for (let i=0;i<series.data.length;i++) {
       if (yAt(series.data,i) === null) { flush(i); start=i+1; }
@@ -245,6 +249,8 @@ const bar: SeriesDefinition = {
 const builtInBars = new WeakSet<SeriesDefinition>();
 const builtInSampling = new WeakSet<SeriesDefinition>();
 export function supportsSampling(definition:SeriesDefinition):boolean{return builtInSampling.has(definition);}
+const builtInCulling=new WeakSet<SeriesDefinition>();
+export function supportsCulling(definition:SeriesDefinition):boolean{return builtInCulling.has(definition);}
 export function isBuiltInBar(definition: SeriesDefinition): boolean {
   return builtInBars.has(definition);
 }
@@ -252,6 +258,7 @@ export function createRegistry(): SeriesRegistry {
   const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar).register('step-line',stepLine).register('bubble',bubble);
   builtInBars.add(registry.get('bar'));
   builtInSampling.add(registry.get('line'));builtInSampling.add(registry.get('area'));
+  for(const kind of ['line','area','step-line'])builtInCulling.add(registry.get(kind));
   return registry;
 }
 export function validateMark(mark: Mark): void {

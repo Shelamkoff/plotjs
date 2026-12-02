@@ -47,9 +47,9 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, opt-in line/area sampling.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, CPU geometry culling, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, incremental rendering, viewport-aware CPU culling, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, incremental rendering, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -294,4 +294,20 @@ const series = { id: 'signal', kind: 'line', data, sampling };
 const originalIndices = sampleIndices(data, sampling);
 ```
 
-Min-max keeps the endpoints and both Y extrema of each interior index bucket. LTTB (`algorithm: 'lttb'`) approximates the shape by selecting large triangles in data space; it does not guarantee every peak or exact integral. The budget is per uninterrupted segment (minimum 4 for min-max, 3 for LTTB), not a total chart limit. Gaps remain gaps; `sampleIndices` returns the original indices including one representative null per missing run. Both renderers receive the same sampled line or area geometry. The full data still determine domains and validation, and hit testing returns exact source values for retained points only. No silent reduction: the default remains unsampled. Sampling currently works over the full data, including when a viewport is active; a narrow viewport can therefore omit detail. Disable sampling or choose a larger budget when inspecting a narrow interval. See [the sampling contract](docs/sampling-contract.md) and `npm run benchmark:sampling`.
+Min-max keeps the endpoints and both Y extrema of each interior index bucket. LTTB (`algorithm: 'lttb'`) approximates the shape by selecting large triangles in data space; it does not guarantee every peak or exact integral. The budget is per uninterrupted segment (minimum 4 for min-max, 3 for LTTB), not a total chart limit. Gaps remain gaps; `sampleIndices` returns the original indices including one representative null per missing run. Both renderers receive the same sampled line or area geometry. The full data still determine domains and validation, and hit testing returns exact source values for retained points only. No silent reduction: the default remains unsampled. By default sampling works over the full data. Enable `viewportCulling: true` on the series to sample only the retained X window (see below). Disable sampling when exact original crossing geometry is required. See [the sampling contract](docs/sampling-contract.md) and `npm run benchmark:sampling`.
+
+## Opt-in X viewport culling
+
+```typescript
+const spec = {
+  width: 800, height: 400,
+  xAxis: { domain: [0, 999_999], viewport: [400_000, 410_000] },
+  series: [{
+    id: 'signal', kind: 'line', data,
+    viewportCulling: true,
+    sampling: { algorithm: 'min-max', maxPointsPerSegment: 1_000 },
+  }],
+};
+```
+
+Culling works on built-in line, area and step-line series in both orientations. It keeps original crossing neighbors and a stroke/marker guard band; nonmonotone runs fall back to full geometry. Missing runs never join. Remove `sampling` for the unsampled crossing geometry. Domains still describe the full visible data, and hit testing returns retained original points. Full validation and extent scans remain O(n); this is not incremental rendering or arbitrary-precision clipping. See [the culling contract](docs/culling-contract.md) and `npm run benchmark:culling`.

@@ -47,6 +47,10 @@ function outsideFraction(value:number,a:number,b:number):number {
   if(Number.isFinite(span)&&Number.isFinite(delta))return delta/span;
   return (value/2-a/2)/(b/2-a/2);
 }
+/** Internal distinction: a valid source value cannot be projected finitely. */
+export class UnrepresentableProjectionError extends RangeError {
+  constructor(){super('Unrepresentable viewport projection');}
+}
 /** Internal series projection; strict public scales remain unchanged. */
 export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
   const [a,b]=scale.domain;
@@ -58,7 +62,7 @@ export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
     if(view.kind==='time'&&!Number.isInteger(value))throw new RangeError('Expected integral UTC epoch milliseconds');
     const t=log?logDelta(a,value)/span:outsideFraction(value,a,b);
     const p=c+(d-c)*t;
-    if(!Number.isFinite(p))throw new RangeError('Unrepresentable viewport projection');
+    if(!Number.isFinite(p))throw new UnrepresentableProjectionError();
     return p;
   }});
 }

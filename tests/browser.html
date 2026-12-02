@@ -106,6 +106,15 @@ try {
  check(sampledCoords.length===6&&sampledSvg.getScene().marks[0].coordinates.every((v,i)=>v===sampledCoords[i]),'Sampled column geometry parity');
  check(sampledCanvas.hitTest(sampledCoords[2],sampledCoords[3],0).source.pointIndex===2&&sampledSvg.hitTest(sampledCoords[2],sampledCoords[3],0).source.point.y===20,'Original sampled peak');
  sampledCanvas.destroy();sampledSvg.destroy();
+ const culledConfig={...viewSpec,hitTesting:true,xAxis:{domain:[0,999],viewport:[400,410]},series:[{id:'culled',kind:'line',style:{stroke:'#ff0000',lineWidth:4},viewportCulling:true,data:new ColumnarData({x:Float64Array.from({length:1000},(_,i)=>i),y:new Float64Array(1000).fill(1)})}]};
+ const culledCanvas=createChart(canvas,culledConfig,{pixelRatio:2}),culledSvg=createSvgChart(svg,culledConfig);
+ const culledScene=culledCanvas.getScene(),culledCoords=culledScene.marks[0].coordinates;
+ check(culledCoords.length===26&&culledSvg.getScene().marks[0].coordinates.every((v,i)=>v===culledCoords[i]),'Culled native geometry parity');
+ const midX=culledScene.xScale.map(405),midY=culledScene.yScale.map(1);
+ check(culledCanvas.hitTest(midX,midY,0).source.pointIndex===405&&culledSvg.hitTest(midX,midY,0).source.pointIndex===405,'Culled original source hit');
+ const cullPixel=canvas.getContext('2d').getImageData(Math.round(midX*2),Math.round(midY*2),1,1).data;
+ check(cullPixel[0]===255&&cullPixel[1]===0&&cullPixel[2]===0,'Culled line pixel');
+ culledCanvas.destroy();culledSvg.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

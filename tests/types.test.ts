@@ -103,3 +103,7 @@ const sampled:Uint32Array=sampleIndices(columnar,sampling);
 buildScene({...cart,series:[{id:'sampled',kind:'line',data:columnar,sampling}]});
 // @ts-expect-error sampling method is a closed union
 sampleIndices(columnar,{algorithm:'mean',maxPointsPerSegment:100});
+
+buildScene({...cart,series:[{id:'culled',kind:'step-line',data:columnar,viewportCulling:true}]});
+// @ts-expect-error culling is a boolean opt-in
+buildScene({...cart,series:[{id:'bad',kind:'line',data:columnar,viewportCulling:'yes'}]});
