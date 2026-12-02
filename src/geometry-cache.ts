@@ -25,3 +25,8 @@ export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:
 export function sameGeometryKey(a:readonly unknown[],b:readonly unknown[]):boolean {
   return a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
 }
+
+/** Same geometry dependencies except the immutable data identity at index zero. */
+export function sameProjectionKey(a:readonly unknown[],b:readonly unknown[]):boolean {
+  return a.length===b.length&&a.every((value,index)=>index===0||Object.is(value,b[index]));
+}

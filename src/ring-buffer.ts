@@ -2,6 +2,18 @@ import {ColumnarData} from './data.js';
 import type {SeriesData} from './data.js';
 import type {DataPoint} from './series.js';
 
+// Provenance is weakly keyed and never retains the mutable ring or old snapshots.
+interface SnapshotPosition {readonly epoch:object;readonly end:number}
+const positions=new WeakMap<ColumnarData,SnapshotPosition>();
+/** Internal: logical suffix of an earlier snapshot that survives in the later one. */
+export function snapshotOverlap(previous:ColumnarData,next:ColumnarData):{offset:number;count:number}|undefined {
+  const a=positions.get(previous),b=positions.get(next);
+  if(!a||!b||a.epoch!==b.epoch||b.end<=a.end)return undefined;
+  const start=b.end-next.length,oldStart=a.end-previous.length;
+  if(start<oldStart||start>=a.end)return undefined;
+  return {offset:start-oldStart,count:a.end-start};
+}
+
 type EncodedPoint=readonly [x:number,y:number,size:number];
 function encode(point:DataPoint|undefined):EncodedPoint {
   if(point===null||typeof point!=='object')throw new TypeError('Expected a point record');
@@ -20,6 +32,8 @@ export class RingBuffer {
   #length=0;
   #busy=false;
   #snapshot:ColumnarData|undefined;
+  #epoch:object={};
+  #end=0;
 
   constructor(capacity:number){
     if(new.target!==RingBuffer)throw new TypeError('RingBuffer does not support subclassing');
@@ -45,11 +59,17 @@ export class RingBuffer {
     this.#next=i+1===this.capacity?0:i+1;
     if(this.#length<this.capacity)this.#length++;
   }
+  #advance(count:number):void {
+    // Reset the epoch before losing integer precision, without retaining old snapshots.
+    if(count>Number.MAX_SAFE_INTEGER-this.#end){this.#epoch={};this.#end=this.#length;}
+    else this.#end+=count;
+    this.#snapshot=undefined;
+  }
   append(point:DataPoint):void {
     this.#assertIdle();this.#busy=true;
     try{
       const [x,y,size]=encode(point);
-      this.#write(x,y,size);this.#snapshot=undefined;
+      this.#write(x,y,size);this.#advance(1);
     }finally{this.#busy=false;}
   }
   /** Validate all rows, then atomically append the retained suffix. */
@@ -75,12 +95,12 @@ export class RingBuffer {
       copy(this.#x,x);copy(this.#y,y);copy(this.#size,size);
       this.#next=(next+kept)%this.capacity;
       this.#length=Math.min(this.capacity,this.#length+kept);
-      this.#snapshot=undefined;
+      this.#advance(count);
     }finally{this.#busy=false;}
   }
   clear():void {
     this.#assertIdle();if(this.#length===0)return;
-    this.#length=0;this.#next=0;this.#snapshot=undefined;
+    this.#length=0;this.#next=0;this.#epoch={};this.#end=0;this.#snapshot=undefined;
   }
   /** O(length) for a new snapshot; O(1) until the next mutation. */
   snapshot():ColumnarData {
@@ -93,6 +113,7 @@ export class RingBuffer {
       return out;
     }
     this.#snapshot=new ColumnarData({x:copy(this.#x),y:copy(this.#y),size:copy(this.#size)});
+    positions.set(this.#snapshot,{epoch:this.#epoch,end:this.#end});
     return this.#snapshot;
   }
 }

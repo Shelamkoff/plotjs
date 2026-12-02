@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.19",
+  "version": "0.1.0-alpha.20",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -42,7 +42,8 @@
     "benchmark:cache": "npm run build && node benchmarks/columnar-cache.mjs",
     "benchmark:geometry": "npm run build && node benchmarks/geometry-cache.mjs",
     "benchmark:hit-cache": "npm run build && node benchmarks/hit-cache.mjs",
-    "benchmark:ring": "npm run build && node benchmarks/ring-buffer.mjs"
+    "benchmark:ring": "npm run build && node benchmarks/ring-buffer.mjs",
+    "benchmark:stream": "npm run build && node benchmarks/stream-geometry.mjs"
   },
   "engines": {
     "node": ">=22"

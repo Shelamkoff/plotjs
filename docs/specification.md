@@ -24,3 +24,5 @@ Lazy partial spatial-index reuse for unchanged large independent columnar series
 Optional retained SVG DOM and Canvas Path2D reuse are implemented; see [retained-renderers-contract.md](retained-renderers-contract.md). Canvas raster-layer composition, dirty rectangles and append-only drawing are deferred until browser-level pixel correctness and memory costs are verified.
 
 Fixed-capacity mutable streaming ingestion with atomically validated batches and immutable columnar publication is implemented; see [ring-buffer-contract.md](ring-buffer-contract.md). Snapshots still copy retained history, and streaming append/eviction geometry and automatically scheduled publication remain deferred.
+
+- Alpha.20: reuse retained native Line coordinates across overlapping immutable ring snapshots under unchanged projection dependencies. See [streaming geometry contract](stream-geometry-contract.md). Other series, discontinuous lines, hit testing, sampling and viewport culling retain full projection.
