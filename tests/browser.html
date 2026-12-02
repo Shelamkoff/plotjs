@@ -45,7 +45,7 @@ try {
  const multiSvg=createSvgChart(svg,multi);
  check([...svg.querySelectorAll('text')].some(node=>node.textContent==='100%'&&Number(node.getAttribute('x'))===rate.position+ms.theme.tickGap),'SVG secondary label');
  multiSvg.destroy();
- const donut={width:400,height:240,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
+ const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);
  const radialScene=donutCanvas.getScene(),[cx,cy,inner,outer]=radialScene.marks[0].coordinates;
  const context=canvas.getContext('2d');
@@ -56,6 +56,9 @@ try {
  check(svg.querySelectorAll('[data-plotjs-role="sector"]').length===1&&!svg.querySelector('[data-plotjs-role="axes"]'),'SVG radial scene');
  const sector=svg.querySelector('[data-plotjs-role="sector"]');
  check(sector.isPointInFill(new DOMPoint(cx+(inner+outer)/2,cy))&&!sector.isPointInFill(new DOMPoint(cx,cy)),'SVG donut hole and ring');
+ check(donutCanvas.hitTest(cx,cy,0)===undefined&&donutSvg.hitTest(cx,cy,0)===undefined,'Donut picking excludes hole');
+ check(donutCanvas.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','Canvas donut hit');
+ check(donutSvg.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','SVG donut hit');
  donutCanvas.destroy();donutSvg.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}

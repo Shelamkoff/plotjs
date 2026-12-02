@@ -7,17 +7,19 @@ export interface SeriesSpec { readonly id: string; readonly kind: string; readon
 // Internal canonical ID for the primary logical value axis.
 export const valueAxisId = (series: SeriesSpec): string => series.yAxis === undefined ? 'primary' : nonempty(series.yAxis);
 export type StepMode = 'before' | 'after' | 'middle';
-export interface Polyline { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
-export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }
+export const NO_POINT = 0xffffffff;
+interface PickMapping { readonly pointIndices?: Uint32Array }
+export interface Polyline extends PickMapping { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
+export interface Dots extends PickMapping { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }
 export interface Polygon { readonly type: 'polygon'; readonly coordinates: Float64Array; readonly color: string }
-export interface Rects { readonly type: 'rects'; readonly coordinates: Float64Array; readonly color: string }
+export interface Rects extends PickMapping { readonly type: 'rects'; readonly coordinates: Float64Array; readonly color: string }
 /** Each circle is [x, y, radius] in logical pixels. */
-export interface Circles { readonly type: 'circles'; readonly coordinates: Float64Array; readonly color: string }
+export interface Circles extends PickMapping { readonly type: 'circles'; readonly coordinates: Float64Array; readonly color: string }
 /** One sector: [cx, cy, innerRadius, outerRadius, startAngle, sweep]. */
 export interface Sector { readonly type: 'sector'; readonly coordinates: Float64Array; readonly color: string }
 export type CartesianMark = Polyline | Dots | Polygon | Rects | Circles;
 export type Mark = CartesianMark | Sector;
-export interface SeriesContext { readonly x: NumericScale; readonly y: NumericScale; readonly style: ResolvedStyle }
+export interface SeriesContext { readonly x: NumericScale; readonly y: NumericScale; readonly style: ResolvedStyle; readonly hitTesting?: boolean }
 export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number; readonly yPadding?: number }
 export interface SeriesDefinition {
   measure?(series: SeriesSpec, style: ResolvedStyle): SeriesMeasurement;
@@ -42,6 +44,20 @@ export class SeriesRegistry {
   }
 }
 
+function rangeIndices(start:number,end:number):Uint32Array {
+  const indices=new Uint32Array(end-start);
+  for(let i=0;i<indices.length;i++)indices[i]=start+i;
+  return indices;
+}
+function pickIndices(context:SeriesContext,start:number,end:number):PickMapping {
+  return context.hitTesting?{pointIndices:rangeIndices(start,end)}:{};
+}
+export function nonNullIndices(series:SeriesSpec,context:SeriesContext):PickMapping {
+  if(!context.hitTesting)return {};
+  const indices:number[]=[];
+  for(let i=0;i<series.data.length;i++)if(series.data[i]!.y!==null)indices.push(i);
+  return {pointIndices:Uint32Array.from(indices)};
+}
 function project(data: readonly DataPoint[], start: number, end: number, context: SeriesContext): Float64Array {
   const coordinates = new Float64Array((end-start)*2);
   for (let i=start;i<end;i++) {
@@ -58,8 +74,8 @@ const line: SeriesDefinition = {
     const flush = (end: number): void => {
       if (end === start) return;
       const coordinates = project(series.data,start,end,context);
-      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
-      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+      if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});
+      else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
     };
     for(let i=0;i<series.data.length;i++) if (series.data[i]!.y === null) { flush(i); start=i+1; }
     flush(series.data.length);
@@ -77,9 +93,11 @@ const stepLine: SeriesDefinition = {
       if(count===0)return;
       const first=series.data[start]!;
       let x0=context.x.map(first.x),y0=context.y.map(first.y!);
-      if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius});return;}
+      if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});return;}
       const coordinates=new Float64Array(2+(count-1)*(mode==='middle'?6:4));
       coordinates[0]=x0;coordinates[1]=y0;
+      const pointIndices=context.hitTesting?new Uint32Array(coordinates.length/2).fill(NO_POINT):undefined;
+      if(pointIndices)pointIndices[0]=start;
       let out=2;
       for(let i=start+1;i<end;i++){
         const p=series.data[i]!,x=context.x.map(p.x),y=context.y.map(p.y!);
@@ -91,9 +109,10 @@ const stepLine: SeriesDefinition = {
           coordinates[out++]=mode==='after'?x:x0;
           coordinates[out++]=mode==='after'?y0:y;
         }
+        if(pointIndices)pointIndices[out/2]=i;
         coordinates[out++]=x;coordinates[out++]=y;x0=x;y0=y;
       }
-      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...(pointIndices?{pointIndices}:{})});
     };
     for(let i=0;i<series.data.length;i++)if(series.data[i]!.y===null){flush(i);start=i+1;}
     flush(series.data.length);return marks;
@@ -126,13 +145,16 @@ const bubble:SeriesDefinition={
     if(!count)return [];
     const coordinates=new Float64Array(count*3);
     let i=0;
-    for(const p of series.data){
+    const pointIndices=context.hitTesting?new Uint32Array(count):undefined;
+    for(let index=0;index<series.data.length;index++){
+      const p=series.data[index]!;
       if(p.y===null||p.size===0)continue;
       const radius=bubbleRadius(p.size!,domain,context.style.radius);
       if(radius===0)continue;
+      if(pointIndices)pointIndices[i/3]=index;
       coordinates[i++]=context.x.map(p.x);coordinates[i++]=context.y.map(p.y);coordinates[i++]=radius;
     }
-    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill}]:[];
+    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:pointIndices.slice(0,i/3)}:{})}]:[];
   }
 };
 const scatter: SeriesDefinition = {
@@ -143,7 +165,7 @@ const scatter: SeriesDefinition = {
     const coordinates = new Float64Array(count*2);
     let index=0;
     for(const p of series.data) if(p.y!==null) {coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
-    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}];
+    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...nonNullIndices(series,context)}];
   }
 };
 export function baseline(series: SeriesSpec): number {
@@ -165,7 +187,7 @@ const area: SeriesDefinition = {
       if (end === start) return;
       const coordinates = project(series.data,start,end,context);
       if (end-start === 1) {
-        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
+        marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});
         return;
       }
       const polygon = new Float64Array(coordinates.length+4);
@@ -174,7 +196,7 @@ const area: SeriesDefinition = {
       polygon[polygon.length-2] = coordinates[coordinates.length-2]!;
       polygon[polygon.length-1] = base;
       marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
-      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
     };
     for (let i=0;i<series.data.length;i++) {
       const p=series.data[i]!;
@@ -204,7 +226,7 @@ const bar: SeriesDefinition = {
       coordinates[i++]=width;
       coordinates[i++]=Math.abs(y-base);
     }
-    return [{type:'rects',coordinates,color:context.style.fill}];
+    return [{type:'rects',coordinates,color:context.style.fill,...nonNullIndices(series,context)}];
   }
 };
 // Composition of built-in bars is a chart-level concern. Do not silently

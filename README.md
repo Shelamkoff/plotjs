@@ -49,7 +49,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -153,3 +153,17 @@ const chart = createChart(canvas, {
 ```
 
 The default axis ID is `primary` (reserved). Additional axes appear on the right, or on top for horizontal charts. Their `offset` is a logical-pixel distance from the plot edge; the default is 64 pixels times the zero-based additional axis index. Default insets reserve space, but explicit insets take precedence and long labels may overlap. Only primary ticks draw the grid. `getScene().valueAxes` exposes frozen metadata and scales for every value axis, while `xScale` and `yScale` retain their existing physical meaning. Grouped bar slots are global; stacks and extents are isolated by value axis. See [the multiple-axis contract](docs/multiple-axes-contract.md).
+
+## Datum picking
+
+Enable `hitTesting: true` on Cartesian or radial specifications, then call `chart.hitTest(x, y, tolerance = 6)`. Coordinates are physical chart logical pixels. A miss returns `undefined`; disabled queries throw. The result contains the original immutable datum and its screen geometry. For example:
+
+```ts
+const chart = createChart(canvas, { ...config, hitTesting: true });
+const hit = chart.hitTest(320, 160, 6);
+if (hit?.source.kind === 'cartesian') {
+  console.log(hit.source.seriesId, hit.source.pointIndex, hit.source.point.y);
+}
+```
+
+A successful update invalidates the lazily built spatial index. A failed update retains the previous index. Standalone `createHitIndex(scene)` works with scenes built with hit testing enabled. Custom series may optionally supply `pointIndices: Uint32Array` aligned to supported mark primitives; `NO_POINT` skips synthetic vertices. See [the picking contract](docs/interaction-contract.md). A bounded grid accelerates typical queries; dense overlaps or very large tolerances can still require linear scanning. This is datum picking, not line-segment or area-fill picking.

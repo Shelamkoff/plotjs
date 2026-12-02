@@ -4,10 +4,12 @@ import type { Mark } from './series.js';
 import { validateMark } from './series.js';
 import type { Theme } from './theme.js';
 import { nonempty, resolveTheme } from './theme.js';
+import { radialHit } from './hit.js';
+import type { HitTarget } from './hit.js';
 
 const TAU=2*Math.PI;
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
-interface RadialOptions {readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
+interface RadialOptions {readonly hitTesting?:boolean;readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
 export type RadialChartSpec=RadialOptions & ({readonly kind:'pie';readonly innerRadiusRatio?:never}|{readonly kind:'donut';readonly innerRadiusRatio?:number});
 export interface RadialSlice {readonly id:string;readonly label:string;readonly color:string;readonly value:number;readonly startAngle:number;readonly sweep:number}
 export interface RadialScene extends SceneBase {readonly coordinateSystem:'radial';readonly slices:readonly RadialSlice[]}
@@ -20,6 +22,7 @@ function accumulator(){
   return {add(value:number):number{const adjusted=value-error,next=sum+adjusted;error=(next-sum)-adjusted;sum=next;return sum;}};
 }
 export function buildRadialScene(spec:RadialChartSpec):RadialScene {
+  if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   if(spec.kind!=='pie'&&spec.kind!=='donut')throw new TypeError('Unknown radial kind');
   if(spec.kind==='pie'&&spec.innerRadiusRatio!==undefined)throw new TypeError('Pie does not accept an inner radius');
   const ratio=spec.kind==='donut'?(spec.innerRadiusRatio??.6):0;
@@ -45,7 +48,7 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   }
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.value>0)total=totalSum.add(d.value/max);
-  const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[];
+  const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
   let previous=0;
   for(const [index,d] of data.entries()){
     let end=previous;
@@ -58,8 +61,8 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     // retain the source value but do not claim a drawable arc.
     const sweep=startAngle+end>start&&start+span>start?span:0;
     slices.push(Object.freeze({...d,startAngle:start,sweep}));
-    if(sweep>0){const mark:Mark=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);}
+    if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,d,index));}
     previous=end;
   }
-  return Object.freeze({coordinateSystem:'radial',width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks)});
+  return Object.freeze({coordinateSystem:'radial',width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks),...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

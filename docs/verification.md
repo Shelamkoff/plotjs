@@ -36,3 +36,9 @@
 - CPU-only line benchmark: p50/p95 milliseconds 0.56/0.86 (1,000 points), 2.65/6.65 (10,000), 20.59/30.23 (100,000). One local run; no browser timing or statistically established performance claim. `npm pack --dry-run` succeeds (39,683 compressed bytes, 43 files at the time of check); zero runtime dependencies, private manifest.
 - Extended the browser fixture with a secondary-axis scatter pixel and SVG label position checks. Chromium headless with GPU disabled again timed out (exit 124). No local browser smoke, cross-browser, mutation or visual-regression pass is claimed.
 - Multiple logical value axes share X; additional X axes, auto label measurement, viewport clipping and interaction remain deferred. No release or npm publication.
+
+# Local verification: 0.1.0-alpha.6 (reconstructed)
+
+- Restored the published alpha.5 source from the earlier transfer manifests and reproduced all 80 baseline tests. The earlier unpushed alpha.6 source was not available. Reimplemented datum picking against its documented contract. Strict build, public type fixtures and 90/90 Node tests pass on Node 22.16.0 / TypeScript 5.8.3.
+- Independent exhaustive-search oracle agrees with the index for 1,500 deterministic queries on mixed Cartesian geometries in both orientations. Added tests for stacked values, mapping, immutable data, radial holes, large overlapping targets, update failure and disabled picking. V8 coverage of dist/*.js: 99.56% lines, 96.56% branches, 100% functions.
+- Browser smoke fixture extended; real browser, mutation testing and performance of this reconstructed implementation are not yet established. Previous local alpha.6 metrics do not describe this implementation.

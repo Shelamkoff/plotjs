@@ -1,4 +1,4 @@
-import { baseline, isBuiltInBar, valueAxisId } from './series.js';
+import { baseline, isBuiltInBar, valueAxisId, nonNullIndices } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
 import type { ResolvedStyle } from './theme.js';
@@ -126,7 +126,7 @@ export function prepareBars(
   return { bars, xPadding: half, yValues: extents };
 }
 
-export function buildComposedBar(bar: PreparedBar, context: SeriesContext): readonly Rects[] {
+export function buildComposedBar(bar: PreparedBar, context: SeriesContext, series:SeriesSpec): readonly Rects[] {
   const { segments, slot } = bar;
   if (segments.length === 0) return [];
   const coordinates = new Float64Array(segments.length / 3 * 4);
@@ -139,5 +139,5 @@ export function buildComposedBar(bar: PreparedBar, context: SeriesContext): read
     coordinates[j++] = slot.width;
     coordinates[j++] = Math.abs(from - to);
   }
-  return [{ type: 'rects', coordinates, color: context.style.fill }];
+  return [{ type: 'rects', coordinates, color: context.style.fill, ...nonNullIndices(series,context) }];
 }

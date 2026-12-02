@@ -6,6 +6,8 @@ import type { Mark, SeriesSpec } from './series.js';
 import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
+import { collectCartesianHits } from './hit.js';
+import type { HitTarget } from './hit.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -24,9 +26,9 @@ export interface ValueAxis {
   readonly ticks: readonly Tick[];
 }
 export type Orientation = 'vertical' | 'horizontal';
-export interface ChartSpec { readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
+export interface ChartSpec { readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
-export interface SceneBase { readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
+export interface SceneBase { readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
 export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
 
 export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=false): PlotRect {
@@ -50,7 +52,7 @@ function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): 
     ids.add(s.id);
     if(!Array.isArray(s.data)) throw new TypeError('Expected point array');
     for(const p of s.data) {
-      if(p===null || typeof p!=='object' || !Number.isFinite(p.x) || (p.y!==null && !Number.isFinite(p.y))) throw new TypeError(`Invalid point in series ${s.id}`);
+      if(p===null || typeof p!=='object' || !Number.isFinite(p.x) || (p.y!==null && !Number.isFinite(p.y)) || (p.size!==undefined && !Number.isFinite(p.size))) throw new TypeError(`Invalid point in series ${s.id}`);
     }
   }
 }
@@ -144,6 +146,7 @@ function valueAxisLayout(spec:ChartSpec, plans:ReadonlyMap<string, ValueAxisPlan
   return layout({...spec,insets:{...spec.insets,right:spec.insets?.right??(offset+64)}});
 }
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
+  if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   const orientation=spec.orientation??'vertical';
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
   const horizontal=orientation==='horizontal';
@@ -190,14 +193,16 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks}));
   }
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
-  const marks:Mark[]=[];
+  const marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
   for(const {series,definition,style,plan} of definitions) {
-    const context=Object.freeze({x:xScale,y:axes.get(plan.id)!.scale,style});
+    const context=Object.freeze({x:xScale,y:axes.get(plan.id)!.scale,style,...(hitTargets?{hitTesting:true}:{})});
     const prepared=barPlan?.bars.get(series.id);
-    for(const mark of prepared?buildComposedBar(prepared,context):definition.build(series,context)) {
+    for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
       // Validate the detached buffer rather than a potentially shared input view.
-      const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);marks.push(copy);
+      const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
+      if(hitTargets)collectCartesianHits(hitTargets,copy,'pointIndices' in mark?mark.pointIndices:undefined,series);
+      marks.push(copy);
     }
   }
-  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme});
+  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

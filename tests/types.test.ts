@@ -38,3 +38,9 @@ buildScene(multi).valueAxes[0]?.scale.map(1);
 buildScene({ ...cart, yAxes:[{id:'bad',scale:'category'}] });
 // @ts-expect-error axis references are string IDs
 buildScene({ ...cart, series:[{id:'s',kind:'line',yAxis:1,data:[]}] });
+
+const pickable = createChartEngine({...cart,hitTesting:true},{render(){},destroy(){}});
+const picked = pickable.hitTest(20,30);
+if(picked?.source.kind==='cartesian') picked.source.point.y;
+// @ts-expect-error data snapshots are immutable
+if(picked?.source.kind==='cartesian') picked.source.point.y=12;

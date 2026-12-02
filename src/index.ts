@@ -11,3 +11,7 @@ export type { Chart, Renderer } from './engine.js';
 export type { BarLayout } from './bar-layout.js';
 export { buildRadialScene } from './radial.js';
 export type { RadialChartSpec, RadialDatum, RadialSlice, RadialScene, RenderScene } from './radial.js';
+
+export { NO_POINT } from './series.js';
+export { createHitIndex } from './hit.js';
+export type { HitIndex, HitTarget, HitResult, HitSource, HitGeometry } from './hit.js';
