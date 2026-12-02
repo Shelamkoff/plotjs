@@ -31,3 +31,5 @@ export type {SamplingOptions} from './sampling.js';
 
 export {createFrameUpdater} from './frame-updater.js';
 export type {FrameScheduler,FrameUpdater} from './frame-updater.js';
+
+export {RingBuffer} from './ring-buffer.js';

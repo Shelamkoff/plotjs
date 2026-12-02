@@ -47,7 +47,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, bounded streaming ingestion with immutable publication, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
 
 Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, Canvas incremental rasterization and raster-layer caching, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
@@ -280,7 +280,7 @@ const series = { id: 'signal', kind: 'line', data };
 pointAt(data, 1); // { x: 1, y: null }
 ```
 
-Iterate data with `for ... of` or use `pointAt(data, index)` in custom series. **TypeScript migration:** `SeriesSpec.data` is now `SeriesData`, not necessarily a row array; direct array indexing/methods require narrowing. The ordinary row-array input is unchanged. No eager conversion of columnar storage into a row array occurs; some builders and pick metadata still materialize individual records. `replaceSeriesData` shares an immutable columnar instance, while `appendSeriesData` produces columnar storage when either input is columnar and copies only the retained suffix. See [the columnar contract](docs/columnar-contract.md) and `npm run benchmark:columnar`. No zero-copy borrow or ring buffer is implied.
+Iterate data with `for ... of` or use `pointAt(data, index)` in custom series. **TypeScript migration:** `SeriesSpec.data` is now `SeriesData`, not necessarily a row array; direct array indexing/methods require narrowing. The ordinary row-array input is unchanged. No eager conversion of columnar storage into a row array occurs; some builders and pick metadata still materialize individual records. `replaceSeriesData` shares an immutable columnar instance, while `appendSeriesData` produces columnar storage when either input is columnar and copies only the retained suffix. See [the columnar contract](docs/columnar-contract.md) and `npm run benchmark:columnar`. `ColumnarData` itself is not a ring buffer and does not borrow caller storage. For fixed-capacity streaming ingestion, use `RingBuffer` below.
 
 
 ## Opt-in downsampling
@@ -355,3 +355,21 @@ const vector = createSvgChart(svg, spec, { incremental: true });
 The SVG adapter can preserve unchanged mark nodes, axes, background, and plot container. It prepares changed nodes off-DOM and updates only the necessary blocks in source draw order, including multi-rectangle marks. No wrapper groups or global IDs are added. The adapter still owns its descendants exclusively: do not modify the generated DOM or mix standalone `renderSvg` calls with an active chart. Scoped CSS remains supported; retained nodes may continue CSS transitions instead of restarting them on every update.
 
 The Canvas adapter optionally retains native `Path2D` objects for large non-rectangle marks when their committed geometry identity is unchanged. Every frame still clears and draws the complete scene, validates paints, applies the current transform and clipping, and composites marks in order. Rectangles are still painted independently. There are no raster layers, bitmap caches, or partial-pixel redraw guarantees. If the owner document's `Path2D` constructor is absent, use immediate commands. Retain at most 2,000,000 coordinate scalars' worth of paths per committed frame (minimum 64 scalars per mark); the browser-native memory footprint is implementation dependent. Changing geometry may require constructing paths again. Both options are off by default and available on radial factories; radial geometry is not currently reused across updates. Standalone render functions retain full-render behavior. See [retained renderer contracts](docs/retained-renderers-contract.md).
+
+
+## Bounded streaming ingestion
+
+```ts
+import { RingBuffer, replaceSeriesData } from 'plotjs';
+
+const ring = new RingBuffer(100_000);
+ring.append({ x: 0, y: 1 });
+ring.appendMany([{ x: 1, y: null }, { x: 2, y: 4 }]);
+// When ready to publish (for example, once per animation frame):
+spec = replaceSeriesData(spec, 'signal', ring.snapshot());
+chart.update(spec);
+```
+
+The fixed-capacity FIFO ring keeps the newest points in insertion order. `append()` is O(1); `appendMany()` is O(batch length) and validates the whole batch atomically, including discarded input rows. The three owned Float64Array columns reserve 24 bytes per slot. `length`, `capacity`, `at(index)` and `clear()` expose the current logical state, not the physical ring storage. Missing Y is `null`, absent size is `undefined`; no caller records are retained.
+
+`snapshot()` publishes a new immutable `ColumnarData` in O(retained length) time and storage, and reuses its identity until the next mutation. Old snapshots and pending frame specs are unaffected by subsequent writes. The mutable ring is deliberately not a `SeriesData`: never pass it directly to the renderer or assume that chart updates follow writes automatically. Publish at the desired update cadence, rather than snapshotting for every incoming point. Snapshot copying, full validation of new chart domains, and changed-series geometry are still required; snapshot indices are local to the retained window. See [the ring buffer contract](docs/ring-buffer-contract.md) and `npm run benchmark:ring` (ingestion versus ingestion with immutable publication, no rendering).

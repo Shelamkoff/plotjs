@@ -1,0 +1,98 @@
+import {ColumnarData} from './data.js';
+import type {SeriesData} from './data.js';
+import type {DataPoint} from './series.js';
+
+type EncodedPoint=readonly [x:number,y:number,size:number];
+function encode(point:DataPoint|undefined):EncodedPoint {
+  if(point===null||typeof point!=='object')throw new TypeError('Expected a point record');
+  // Read each property exactly once, including caller-defined accessors.
+  const {x,y,size}=point;
+  if(!Number.isFinite(x)||(y!==null&&!Number.isFinite(y))||(size!==undefined&&!Number.isFinite(size)))throw new RangeError('Invalid point value');
+  return [x,y===null?NaN:y,size??NaN];
+}
+
+/** Fixed-capacity mutable ingestion; publish immutable snapshots to charts. */
+export class RingBuffer {
+  readonly #x:Float64Array;
+  readonly #y:Float64Array;
+  readonly #size:Float64Array;
+  #next=0;
+  #length=0;
+  #busy=false;
+  #snapshot:ColumnarData|undefined;
+
+  constructor(capacity:number){
+    if(new.target!==RingBuffer)throw new TypeError('RingBuffer does not support subclassing');
+    if(!Number.isSafeInteger(capacity)||capacity<=0||capacity>0xffffffff)throw new RangeError('Invalid ring capacity');
+    this.#x=new Float64Array(capacity);
+    this.#y=new Float64Array(capacity);
+    this.#size=new Float64Array(capacity);
+    Object.freeze(this);
+  }
+  get capacity():number{return this.#x.length;}
+  get length():number{return this.#length;}
+  #physical(index:number):number{return (this.#next-this.#length+index+this.capacity)%this.capacity;}
+  at(index:number):DataPoint|undefined {
+    if(!Number.isInteger(index)||index<0||index>=this.#length)return undefined;
+    const i=this.#physical(index),x=this.#x[i]!,rawY=this.#y[i]!,size=this.#size[i]!;
+    const y=Number.isNaN(rawY)?null:rawY;
+    return Number.isNaN(size)?{x,y}:{x,y,size};
+  }
+  #assertIdle():void {if(this.#busy)throw new Error('Ring buffer is busy');}
+  #write(x:number,y:number,size:number):void {
+    const i=this.#next;
+    this.#x[i]=x;this.#y[i]=y;this.#size[i]=size;
+    this.#next=i+1===this.capacity?0:i+1;
+    if(this.#length<this.capacity)this.#length++;
+  }
+  append(point:DataPoint):void {
+    this.#assertIdle();this.#busy=true;
+    try{
+      const [x,y,size]=encode(point);
+      this.#write(x,y,size);this.#snapshot=undefined;
+    }finally{this.#busy=false;}
+  }
+  /** Validate all rows, then atomically append the retained suffix. */
+  appendMany(data:SeriesData):void {
+    this.#assertIdle();this.#busy=true;
+    try{
+      if(!(data instanceof ColumnarData)&&!Array.isArray(data))throw new TypeError('Expected point array or ColumnarData');
+      const count=data.length;
+      if(!Number.isSafeInteger(count)||count<0||count>0xffffffff)throw new RangeError('Invalid batch length');
+      const kept=Math.min(count,this.capacity),from=count-kept;
+      if(count===0)return;
+      const x=new Float64Array(kept),y=new Float64Array(kept),size=new Float64Array(kept);
+      for(let i=0;i<count;i++){
+        const [px,py,ps]=encode(data instanceof ColumnarData?data.at(i):data[i]);
+        if(i>=from){const j=i-from;x[j]=px;y[j]=py;size[j]=ps;}
+      }
+      // Commit only after validation; these bounded typed-array copies do not invoke input code.
+      const next=this.#next,first=Math.min(kept,this.capacity-next);
+      function copy(target:Float64Array,source:Float64Array):void {
+        target.set(source.subarray(0,first),next);
+        if(first<kept)target.set(source.subarray(first),0);
+      }
+      copy(this.#x,x);copy(this.#y,y);copy(this.#size,size);
+      this.#next=(next+kept)%this.capacity;
+      this.#length=Math.min(this.capacity,this.#length+kept);
+      this.#snapshot=undefined;
+    }finally{this.#busy=false;}
+  }
+  clear():void {
+    this.#assertIdle();if(this.#length===0)return;
+    this.#length=0;this.#next=0;this.#snapshot=undefined;
+  }
+  /** O(length) for a new snapshot; O(1) until the next mutation. */
+  snapshot():ColumnarData {
+    if(this.#snapshot!==undefined)return this.#snapshot;
+    const length=this.#length,start=this.#physical(0),first=Math.min(length,this.capacity-start);
+    function copy(column:Float64Array):Float64Array {
+      const out=new Float64Array(length);
+      out.set(column.subarray(start,start+first));
+      if(first<length)out.set(column.subarray(0,length-first),first);
+      return out;
+    }
+    this.#snapshot=new ColumnarData({x:copy(this.#x),y:copy(this.#y),size:copy(this.#size)});
+    return this.#snapshot;
+  }
+}

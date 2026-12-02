@@ -128,3 +128,16 @@ svgRadial(svg,radial,{incremental:true});
 canvasChart(canvas,cart,{cachePaths:'true'});
 // @ts-expect-error retained DOM option is a boolean
 svgChart(svg,cart,{incremental:1});
+
+import {RingBuffer} from 'plotjs';
+const streamingRing=new RingBuffer(100);
+streamingRing.append({x:1,y:null});streamingRing.appendMany(columnar);streamingRing.appendMany([{x:2,y:3}]);
+const retained:ColumnarData=streamingRing.snapshot();
+const retainedSpec=replaceSeriesData(cart,'a',retained);pickable.update(retainedSpec);
+streamingRing.at(0)?.y;streamingRing.clear();
+// @ts-expect-error a mutable ingestion buffer is not SeriesData
+replaceSeriesData(cart,'a',streamingRing);
+// @ts-expect-error immutable capacity
+streamingRing.capacity=200;
+// @ts-expect-error invalid point
+streamingRing.append({x:1,y:'2'});
