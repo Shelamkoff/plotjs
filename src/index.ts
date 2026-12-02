@@ -5,7 +5,7 @@ export type { Theme, SeriesStyle, ResolvedStyle } from './theme.js';
 export { createRegistry, SeriesRegistry } from './series.js';
 export type { DataPoint, SeriesSpec, StepMode, Mark, CartesianMark, Circles, Sector, Polyline, Dots, Polygon, Rects, SeriesContext, SeriesDefinition, SeriesMeasurement } from './series.js';
 export { buildScene } from './scene.js';
-export type { Insets, PlotRect, AxisSpec, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene } from './scene.js';
+export type { Insets, PlotRect, AxisSpec, NamedValueAxisSpec, ValueAxis, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene } from './scene.js';
 export { createChartEngine, createRadialChartEngine } from './engine.js';
 export type { Chart, Renderer } from './engine.js';
 export type { BarLayout } from './bar-layout.js';

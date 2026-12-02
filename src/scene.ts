@@ -3,7 +3,7 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 
@@ -13,11 +13,21 @@ interface AxisLabels { readonly ticks?: number; readonly format?: (value: number
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
+/** Additional logical value axis; primary is reserved for ChartSpec.yAxis. */
+export interface NamedValueAxisSpec extends AxisSpec { readonly id: string; readonly offset?: number }
+export interface ValueAxis {
+  readonly id: string;
+  readonly side: 'left' | 'right' | 'bottom' | 'top';
+  /** Physical orthogonal position of the axis line, in logical pixels. */
+  readonly position: number;
+  readonly scale: NumericScale;
+  readonly ticks: readonly Tick[];
+}
 export type Orientation = 'vertical' | 'horizontal';
-export interface ChartSpec { readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec }
+export interface ChartSpec { readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
 export interface SceneBase { readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
-export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[] }
+export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
 
 export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=false): PlotRect {
   positive(spec.width);positive(spec.height);
@@ -100,18 +110,57 @@ function transpose(mark: Mark): void {
     const first=c[i]!;c[i]=c[i+1]!;c[i+1]=first;
   }
 }
+interface ValueAxisPlan {
+  readonly id: string;
+  readonly spec: AxisSpec;
+  readonly offset: number;
+  readonly series: SeriesSpec[];
+  readonly extraValues: number[];
+  padding: number;
+}
+function planValueAxes(spec: ChartSpec): Map<string, ValueAxisPlan> {
+  const plans = new Map<string, ValueAxisPlan>();
+  plans.set('primary', {id:'primary', spec:spec.yAxis??{}, offset:0, series:[], extraValues:[], padding:0});
+  const additional = spec.yAxes === undefined ? [] : spec.yAxes;
+  if (!Array.isArray(additional)) throw new TypeError('Expected additional value axes array');
+  const offsets = new Set<number>();
+  for (const [index, axis] of additional.entries()) {
+    const id = nonempty(axis.id);
+    if (plans.has(id)) throw new TypeError('Duplicate value axis ID: '+id);
+    const offset = axis.offset === undefined ? index*64 : axis.offset;
+    if (!Number.isFinite(offset) || offset<0 || offsets.has(offset)) throw new RangeError('Invalid or duplicate value axis offset');
+    offsets.add(offset);
+    plans.set(id, {id, spec:axis, offset, series:[], extraValues:[], padding:0});
+  }
+  return plans;
+}
+function valueAxisLayout(spec:ChartSpec, plans:ReadonlyMap<string, ValueAxisPlan>, horizontal:boolean):PlotRect {
+  if (plans.size===1) return layout(spec);
+  let offset=0;
+  for (const plan of plans.values()) offset=Math.max(offset,plan.offset);
+  if (horizontal) {
+    return layout({...spec,insets:{...spec.insets,top:spec.insets?.top??(offset+40)}});
+  }
+  return layout({...spec,insets:{...spec.insets,right:spec.insets?.right??(offset+64)}});
+}
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
   const orientation=spec.orientation??'vertical';
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
   const horizontal=orientation==='horizontal';
-  const plot=layout(spec);validateSeries(spec.series,registry);
+  const plans=planValueAxes(spec);
+  const plot=valueAxisLayout(spec,plans,horizontal);validateSeries(spec.series,registry);
   const theme=resolveTheme(spec.theme);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
-  const definitions=spec.series.map((series,index)=>({series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style)}));
-  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,spec.yAxis?.scale??'linear');
-  const extraY:number[]=[...(barPlan?.yValues??[])];
-  let xPadding=barPlan?.xPadding??0,yPadding=0;
-  for(const {series,definition,style} of definitions) {
+  const definitions=spec.series.map((series,index)=>{
+    const plan=plans.get(valueAxisId(series));
+    if(!plan)throw new TypeError('Unknown value axis: '+valueAxisId(series));
+    plan.series.push(series);
+    return {series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style),plan};
+  });
+  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear');
+  let xPadding=barPlan?.xPadding??0;
+  for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
+  for(const {series,definition,style,plan} of definitions) {
     if(barPlan?.bars.has(series.id))continue;
     const m=definition.measure?.(series,style);
     if(!m) continue;
@@ -120,26 +169,35 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     xPadding=Math.max(xPadding,padding);
     const yp=m.yPadding??0;
     if(!Number.isFinite(yp)||yp<0)throw new RangeError('Invalid Y padding');
-    yPadding=Math.max(yPadding,yp);
-    for(const v of m.yValues??[]) extraY.push(v);
+    plan.padding=Math.max(plan.padding,yp);
+    for(const v of m.yValues??[]) plan.extraValues.push(v);
   }
   const start=(horizontal?plot.y:plot.x)+xPadding;
   const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
   if(!(start<end)) throw new RangeError('X padding exhausts plot width');
-  function* yValues():Iterable<number> {yield* values(spec.series,'y');yield* extraY;}
-  const xAxis=spec.xAxis??{},yAxis=spec.yAxis??{};
+  const xAxis=spec.xAxis??{};
   const {scale:xScale,ticks:xTicks}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
-  const yStart=(horizontal?plot.x:plot.y)+yPadding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-yPadding;
-  if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
-  const {scale:yScale,ticks:yTicks}=continuousAxis(yAxis,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
+  const axes=new Map<string, ValueAxis>();
+  for(const plan of plans.values()) {
+    const primary=plan.id==='primary';
+    const yStart=(horizontal?plot.x:plot.y)+plan.padding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-plan.padding;
+    if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
+    function* yValues():Iterable<number> {yield* values(plan.series,'y');yield* plan.extraValues;}
+    const {scale,ticks}=continuousAxis(plan.spec,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
+    const side=primary?(horizontal?'bottom':'left'):(horizontal?'top':'right');
+    const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
+    if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
+    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks}));
+  }
+  const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const marks:Mark[]=[];
-  for(const {series,definition,style} of definitions) {
-    const context=Object.freeze({x:xScale,y:yScale,style});
+  for(const {series,definition,style,plan} of definitions) {
+    const context=Object.freeze({x:xScale,y:axes.get(plan.id)!.scale,style});
     const prepared=barPlan?.bars.get(series.id);
     for(const mark of prepared?buildComposedBar(prepared,context):definition.build(series,context)) {
       // Validate the detached buffer rather than a potentially shared input view.
       const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);marks.push(copy);
     }
   }
-  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,marks:Object.freeze(marks),theme});
+  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme});
 }

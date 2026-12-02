@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildScene, createChartEngine } from '../dist/index.js';
+const points=(...ys)=>ys.map((y,x)=>({x,y}));
+const line=(id,data,yAxis)=>({id,kind:'line',data,...(yAxis===undefined?{}:{yAxis})});
+const spec=(extra={})=>({width:800,height:400,series:[],...extra});
+const axis=(scene,id)=>scene.valueAxes.find(a=>a.id===id);
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
+
+test('multiple axes project independent data while sharing X and primary physical axes',()=>{
+  const s=buildScene(spec({yAxes:[{id:'large'}],series:[line('a',points(0,10)),line('b',points(1000,2000),'large')]}));
+  assert.deepEqual(s.valueAxes.map(a=>[a.id,a.side]),[['primary','left'],['large','right']]);
+  assert.equal(axis(s,'primary').scale,s.yScale);assert.equal(axis(s,'primary').ticks,s.yTicks);
+  assert.deepEqual(s.yScale.domain,[0,10]);assert.deepEqual(axis(s,'large').scale.domain,[1000,2000]);
+  assert.deepEqual(s.marks[0].coordinates,s.marks[1].coordinates);
+  assert.equal(axis(s,'large').position,s.plot.x+s.plot.width);assert.equal(s.width-axis(s,'large').position,64);
+});
+test('named domains, log axes and formatter are independent, primary alias accepted',()=>{
+  const s=buildScene(spec({yAxis:{domain:[0,100]},yAxes:[{id:'log',scale:'log',domain:[1,1000],format:n=>`L${n}`}],series:[line('a',points(10,20),'primary'),line('b',points(1,100),'log')]}));
+  assert.deepEqual(s.yScale.domain,[0,100]);assert.deepEqual(axis(s,'log').scale.domain,[1,1000]);
+  assert.ok(axis(s,'log').ticks.every(t=>t.label.startsWith('L')));
+  near(s.marks[1].coordinates[3],axis(s,'log').scale.map(100));
+  assert.throws(()=>buildScene(spec({yAxes:[{id:'log',scale:'log'}],series:[line('b',points(0,100),'log')]})),RangeError);
+  assert.throws(()=>buildScene(spec({yAxes:[{id:'a',domain:[0,1]}],series:[line('b',points(2),'a')]})),RangeError);
+});
+test('additional axis placement, defaults, orientation and explicit inset',()=>{
+  for(const orientation of ['vertical','horizontal']){
+    const s=buildScene(spec({orientation,yAxes:[{id:'a'},{id:'b',offset:80}],series:[line('a',points(0,10)),line('b',points(100,200),'b')]}));
+    const horizontal=orientation==='horizontal';
+    assert.equal(axis(s,'primary').side,horizontal?'bottom':'left');
+    assert.equal(axis(s,'primary').scale,horizontal?s.xScale:s.yScale);
+    assert.equal(axis(s,'b').side,horizontal?'top':'right');
+    assert.equal(axis(s,'a').position,horizontal?s.plot.y:s.plot.x+s.plot.width);
+    assert.equal(axis(s,'b').position,axis(s,'a').position+(horizontal?-80:80));
+    assert.deepEqual(s.marks[0].coordinates,s.marks[1].coordinates);
+    assert.equal(horizontal?s.plot.y:s.width-s.plot.x-s.plot.width,80+(horizontal?40:64));
+  }
+  const s=buildScene(spec({insets:{right:150},yAxes:[{id:'a',offset:10},{id:'b'}]}));
+  assert.equal(s.width-s.plot.x-s.plot.width,150);assert.equal(axis(s,'b').position-axis(s,'a').position,54);
+  assert.deepEqual(axis(s,'a').scale.domain,[0,1]);
+});
+test('invalid additional axis IDs, offsets, types and bounds are rejected',()=>{
+  for(const yAxes of [null,{},[null],[{id:''}],[{id:'primary'}],[{id:'a'},{id:'a'}],[{id:'a',offset:-1}],[{id:'a',offset:NaN}],[{id:'a'},{id:'b',offset:0}],[{id:'a',scale:'category'}]])assert.throws(()=>buildScene(spec({yAxes})));
+  assert.throws(()=>buildScene(spec({series:[line('a',[],'absent')]})),/axis/i);
+  assert.throws(()=>buildScene(spec({insets:{right:20},yAxes:[{id:'a',offset:21}]})),RangeError);
+  assert.throws(()=>buildScene(spec({orientation:'horizontal',insets:{top:10},yAxes:[{id:'a',offset:11}]})),RangeError);
+});
+test('stack totals, baseline and width constraints are scoped to value axis',()=>{
+  const bar=(id,y,axis,barWidth)=>({id,kind:'bar',stack:'same',data:points(y),style:{barWidth},...(axis?{yAxis:axis}:{})});
+  const s=buildScene(spec({barLayout:'stacked',yAxes:[{id:'a'}],series:[bar('p',3,undefined,12),bar('q',4,undefined,12),bar('r',100,'a',20),bar('s',-50,'a',20)]}));
+  assert.deepEqual(s.yScale.domain,[0,7]);assert.deepEqual(axis(s,'a').scale.domain,[-50,100]);
+  const rects=s.marks.map(m=>m.coordinates);
+  assert.equal(rects[0][0],rects[1][0]);assert.equal(rects[2][0],rects[3][0]);assert.ok(rects[2][0]>rects[0][0]+rects[0][2]);
+  near(rects[1][1],s.yScale.map(7));near(rects[2][1],axis(s,'a').scale.map(100));near(rects[3][1],axis(s,'a').scale.map(0));
+  assert.throws(()=>buildScene(spec({barLayout:'stacked',yAxes:[{id:'a',scale:'log'}],series:[bar('p',3,'a',12)]})),/linear/);
+});
+test('grouped bars have shared slots and independent baseline domains',()=>{
+  const s=buildScene(spec({barLayout:'grouped',yAxes:[{id:'a',scale:'log'}],series:[{id:'p',kind:'bar',data:points(3)},{id:'q',kind:'bar',yAxis:'a',baseline:1,data:points(100)}]}));
+  assert.deepEqual(s.yScale.domain,[0,3]);assert.deepEqual(axis(s,'a').scale.domain,[1,100]);assert.ok(s.marks[1].coordinates[0]>s.marks[0].coordinates[0]+s.marks[0].coordinates[2]);
+});
+test('per-axis measurements and snapshots do not retain mutable configuration',()=>{
+  const axes=[{id:'a',domain:[1,100]}],series=[{id:'b',kind:'bubble',yAxis:'a',style:{radius:20},data:[{x:0,y:1,size:1},{x:1,y:100,size:1}]}];
+  const chart=createChartEngine(spec({yAxes:axes,series}),{render(){},destroy(){}});const s=chart.getScene();
+  assert.equal(s.yScale.range[0],s.plot.y+s.plot.height);assert.equal(axis(s,'a').scale.range[0],s.plot.y+s.plot.height-20);
+  assert.ok(Object.isFrozen(s.valueAxes)&&Object.isFrozen(axis(s,'a'))&&Object.isFrozen(axis(s,'a').ticks));
+  axes[0].id='changed';axes[0].domain[0]=10;assert.deepEqual(axis(chart.getScene(),'a').scale.domain,[1,100]);
+  assert.throws(()=>chart.update(spec({yAxes:[{id:'primary'}]})));assert.equal(axis(chart.getScene(),'a').id,'a');
+});

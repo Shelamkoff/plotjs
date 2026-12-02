@@ -25,7 +25,7 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   const group=element(doc,'g',{'data-plotjs-role':'axes'});
   const grid=element(doc,'path',{d:[...scene.xTicks.map(t=>line(t.position,y,t.position,bottom)),...scene.yTicks.map(t=>line(x,t.position,right,t.position))].join(''),fill:'none','stroke-width':scene.theme.gridWidth,'data-plotjs-role':'grid'});
   paint(grid,scene.theme.grid,'stroke');group.append(grid);
-  const frame=element(doc,'path',{d:line(x,y,x,bottom)+line(x,bottom,right,bottom),fill:'none','stroke-width':scene.theme.axisWidth,'data-plotjs-role':'frame'});
+  const frame=element(doc,'path',{d:line(x,y,x,bottom)+line(x,bottom,right,bottom)+scene.valueAxes.slice(1).map(a=>a.side==='right'?line(a.position,y,a.position,bottom):line(x,a.position,right,a.position)).join(''),fill:'none','stroke-width':scene.theme.axisWidth,'data-plotjs-role':'frame'});
   paint(frame,scene.theme.axis,'stroke');group.append(frame);
   const labels=element(doc,'g',{'data-plotjs-role':'labels'});
   labels.style.font=scene.theme.font;
@@ -33,6 +33,12 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   paint(labels,scene.theme.foreground,'fill');
   for(const tick of scene.xTicks){const text=element(doc,'text',{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'});text.textContent=tick.label;labels.append(text);}
   for(const tick of scene.yTicks){const text=element(doc,'text',{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'});text.textContent=tick.label;labels.append(text);}
+  for(const axis of scene.valueAxes.slice(1))for(const tick of axis.ticks) {
+    const text=axis.side==='right'
+      ?element(doc,'text',{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':'start','dominant-baseline':'central'})
+      :element(doc,'text',{x:tick.position,y:axis.position-scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'text-after-edge'});
+    text.textContent=tick.label;labels.append(text);
+  }
   group.append(labels);return group;
 }
 function drawMark(doc:Document,target:SVGSVGElement,mark:Mark):void {

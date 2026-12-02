@@ -64,3 +64,16 @@ test('SVG full donut uses four arcs with reversed inner winding, partial sectors
 test('SVG Bubble path radii correspond to Canvas geometry',()=>{
  const svg=fixture(),scene=buildScene(spec({series:[{id:'a',kind:'bubble',style:{radius:10},data:[{x:0,y:0,size:1},{x:1,y:1,size:4}]}]}));renderSvg(svg,scene);const d=all(svg,'path').find(x=>x.attrs.get('data-plotjs-role')==='circles').attrs.get('d');assert.ok(d.includes('A5 5 ')&&d.includes('A10 10 '));
 });
+test('SVG secondary axis labels and lines match scene, secondary ticks do not add grid lines',()=>{
+  for(const orientation of ['vertical','horizontal']){
+    const svg=fixture(),s=buildScene(spec({orientation,yAxes:[{id:'a',format:v=>`A${v}`},{id:'b',offset:64,format:v=>`B${v}`}]}));renderSvg(svg,s);
+    const horizontal=orientation==='horizontal';
+    const labels=all(svg,'text');
+    for(const axis of s.valueAxes.slice(1)){
+      const p=axis.position,g=s.theme.tickGap;
+      for(const tick of axis.ticks){const text=labels.find(n=>n.textContent===tick.label);assert.ok(text);assert.equal(text.attrs.get('x'),String(horizontal?tick.position:p+g));assert.equal(text.attrs.get('y'),String(horizontal?p-g:tick.position));assert.equal(text.attrs.get('text-anchor'),horizontal?'middle':'start');}
+    }
+    const frame=all(svg,'path').find(n=>n.attrs.get('data-plotjs-role')==='frame');assert.equal((frame.attrs.get('d').match(/M/g)||[]).length,4);
+    const grid=all(svg,'path').find(n=>n.attrs.get('data-plotjs-role')==='grid');assert.equal((grid.attrs.get('d').match(/M/g)||[]).length,s.xTicks.length+s.yTicks.length);
+  }
+});

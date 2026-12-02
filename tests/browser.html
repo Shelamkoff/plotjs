@@ -24,6 +24,10 @@ try {
  chart.update(composed);const stack=chart.getScene();check(stack.xScale.domain[0]===-6&&stack.xScale.domain[1]===8,'Stack domain');
  const blue=stack.marks[1].coordinates;const sample=canvas.getContext('2d').getImageData(Math.round((blue[0]+blue[2]/2)*2),Math.round((blue[1]+blue[3]/2)*2),1,1).data;
  check(sample[0]===0&&sample[1]===0&&sample[2]===255&&sample[3]===255,'Expected blue horizontal stack interior');
+ const multi={...config,yAxis:{domain:[0,2]},yAxes:[{id:'rate',domain:[0,100],format:v=>v+'%'}],series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:2,y:2}]},{id:'b',kind:'scatter',yAxis:'rate',data:[{x:1,y:50}],style:{fill:'#ff0000',radius:6}}]};
+ chart.update(multi);const ms=chart.getScene();const rate=ms.valueAxes[1];
+ const ratePixel=canvas.getContext('2d').getImageData(Math.round(ms.xScale.map(1)*2),Math.round(rate.scale.map(50)*2),1,1).data;
+ check(ratePixel[0]===255&&ratePixel[1]===0&&ratePixel[2]===0,'Secondary value axis scatter pixel');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -38,7 +42,9 @@ try {
  svgChart.update(composed);const svgRects=[...svg.querySelectorAll('[data-plotjs-role="plot"] rect')];
  check(svgRects.length===4,'SVG horizontal stack rectangles');
  check(['x','y','width','height'].every((name,i)=>Number(svgRects[2].getAttribute(name))===blue[i]),'SVG/Canvas stack geometry parity');svgChart.destroy();
- createSvgChart(svg,config).destroy();
+ const multiSvg=createSvgChart(svg,multi);
+ check([...svg.querySelectorAll('text')].some(node=>node.textContent==='100%'&&Number(node.getAttribute('x'))===rate.position+ms.theme.tickGap),'SVG secondary label');
+ multiSvg.destroy();
  const donut={width:400,height:240,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);
  const radialScene=donutCanvas.getScene(),[cx,cy,inner,outer]=radialScene.marks[0].coordinates;

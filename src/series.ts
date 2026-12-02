@@ -3,7 +3,9 @@ import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
-export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
+export interface SeriesSpec { readonly id: string; readonly kind: string; readonly yAxis?: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
+// Internal canonical ID for the primary logical value axis.
+export const valueAxisId = (series: SeriesSpec): string => series.yAxis === undefined ? 'primary' : nonempty(series.yAxis);
 export type StepMode = 'before' | 'after' | 'middle';
 export interface Polyline { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
 export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }

@@ -1,4 +1,4 @@
-import { baseline, isBuiltInBar } from './series.js';
+import { baseline, isBuiltInBar, valueAxisId } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
 import type { ResolvedStyle } from './theme.js';
@@ -27,7 +27,7 @@ interface PreparedBar {
 interface BarPlan {
   readonly bars: ReadonlyMap<string, PreparedBar>;
   readonly xPadding: number;
-  readonly yValues: readonly number[];
+  readonly yValues: ReadonlyMap<string, readonly number[]>;
 }
 
 // Kahan accumulation on nonnegative magnitudes, independently by sign.
@@ -50,29 +50,32 @@ function accumulate(total: Accumulator, value: number): readonly [number, number
 
 /** Cross-series composition before axis domains are established. Internal. */
 export function prepareBars(
-  definitions: readonly ResolvedSeries[], mode: BarLayout, gap: number, valueScale: string,
+  definitions: readonly ResolvedSeries[], mode: BarLayout, gap: number, valueScale: (axis: string) => string,
 ): BarPlan | undefined {
   if (mode !== 'overlay' && mode !== 'grouped' && mode !== 'stacked') throw new TypeError('Unknown bar layout');
-  const slots = new Map<string | undefined, Slot>();
+  const slots: Slot[] = [];
+  const stacksByAxis = new Map<string, Map<string | undefined, Slot>>();
   const bars = new Map<string, PreparedBar>();
-  let min = Infinity, max = -Infinity;
+  const extents = new Map<string, [number, number]>();
   for (const { series, definition, style } of definitions) {
     if (series.stack !== undefined && (mode !== 'stacked' || series.kind !== 'bar' || !isBuiltInBar(definition))) {
       throw new TypeError('Stack is only supported by built-in stacked bars');
     }
     if (mode === 'overlay' || series.kind !== 'bar') continue;
     if (!isBuiltInBar(definition)) throw new TypeError('Bar composition requires the built-in bar definition');
-    const base = baseline(series);
-    if (mode === 'stacked' && (valueScale !== 'linear' || base !== 0)) {
+    const axis = valueAxisId(series), base = baseline(series);
+    if (mode === 'stacked' && (valueScale(axis) !== 'linear' || base !== 0)) {
       throw new RangeError('Stacked bars require a linear value scale and zero baseline');
     }
     const key = mode === 'grouped' ? series.id : series.stack === undefined ? undefined : nonempty(series.stack);
-    let slot = slots.get(key);
+    let axisSlots = stacksByAxis.get(axis);
+    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(axis, axisSlots); }
+    let slot = axisSlots.get(key);
     if (slot) {
       if (slot.width !== style.barWidth) throw new RangeError('All bars in a stack must have the same width');
     } else {
       slot = { width: style.barWidth, offset: 0, totals: new Map() };
-      slots.set(key, slot);
+      axisSlots.set(key, slot); slots.push(slot);
     }
     const seen = new Set<number>();
     let count = 0;
@@ -95,15 +98,17 @@ export function prepareBars(
         [from, to] = accumulate(total, point.y);
       }
       segments[index++] = point.x; segments[index++] = from; segments[index++] = to;
-      min = Math.min(min, from, to); max = Math.max(max, from, to);
+      const bounds = extents.get(axis);
+      if (bounds) { bounds[0] = Math.min(bounds[0], from, to); bounds[1] = Math.max(bounds[1], from, to); }
+      else extents.set(axis, [Math.min(from, to), Math.max(from, to)]);
     }
     bars.set(series.id, { slot, segments });
   }
   if (bars.size === 0) return undefined;
-  if (min === Infinity) return { bars, xPadding: 0, yValues: [] };
+  if (extents.size === 0) return { bars, xPadding: 0, yValues: extents };
   // Slot placement is stable across missing observations and series.
   let span = 0;
-  for (const slot of slots.values()) {
+  for (const slot of slots) {
     if (span !== 0) {
       const next = span + gap;
       if (gap > 0 && next <= span) throw new RangeError('Unrepresentable bar gap');
@@ -117,8 +122,8 @@ export function prepareBars(
     slot.totals.clear();
   }
   const half = span / 2;
-  for (const slot of slots.values()) slot.offset -= half;
-  return { bars, xPadding: half, yValues: [min, max] };
+  for (const slot of slots) slot.offset -= half;
+  return { bars, xPadding: half, yValues: extents };
 }
 
 export function buildComposedBar(bar: PreparedBar, context: SeriesContext): readonly Rects[] {

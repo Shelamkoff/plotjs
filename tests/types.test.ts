@@ -31,3 +31,10 @@ for (const chart of [canvasRadial(canvas, radial), svgRadial(svg, radial), creat
 }
 function inspect(s: RenderScene) { if (s.coordinateSystem === 'radial') return s.slices; return s.xTicks; }
 inspect(scene); inspect(ring);
+
+const multi: ChartSpec = { ...cart, yAxes: [{id:'secondary',scale:'log',offset:10}], series:[{id:'s',kind:'line',yAxis:'secondary',data:[{x:0,y:10}]}] };
+buildScene(multi).valueAxes[0]?.scale.map(1);
+// @ts-expect-error a secondary value axis is numeric only
+buildScene({ ...cart, yAxes:[{id:'bad',scale:'category'}] });
+// @ts-expect-error axis references are string IDs
+buildScene({ ...cart, series:[{id:'s',kind:'line',yAxis:1,data:[]}] });

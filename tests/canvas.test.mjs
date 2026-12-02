@@ -62,3 +62,17 @@ test('Canvas Bubble uses per-point radii',()=>{
  const {canvas,calls}=fixture();const s=buildScene(spec({series:[{id:'a',kind:'bubble',data:[{x:0,y:0,size:1},{x:1,y:1,size:4}],style:{radius:10}}]}));
  renderCanvas(canvas,s);assert.deepEqual(calls.filter(x=>x[0]==='arc').map(x=>x[3]),[5,10]);
 });
+test('Canvas secondary value axes draw their own lines and labels without secondary grid',()=>{
+  for(const orientation of ['vertical','horizontal']){
+    const {canvas,calls}=fixture();const s=buildScene(spec({orientation,yAxes:[{id:'a',format:v=>`A${v}`},{id:'b',offset:64,format:v=>`B${v}`}],series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:3}]},{id:'b',kind:'line',yAxis:'a',data:[{x:0,y:100},{x:1,y:200}]}]}));renderCanvas(canvas,s);
+    const horizontal=orientation==='horizontal';
+    const labels=calls.filter(c=>c[0]==='fillText'&&(c[1].startsWith('A')||c[1].startsWith('B')));
+    assert.equal(labels.length,10);
+    for(const axis of s.valueAxes.slice(1)){
+      const p=axis.position,g=s.theme.tickGap;
+      for(const tick of axis.ticks)assert.ok(labels.some(c=>c[1]===tick.label&&c[2]===(horizontal?tick.position:p+g)&&c[3]===(horizontal?p-g:tick.position)));
+      assert.ok(calls.some(c=>c[0]==='moveTo'&&c[1]===(horizontal?s.plot.x:p)&&c[2]===(horizontal?p:s.plot.y)));
+    }
+    const gridStart=calls.findIndex(c=>c[0]==='strokeStyle'&&c[1]===s.theme.grid);const gridEnd=calls.findIndex((c,i)=>i>gridStart&&c[0]==='stroke');assert.equal(calls.slice(gridStart,gridEnd).filter(c=>c[0]==='moveTo').length,s.xTicks.length+s.yTicks.length);
+  }
+});

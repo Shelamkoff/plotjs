@@ -47,7 +47,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
 Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
@@ -134,3 +134,22 @@ const chart = createRadialChart(canvas, {
 ```
 
 Use `kind: 'pie'` without `innerRadiusRatio` for a solid circle. A radial chart has no fake Cartesian scales or ticks. `startAngle` is in radians, increasing clockwise, defaulting to the top. Zero totals produce no visible sectors; zero or too-small-to-represent values have zero sweep and no visual mark. Source values remain in the scene's immutable slice metadata. Angles are binary64 approximations; no minimum angle is artificially imposed. The two chart families have separate creation/update types but share target ownership and rendering. A Cartesian chart can be replaced with a radial chart after destroying it. See [the alpha.4 contract](docs/radial-contract.md).
+
+
+## Multiple value axes
+
+Use `yAxis` for the primary logical value axis and `yAxes` for independent additional axes. Every series shares the same logical X coordinates. For example:
+
+```ts
+const chart = createChart(canvas, {
+  width: 800, height: 400,
+  yAxis: { domain: [0, 1000] },
+  yAxes: [{ id: 'rate', domain: [0, 1], format: v => `${Math.round(v * 100)}%` }],
+  series: [
+    { id: 'sales', kind: 'bar', data: [{ x: 0, y: 120 }, { x: 1, y: 800 }] },
+    { id: 'conversion', kind: 'line', yAxis: 'rate', data: [{ x: 0, y: .1 }, { x: 1, y: .8 }] },
+  ],
+});
+```
+
+The default axis ID is `primary` (reserved). Additional axes appear on the right, or on top for horizontal charts. Their `offset` is a logical-pixel distance from the plot edge; the default is 64 pixels times the zero-based additional axis index. Default insets reserve space, but explicit insets take precedence and long labels may overlap. Only primary ticks draw the grid. `getScene().valueAxes` exposes frozen metadata and scales for every value axis, while `xScale` and `yScale` retain their existing physical meaning. Grouped bar slots are global; stacks and extents are isolated by value axis. See [the multiple-axis contract](docs/multiple-axes-contract.md).

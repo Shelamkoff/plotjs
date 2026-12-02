@@ -28,3 +28,11 @@
 - `npm pack --dry-run` succeeds; package remains private with zero runtime dependencies. One local CPU-only line benchmark run measured p50/p95 0.44/1.33 ms (1,000), 2.23/2.61 ms (10,000), 20.18/28.41 ms (100,000), before the final test and type-fixture changes. No real-browser or cross-machine performance claim.
 - Browser smoke fixture now includes actual Canvas donut center/interior pixels and SVG point-in-fill checks. Local Chromium timed out (exit 124; EGL initialization errors); actual browser result is not confirmed. CI configuration retains the browser smoke. Cross-browser and mutation verification are outstanding.
 - Pie/donut support a single ring and no interactive labels or tooltip. Extremely small angular sweeps may be unrepresentable, remain in metadata and produce no mark. Bubble area comparison between series requires common maximum size and maximum radius. No release or npm publication.
+
+# Local verification: 0.1.0-alpha.5
+
+- Verified the 19 locally changed alpha.4 blobs against the previous transfer manifest and confirmed all 71 baseline tests before changes. Added seven mathematical/contract tests and two renderer tests before the corresponding production changes; pre-change runs failed and final strict build, type fixtures and all 80 tests pass on Node 22.16.0 / TypeScript 5.8.3.
+- V8 coverage restricted to `dist/*.js`: 99.93% lines, 96.51% branches, 100% functions. Mocked contexts are not actual browser results. Mutation score is not measured.
+- CPU-only line benchmark: p50/p95 milliseconds 0.56/0.86 (1,000 points), 2.65/6.65 (10,000), 20.59/30.23 (100,000). One local run; no browser timing or statistically established performance claim. `npm pack --dry-run` succeeds (39,683 compressed bytes, 43 files at the time of check); zero runtime dependencies, private manifest.
+- Extended the browser fixture with a secondary-axis scatter pixel and SVG label position checks. Chromium headless with GPU disabled again timed out (exit 124). No local browser smoke, cross-browser, mutation or visual-regression pass is claimed.
+- Multiple logical value axes share X; additional X axes, auto label measurement, viewport clipping and interaction remain deferred. No release or npm publication.

@@ -25,12 +25,26 @@ function axes(ctx: CanvasRenderingContext2D,s:Scene):void {
     ctx.stroke();
   }
   if(s.theme.axisWidth>0) {
-    ctx.lineWidth=s.theme.axisWidth;ctx.strokeStyle=s.theme.axis;ctx.beginPath();pathLine(ctx,x,y,x,bottom);pathLine(ctx,x,bottom,right,bottom);ctx.stroke();
+    ctx.lineWidth=s.theme.axisWidth;ctx.strokeStyle=s.theme.axis;ctx.beginPath();pathLine(ctx,x,y,x,bottom);pathLine(ctx,x,bottom,right,bottom);
+    for(const a of s.valueAxes.slice(1)) {
+      if(a.side==='right')pathLine(ctx,a.position,y,a.position,bottom);
+      else pathLine(ctx,x,a.position,right,a.position);
+    }
+    ctx.stroke();
   }
   ctx.fillStyle=s.theme.foreground;ctx.font=s.theme.font;ctx.textAlign='center';ctx.textBaseline='top';
   for(const t of s.xTicks) ctx.fillText(t.label,t.position,bottom+s.theme.tickGap);
   ctx.textAlign='right';ctx.textBaseline='middle';
   for(const t of s.yTicks) ctx.fillText(t.label,x-s.theme.tickGap,t.position);
+  for(const a of s.valueAxes.slice(1)) {
+    if(a.side==='right') {
+      ctx.textAlign='left';ctx.textBaseline='middle';
+      for(const t of a.ticks)ctx.fillText(t.label,a.position+s.theme.tickGap,t.position);
+    } else {
+      ctx.textAlign='center';ctx.textBaseline='bottom';
+      for(const t of a.ticks)ctx.fillText(t.label,t.position,a.position-s.theme.tickGap);
+    }
+  }
 }
 function renderMark(ctx: CanvasRenderingContext2D,mark:Mark):void {
   const coords=mark.coordinates;
