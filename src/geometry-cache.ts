@@ -2,12 +2,14 @@ import type {SeriesDefinition,SeriesSpec} from './series.js';
 import type {ResolvedStyle} from './theme.js';
 import type {AxisView} from './viewport.js';
 import type {Scene} from './scene.js';
+import type {ColumnarData} from './data.js';
 
 /** Internal: a range in the committed scene, not an additional geometry copy. */
 export interface GeometryEntry {
   readonly key:readonly unknown[];
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
+  readonly streamSource?:ColumnarData;
 }
 export interface CartesianBuild {
   readonly scene:Scene;

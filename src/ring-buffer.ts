@@ -6,6 +6,8 @@ import {RingSummaryCache} from './ring-summary.js';
 // Provenance is weakly keyed and never retains the mutable ring or old snapshots.
 interface SnapshotPosition {readonly epoch:object;readonly end:number}
 const positions=new WeakMap<ColumnarData,SnapshotPosition>();
+/** Internal: only actual ring snapshots have trusted FIFO provenance. */
+export function isRingSnapshot(data:ColumnarData):boolean{return positions.has(data);}
 /** Internal: logical suffix of an earlier snapshot that survives in the later one. */
 export function snapshotOverlap(previous:ColumnarData,next:ColumnarData):{offset:number;count:number}|undefined {
   const a=positions.get(previous),b=positions.get(next);

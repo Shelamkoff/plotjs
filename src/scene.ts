@@ -14,6 +14,7 @@ import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
 import {tryExtendLine} from './stream-geometry.js';
+import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
 
@@ -263,7 +264,10 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         marks.push(copy);
       }
     }
-    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitTargets?.length??0});
+    if(key){
+      const streamSource=hitTargets&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined&&isRingSnapshot(series.data)?series.data:undefined;
+      geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitTargets?.length??0,...(streamSource?{streamSource}:{})});
+    }
   }
   const scene:Scene=Object.freeze({coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
   return {scene,geometry};

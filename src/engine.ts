@@ -5,7 +5,7 @@ import { buildRadialScene } from './radial.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
-import { createHitIndex,createCachedHitIndex } from './hit.js';
+import { createHitIndex,createCachedHitIndex,carryStreamGrids } from './hit.js';
 import type { HitIndex, HitResult,HitGridCache } from './hit.js';
 import { EventHub } from './events.js';
 import type { LegendItem, PlotRect } from './scene.js';
@@ -46,7 +46,7 @@ export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
 }
 export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): Chart {
   const grids:HitGridCache=new WeakMap();
-  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>buildCachedScene(next,registry,previous),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids));
+  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>{const candidate=buildCachedScene(next,registry,previous);if(previous)carryStreamGrids(previous,candidate,grids);return candidate;},scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids));
 }
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
