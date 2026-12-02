@@ -52,8 +52,8 @@ const update=()=>{
   const next=nextRadial?{...size,hitTesting:true,hiddenIds,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
   if(!chart||radial!==nextRadial){
     chart?.destroy();vector?.destroy();
-    chart=nextRadial?createRadialChart(canvas,next,dpr):createChart(canvas,next,dpr);
-    vector=nextRadial?createSvgRadialChart(svg,next):createSvgChart(svg,next);radial=nextRadial;
+    chart=nextRadial?createRadialChart(canvas,next,{...dpr,cachePaths:true}):createChart(canvas,next,{...dpr,cachePaths:true});
+    vector=nextRadial?createSvgRadialChart(svg,next,{incremental:true}):createSvgChart(svg,next,{incremental:true});radial=nextRadial;
     mountChartOverlay(chart,canvas,document.querySelector('#canvas-frame'));
     mountChartOverlay(vector,svg,document.querySelector('#svg-frame'));
     const onToggle=({id,visible})=>{hiddenIds=visible?hiddenIds.filter(value=>value!==id):[...hiddenIds,id];viewport=undefined;update();};

@@ -18,4 +18,7 @@ Committed independent native series geometry reuse is implemented for owned immu
 
 Optional latest-complete-spec frame coalescing is implemented; see [frame-updater-contract.md](frame-updater-contract.md). Controlled incremental navigation still commits synchronously.
 
-Lazy partial spatial-index reuse for unchanged large independent columnar series is implemented; see [hit-cache-contract.md](hit-cache-contract.md). The full scene is still rendered on each update.
+Lazy partial spatial-index reuse for unchanged large independent columnar series is implemented; see [hit-cache-contract.md](hit-cache-contract.md). The full scene is still passed to the renderer on each update.
+
+
+Optional retained SVG DOM and Canvas Path2D reuse are implemented; see [retained-renderers-contract.md](retained-renderers-contract.md). Canvas raster-layer composition, dirty rectangles and append-only drawing are deferred until browser-level pixel correctness and memory costs are verified.

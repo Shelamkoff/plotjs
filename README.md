@@ -49,7 +49,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, incremental rendering, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, Canvas incremental rasterization and raster-layer caching, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -319,7 +319,7 @@ Keep the same `ColumnarData` instance when changing the viewport, size or theme.
 
 ## Independent series geometry reuse
 
-Cartesian chart engines automatically reuse geometry and hit metadata from the last successful render for unchanged independent native series backed by the same `ColumnarData` instance. For example, a large immutable signal and a small changing cursor can share fixed axes: replacing only the cursor data need not rebuild the signal. Domain/range, scale type, style, orientation, sampling, culling, hit mode and series-specific options must still match. If an automatic domain changes, any affected series is rebuilt. Mutable row arrays, custom definitions and grouped/stacked bars are deliberately rebuilt. `buildScene()` always returns freshly built standalone geometry; `getScene()` still copies buffers. The renderer must consume scene buffers without mutating them, including after a render call. The full scene is rendered on every update. The lazy spatial hit index can reuse unchanged large-series partitions (see below); this is not incremental drawing or a browser FPS claim.
+Cartesian chart engines automatically reuse geometry and hit metadata from the last successful render for unchanged independent native series backed by the same `ColumnarData` instance. For example, a large immutable signal and a small changing cursor can share fixed axes: replacing only the cursor data need not rebuild the signal. Domain/range, scale type, style, orientation, sampling, culling, hit mode and series-specific options must still match. If an automatic domain changes, any affected series is rebuilt. Mutable row arrays, custom definitions and grouped/stacked bars are deliberately rebuilt. `buildScene()` always returns freshly built standalone geometry; `getScene()` still copies buffers. The renderer must consume scene buffers without mutating them, including after a render call. The full scene is passed to the renderer on every update; the optional retained adapters reuse rendering work as described below. The lazy spatial hit index can reuse unchanged large-series partitions (see below); this is not incremental drawing or a browser FPS claim.
 
 See [the geometry cache contract](docs/geometry-cache-contract.md). `npm run benchmark:geometry` compares repeated engine updates with fresh builds using fixed axes and a no-op renderer. An optional compiled baseline index path (`node benchmarks/geometry-cache.mjs /path/to/old/dist/index.js`) compares old and new engines directly.
 
@@ -340,3 +340,18 @@ Only the latest pending complete spec is applied on the next animation frame. Th
 ## Partial hit-index reuse
 
 Cartesian engines can reuse the spatial grid of a large independent columnar series when its committed geometry and plot rectangle are unchanged. Indexes are still created lazily by `hitTest()`. Changes to other series rebuild only the corresponding uncached partitions; target ordering and later-drawn tie breaking are preserved. For fewer than 128 hits per reusable range or more than 16 eligible reusable ranges, the engine uses the ordinary shared grid for those small ranges or the whole scene respectively. Standalone `createHitIndex(scene)` and radial charts continue to use a single grid. Partitioning reduces repeated index construction but can increase the cost of a warm query when many partitions overlap. The scene still contains a flat hit list, and partition indexes retain their own arrays of references (not copies of the hit records). See [the hit-index cache contract](docs/hit-cache-contract.md) and `npm run benchmark:hit-cache`.
+
+
+## Retained rendering (opt-in)
+
+```ts
+import { createChart as createCanvasChart } from 'plotjs/canvas';
+import { createChart as createSvgChart } from 'plotjs/svg';
+
+const raster = createCanvasChart(canvas, spec, { cachePaths: true });
+const vector = createSvgChart(svg, spec, { incremental: true });
+```
+
+The SVG adapter can preserve unchanged mark nodes, axes, background, and plot container. It prepares changed nodes off-DOM and updates only the necessary blocks in source draw order, including multi-rectangle marks. No wrapper groups or global IDs are added. The adapter still owns its descendants exclusively: do not modify the generated DOM or mix standalone `renderSvg` calls with an active chart. Scoped CSS remains supported; retained nodes may continue CSS transitions instead of restarting them on every update.
+
+The Canvas adapter optionally retains native `Path2D` objects for large non-rectangle marks when their committed geometry identity is unchanged. Every frame still clears and draws the complete scene, validates paints, applies the current transform and clipping, and composites marks in order. Rectangles are still painted independently. There are no raster layers, bitmap caches, or partial-pixel redraw guarantees. If the owner document's `Path2D` constructor is absent, use immediate commands. Retain at most 2,000,000 coordinate scalars' worth of paths per committed frame (minimum 64 scalars per mark); the browser-native memory footprint is implementation dependent. Changing geometry may require constructing paths again. Both options are off by default and available on radial factories; radial geometry is not currently reused across updates. Standalone render functions retain full-render behavior. See [retained renderer contracts](docs/retained-renderers-contract.md).

@@ -1,0 +1,147 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData, buildScene, createRegistry, buildRadialScene} from '../dist/index.js';
+import {createChart as createSvgChart, createRadialChart as createSvgRadialChart, renderSvg} from '../dist/svg.js';
+import {createChart as createCanvasChart, renderCanvas} from '../dist/canvas.js';
+
+// Model native node moves and replacements, not append-as-copy.
+function svgFixture(){
+  const counts={create:0,insert:0,remove:0,attribute:0};
+  const doc={createElementNS(namespace,tag){counts.create++;return new Node(namespace,tag);}};
+  class Node {
+    constructor(namespace,tag){this.namespaceURI=namespace;this.localName=tag;this.ownerDocument=doc;this.children=[];this.parentNode=null;this.attrs=new Map();this.textContent='';this.style=new Proxy({color:'',font:''},{set(t,k,v){if(typeof v==='string'&&!v.startsWith('invalid')&&!v.includes('url('))t[k]=v;return true;}});}
+    get firstChild(){return this.children[0]??null;}
+    get nextSibling(){return this.parentNode?.children[this.parentNode.children.indexOf(this)+1]??null;}
+    setAttribute(k,v){counts.attribute++;this.attrs.set(k,v);}
+    insertBefore(node,ref){assert.ok(ref===null||ref.parentNode===this);if(node===ref)return node;if(node.parentNode)node.parentNode.removeChild(node);const i=ref===null?this.children.length:this.children.indexOf(ref);this.children.splice(i,0,node);node.parentNode=this;counts.insert++;return node;}
+    append(...nodes){for(const node of nodes)this.insertBefore(node,null);}
+    removeChild(node){const i=this.children.indexOf(node);assert.ok(i>=0);this.children.splice(i,1);node.parentNode=null;counts.remove++;return node;}
+    replaceChild(node,old){this.insertBefore(node,old);return this.removeChild(old);}
+    replaceChildren(...nodes){for(const child of [...this.children])this.removeChild(child);this.append(...nodes);}
+  }
+  return {svg:new Node('http://www.w3.org/2000/svg','svg'),counts};
+}
+const tree=node=>({tag:node.localName,attrs:[...node.attrs].sort(),style:{...node.style},text:node.textContent,children:node.children.map(tree)});
+const role=(n,name)=>n.attrs.get('data-plotjs-role')===name?n:n.children.map(c=>role(c,name)).find(Boolean);
+const stableData=new ColumnarData({x:Float64Array.from({length:100},(_,i)=>i),y:Float64Array.from({length:100},(_,i)=>i%10)});
+const barData=new ColumnarData({x:Float64Array.of(10,20,30),y:Float64Array.of(2,3,4)});
+const stable={id:'a',kind:'line',data:stableData,style:{stroke:'#008080',fill:'#008080'}};
+const bars={id:'bars',kind:'bar',data:barData,style:{fill:'#ff000080',stroke:'#ff000080'}};
+const config=(series=[stable,bars,{id:'b',kind:'scatter',data:[{x:50,y:4}],style:{fill:'#ff0000'}}],extra={})=>({width:640,height:320,xAxis:{domain:[0,100]},yAxis:{domain:[0,10]},series,...extra});
+function fullTree(spec){const {svg}=svgFixture();renderSvg(svg,buildScene(spec));return tree(svg);}
+
+test('incremental SVG preserves unchanged nodes, axes, background, plot and order',()=>{
+  const {svg,counts}=svgFixture();const first=config(),chart=createSvgChart(svg,first,{incremental:true});
+  const group=svg.firstChild,plot=role(svg,'plot'),axes=role(svg,'axes'),bg=role(svg,'background'),old=[...plot.children];
+  const before={...counts};const next=config([stable,bars,{...first.series[2],data:[{x:50,y:8}]}]);
+  chart.update(next);
+  assert.equal(svg.firstChild,group);assert.equal(role(svg,'plot'),plot);assert.equal(role(svg,'axes'),axes);assert.equal(role(svg,'background'),bg);
+  for(let i=0;i<4;i++)assert.equal(plot.children[i],old[i]);assert.notEqual(plot.children[4],old[4]);
+  assert.equal(counts.create-before.create,1);assert.equal(counts.insert-before.insert,1);assert.equal(counts.remove-before.remove,1);
+  assert.deepEqual(tree(svg),fullTree(next));chart.destroy();
+});
+test('incremental SVG reorders multi-node marks, removes hidden nodes and matches a fresh tree',()=>{
+  const {svg}=svgFixture(),first=config(),chart=createSvgChart(svg,first,{incremental:true});const plot=role(svg,'plot'),old=[...plot.children];
+  const next=config([bars,stable,first.series[2]]);chart.update(next);
+  for(let i=0;i<3;i++)assert.equal(plot.children[i],old[i+1]);assert.equal(plot.children[3],old[0]);assert.deepEqual(tree(svg),fullTree(next));
+  const hidden={...next,hiddenIds:['bars']};chart.update(hidden);assert.notEqual(plot.children[0],old[0]);assert.deepEqual(tree(svg),fullTree(hidden));
+  chart.update({...next,width:800,xAxis:{domain:[0,100],viewport:[10,90]}});assert.deepEqual(tree(svg),fullTree({...next,width:800,xAxis:{domain:[0,100],viewport:[10,90]}}));chart.destroy();
+});
+test('incremental SVG validates new nodes before mutation and recovers after failure',()=>{
+  const {svg,counts}=svgFixture(),first=config(),chart=createSvgChart(svg,first,{incremental:true});const old=tree(svg),group=svg.firstChild;
+  const before={...counts};assert.throws(()=>chart.update(config([stable,{...bars,style:{fill:'invalid-color'}}],{theme:{background:'#eeeeee'}})),TypeError);
+  assert.deepEqual(tree(svg),old);assert.equal(svg.firstChild,group);assert.equal(counts.remove,before.remove); // detached preparation may allocate nodes
+  const next=config([stable,bars],{theme:{font:'14px sans-serif'}});chart.update(next);assert.equal(svg.firstChild,group);assert.deepEqual(tree(svg),fullTree(next));
+  chart.destroy();const fresh=createSvgChart(svg,first,{incremental:true});assert.notEqual(svg.firstChild,group);fresh.destroy();
+});
+test('incremental SVG observes mutable data and formatters on every update',()=>{
+  const {svg}=svgFixture(),rows=[{x:20,y:2}],series={id:'mutable',kind:'scatter',data:rows},first=config([series]);let prefix='a';const spec={...first,xAxis:{...first.xAxis,format:v=>prefix+v}};
+  const chart=createSvgChart(svg,spec,{incremental:true}),old=role(svg,'plot').firstChild,oldAxes=role(svg,'axes');rows[0].y=8;prefix='b';chart.update(spec);
+  assert.notEqual(role(svg,'plot').firstChild,old);assert.notEqual(role(svg,'axes'),oldAxes);assert.deepEqual(tree(svg),fullTree(spec));chart.destroy();
+});
+
+function canvasFixture({paths=true}={}){
+  const calls=[],built=[];
+  class TestPath{
+    constructor(){this.commands=[];built.push(this);}
+    moveTo(...args){this.commands.push(['moveTo',...args]);}
+    lineTo(...args){this.commands.push(['lineTo',...args]);}
+    arc(...args){this.commands.push(['arc',...args]);}
+    closePath(){this.commands.push(['closePath']);}
+  }
+  let current=[];
+  const ctx=new Proxy({beginPath(){current=[];},moveTo(...a){current.push(['moveTo',...a]);},lineTo(...a){current.push(['lineTo',...a]);},arc(...a){current.push(['arc',...a]);},closePath(){current.push(['closePath']);},stroke(path){calls.push(['stroke',structuredClone(path?.commands??current)]);},fill(path){calls.push(['fill',structuredClone(path?.commands??current)]);}}, {get(t,k){if(k in t)return t[k];return (...a)=>calls.push([k,...a]);},set(t,k,v){t[k]=v;calls.push([k,v]);return true;}});
+  const canvas={width:300,height:150,ownerDocument:{defaultView:paths?{Path2D:TestPath}:{}},getContext(){return ctx;}};
+  return {canvas,ctx,calls,built};
+}
+const paintCalls=calls=>calls.filter(c=>['stroke','fill','fillRect','clearRect','clip','setTransform'].includes(c[0]));
+test('Canvas path cache reuses unchanged paths while drawing all marks in original order',()=>{
+  const {canvas,calls,built}=canvasFixture(),first=config(),chart=createCanvasChart(canvas,first,{cachePaths:true});
+  assert.equal(built.length,1);const next=config([stable,bars,{...first.series[2],data:[{x:50,y:8}]}]);calls.length=0;chart.update(next);assert.equal(built.length,1);
+  const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(next));assert.deepEqual(paintCalls(calls),paintCalls(plain.calls));
+  chart.update(config([{...stable,style:{stroke:'#00ffff'}},bars]));assert.equal(built.length,2);chart.destroy();
+});
+test('Canvas cache falls back without Path2D and never caches mutable rows',()=>{
+  const no=canvasFixture({paths:false}),chart=createCanvasChart(no.canvas,config(),{cachePaths:true});assert.equal(no.built.length,0);chart.destroy();
+  const f=canvasFixture(),rows=Array.from(stableData),spec=config([{...stable,data:rows}]),c=createCanvasChart(f.canvas,spec,{cachePaths:true});const count=f.built.length;rows[1].y=8;c.update(spec);assert.ok(f.built.length>count);c.destroy();
+});
+test('Canvas path cache keeps prior committed paths after render failure',()=>{
+  const {canvas,ctx,built}=canvasFixture(),first=config([stable]),chart=createCanvasChart(canvas,first,{cachePaths:true}),stroke=ctx.stroke;
+  ctx.stroke=()=>{throw new Error('device failure');};assert.throws(()=>chart.update(config([{...stable,style:{stroke:'#ff0000'}}])),/device failure/);
+  ctx.stroke=stroke;const n=built.length;chart.update(first);assert.equal(built.length,n);chart.destroy();
+});
+
+test('incremental SVG recovers with a fresh tree after a host DOM mutation fails',()=>{
+  const {svg}=svgFixture(),first=config(),chart=createSvgChart(svg,first,{incremental:true}),old=svg.firstChild,plot=role(svg,'plot');
+  const insert=plot.insertBefore;plot.insertBefore=()=>{throw new Error('host insertion failure');};
+  const next=config([stable,bars,{...first.series[2],data:[{x:50,y:8}]}]);
+  const previous=chart.getScene();assert.throws(()=>chart.update(next),/host insertion failure/);assert.deepEqual(chart.getScene(),previous);
+  plot.insertBefore=insert;chart.update(next);assert.notEqual(svg.firstChild,old);assert.deepEqual(tree(svg),fullTree(next));chart.destroy();
+});
+test('incremental SVG radial data changes retain the background and never create axes',()=>{
+  const {svg}=svgFixture(),first={kind:'donut',width:320,height:240,data:[{id:'a',value:1},{id:'b',value:3}]};
+  const chart=createSvgRadialChart(svg,first,{incremental:true}),bg=role(svg,'background'),plot=role(svg,'plot');
+  const next={...first,kind:'pie',data:[{id:'a',value:4}]};chart.update(next);
+  assert.equal(role(svg,'background'),bg);assert.equal(role(svg,'plot'),plot);assert.equal(role(svg,'axes'),undefined);
+  const fresh=svgFixture();renderSvg(fresh.svg,buildRadialScene(next));assert.deepEqual(tree(svg),tree(fresh.svg));chart.destroy();
+});
+test('retained SVG matches fresh output through 200 seeded mixed updates',()=>{
+  const {svg}=svgFixture();const chart=createSvgChart(svg,config(),{incremental:true});let seed=123456;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const r=n=>Math.floor(rand()*n);
+  for(let i=0;i<200;i++){
+    const mode=r(3),other={id:'b',kind:['scatter','area','step-line'][mode],data:[{x:20,y:r(10)},{x:30,y:null},{x:50,y:r(10)},{x:60,y:r(10)}],style:{fill:'#ff000080',stroke:'#ff000080'}};
+    const series=r(2)?[stable,bars,other]:[bars,other,stable];
+    const next=config(series,{width:640+r(2)*160,orientation:r(2)?'vertical':'horizontal',hiddenIds:r(3)===0?['bars']:[],theme:{background:r(2)?'#ffffff':'#eeeeee',gridWidth:r(3),tickGap:r(3)+4},xAxis:{domain:[0,100],...(r(3)===0?{viewport:[10,90]}:{})},yAxes:r(2)?[{id:'extra',domain:[0,10],format:v=>v+'%'}]:[]});
+    chart.update(next);assert.deepEqual(tree(svg),fullTree(next));
+  }
+  chart.destroy();
+});
+test('both renderer options validate before acquiring ownership and default to full mode',()=>{
+  const {svg}=svgFixture();assert.throws(()=>createSvgChart(svg,config(),{incremental:'yes'}),TypeError);
+  const a=createSvgChart(svg,config()),group=svg.firstChild;a.update(config());assert.notEqual(svg.firstChild,group);a.destroy();
+  const {canvas,built}=canvasFixture();assert.throws(()=>createCanvasChart(canvas,config(),{cachePaths:'yes'}),TypeError);
+  const b=createCanvasChart(canvas,config());b.update(config());assert.equal(built.length,0);b.destroy();
+});
+test('Canvas caches polygons, circles, and dots without changing the trace or composite order',()=>{
+  const rows=Float64Array.from({length:50},(_,i)=>i),y=Float64Array.from(rows,i=>i%10),size=Float64Array.from(rows,i=>1+i%4);
+  const data=new ColumnarData({x:rows,y,size});const series=['area','scatter','bubble','step-line','line'].map((kind,i)=>({id:String(i),kind,data,style:{stroke:'rgba(1,2,3,.5)',fill:'rgba(4,5,6,.5)',radius:8}}));
+  const first=config(series,{theme:{background:'rgba(255,255,255,.5)'},orientation:'horizontal'}),f=canvasFixture(),chart=createCanvasChart(f.canvas,first,{cachePaths:true,pixelRatio:1.25});
+  assert.equal(f.built.length,6);f.calls.length=0;chart.update(first);assert.equal(f.built.length,6);
+  const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(first),1.25);assert.deepEqual(paintCalls(f.calls),paintCalls(plain.calls));chart.destroy();
+});
+test('Canvas path preparation errors occur before changing backing size, and a new realm invalidates paths',()=>{
+  const f=canvasFixture(),first=config([stable]),chart=createCanvasChart(f.canvas,first,{cachePaths:true});
+  const original=f.canvas.ownerDocument.defaultView.Path2D;
+  f.canvas.ownerDocument.defaultView.Path2D=class{constructor(){throw new Error('path allocation failure');}};
+  assert.throws(()=>chart.update({...first,width:800}),/path allocation failure/);assert.equal(f.canvas.width,640);assert.equal(chart.getScene().width,640);
+  f.canvas.ownerDocument.defaultView.Path2D=original;const n=f.built.length;chart.update(first);assert.equal(f.built.length,n);
+  f.canvas.ownerDocument.defaultView.Path2D=class extends original{};chart.update(first);assert.equal(f.built.length,n+1);chart.destroy();
+});
+test('Canvas does not retain oversized paths and uses immediate commands instead',()=>{
+  let created=0,lines=0;
+  const ctx=new Proxy({lineTo(){lines++;}},{get(t,k){return k in t?t[k]:()=>{};},set(t,k,v){t[k]=v;return true;}});
+  const canvas={width:10,height:10,getContext(){return ctx;},ownerDocument:{defaultView:{Path2D:class{constructor(){created++;throw new Error('unexpected path');}}}}};
+  const registry=createRegistry().register('large',{build(){return [{type:'polyline',coordinates:new Float64Array(2_000_002),lineWidth:1,color:'red'}];}});
+  const chart=createCanvasChart(canvas,config([{id:'custom',kind:'large',data:[]}]),{cachePaths:true,registry});assert.equal(created,0);assert.ok(lines>=1_000_000);chart.destroy();
+});

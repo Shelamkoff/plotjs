@@ -16,3 +16,5 @@ The headless engine continues to own numeric data, layout, and render plans. Can
 1. Write tests for log endpoints, close/extreme domains, bounded ticks, time date boundaries, strict manual domains and category validation/labels. Implement numeric scale role and axis construction; run existing tests.
 2. Write SVG adapter tests against a minimal DOM fixture plus real browser smoke fixture. Implement detached construction, safe text and paint, clip, all four mark types, exclusive lifecycle, failed-update behavior. Add package entry point.
 3. Run strict compilation and all tests; inspect package exports and browser smoke if browser is available. Update README, contract and roadmap. Record actual verification and limitations, not assumed results.
+
+The later optional `incremental: true` adapter preserves eligible DOM nodes; the default and standalone `renderSvg` still replace the subtree. See [retained-renderers-contract.md](retained-renderers-contract.md).

@@ -115,6 +115,24 @@ try {
  const cullPixel=canvas.getContext('2d').getImageData(Math.round(midX*2),Math.round(midY*2),1,1).data;
  check(cullPixel[0]===255&&cullPixel[1]===0&&cullPixel[2]===0,'Culled line pixel');
  culledCanvas.destroy();culledSvg.destroy();
+ // Retained SVG must preserve unchanged native nodes, and cached Canvas
+ // paths must produce the same fresh-path raster after repeated updates.
+ const retainedData=new ColumnarData({x:Float64Array.from({length:80},(_,i)=>i),y:Float64Array.from({length:80},(_,i)=>i%8)});
+ const retainedSeries=['area','line','scatter'].map((kind,i)=>({id:kind,kind,data:retainedData,style:{stroke:'rgba(40,100,180,.55)',fill:'rgba(40,100,180,.2)',radius:4+i}}));
+ const retainedSpec={width:401,height:241,xAxis:{domain:[0,80]},yAxis:{domain:[0,10]},theme:{background:'rgba(255,255,255,.8)'},series:[...retainedSeries,{id:'cursor',kind:'scatter',data:[{x:40,y:3}],style:{fill:'#ff0000',radius:8}}]};
+ const retainedVector=createSvgChart(svg,retainedSpec,{incremental:true}),retainedRaster=createChart(canvas,retainedSpec,{pixelRatio:1.25,cachePaths:true});
+ const retainedPlot=svg.querySelector('[data-plotjs-role="plot"]'),retainedRoot=svg.firstChild,retainedAxes=svg.querySelector('[data-plotjs-role="axes"]'),retainedNodes=[...retainedPlot.children];
+ const changedSpec={...retainedSpec,series:[...retainedSeries,{...retainedSpec.series[3],data:[{x:40,y:9}]}]};
+ retainedVector.update(changedSpec);retainedRaster.update(changedSpec);
+ check(svg.firstChild===retainedRoot&&svg.querySelector('[data-plotjs-role="axes"]')===retainedAxes&&retainedPlot.children[0]===retainedNodes[0]&&retainedPlot.children[3]===retainedNodes[3]&&retainedPlot.lastChild!==retainedNodes.at(-1),'Retained native SVG nodes');
+ const svgMarkup=svg.firstChild.outerHTML;
+ const cachedPixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+ retainedVector.destroy();retainedRaster.destroy();
+ const freshVector=createSvgChart(svg,changedSpec),freshRaster=createChart(canvas,changedSpec,{pixelRatio:1.25,cachePaths:true});
+ check(svg.firstChild.outerHTML===svgMarkup,'Retained SVG equivalent to fresh SVG');
+ const freshPixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+ check(cachedPixels.every((v,i)=>v===freshPixels[i]),'Reused Canvas paths equivalent to newly built paths');
+ freshVector.destroy();freshRaster.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

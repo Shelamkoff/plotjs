@@ -119,3 +119,12 @@ const radialScheduled=createFrameUpdater(createRadialChartEngine(radial,{render(
 radialScheduled.schedule(radial);
 // @ts-expect-error a radial updater cannot accept a Cartesian specification
 radialScheduled.schedule(cart);
+
+canvasChart(canvas,cart,{cachePaths:true});
+canvasRadial(canvas,radial,{cachePaths:true});
+svgChart(svg,cart,{incremental:true});
+svgRadial(svg,radial,{incremental:true});
+// @ts-expect-error renderer cache option is a boolean
+canvasChart(canvas,cart,{cachePaths:'true'});
+// @ts-expect-error retained DOM option is a boolean
+svgChart(svg,cart,{incremental:1});

@@ -41,10 +41,10 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   }
   group.append(labels);return group;
 }
-function drawMark(doc:Document,target:SVGSVGElement,mark:Mark):void {
+function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void):void {
   const c=mark.coordinates;
   if(mark.type==='rects') {
-    for(let i=0;i<c.length;i+=4){const rect=element(doc,'rect',{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!});paint(rect,mark.color,'fill');target.append(rect);}
+    for(let i=0;i<c.length;i+=4){const rect=element(doc,'rect',{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!});paint(rect,mark.color,'fill');append(rect);}
     return;
   }
   const commands:string[]=[];
@@ -81,38 +81,118 @@ function drawMark(doc:Document,target:SVGSVGElement,mark:Mark):void {
   if(mark.type==='polyline') {
     path.setAttribute('fill','none');path.setAttribute('stroke-width',String(mark.lineWidth));path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','butt');paint(path,mark.color,'stroke');
   } else paint(path,mark.color,'fill');
-  target.append(path);
+  append(path);
+}
+function markNodes(doc:Document,mark:Mark):readonly SVGElement[] {
+  const nodes:SVGElement[]=[];drawMark(doc,mark,node=>nodes.push(node));return nodes;
 }
 function checkTarget(svg:SVGSVGElement):void {
   if(svg?.namespaceURI!==NS||svg.localName!=='svg')throw new TypeError('Expected an SVG element');
+}
+function background(doc:Document,scene:RenderScene):SVGRectElement {
+  const bg=element(doc,'rect',{x:0,y:0,width:scene.width,height:scene.height,'data-plotjs-role':'background'});
+  paint(bg,scene.theme.background,'fill');return bg;
+}
+function plotAttributes(scene:RenderScene):Attributes {
+  const {x,y,width,height}=scene.plot;
+  return {x,y,width,height,viewBox:`${x} ${y} ${width} ${height}`,overflow:'hidden','data-plotjs-role':'plot'};
+}
+function sizeTarget(svg:SVGSVGElement,scene:RenderScene):void {
+  svg.setAttribute('width',String(scene.width));svg.setAttribute('height',String(scene.height));svg.setAttribute('viewBox',`0 0 ${scene.width} ${scene.height}`);
 }
 /** The caller must exclusively own the target and provide a valid Scene. */
 export function renderSvg(svg:SVGSVGElement,scene:RenderScene):void {
   checkTarget(svg);
   const doc=svg.ownerDocument;
-  // Construct all nodes and validate styles off-DOM. No innerHTML, global IDs,
-  // or fragment URLs (which can break under a document base element).
+  // Prepare and validate everything off-DOM. No markup parsing or URL references.
   const group=element(doc,'g',{'data-plotjs-role':'chart'});
-  const bg=element(doc,'rect',{x:0,y:0,width:scene.width,height:scene.height,'data-plotjs-role':'background'});paint(bg,scene.theme.background,'fill');group.append(bg);if(scene.coordinateSystem==='cartesian')group.append(axes(doc,scene));
-  const {x,y,width,height}=scene.plot;
-  const plot=element(doc,'svg',{x,y,width,height,viewBox:`${x} ${y} ${width} ${height}`,overflow:'hidden','data-plotjs-role':'plot'});
-  for(const mark of scene.marks)drawMark(doc,plot,mark);
-  group.append(plot);
-  svg.replaceChildren(group);
-  svg.setAttribute('width',String(scene.width));svg.setAttribute('height',String(scene.height));svg.setAttribute('viewBox',`0 0 ${scene.width} ${scene.height}`);
+  group.append(background(doc,scene));if(scene.coordinateSystem==='cartesian')group.append(axes(doc,scene));
+  const plot=element(doc,'svg',plotAttributes(scene));
+  for(const mark of scene.marks)drawMark(doc,mark,node=>plot.append(node));
+  group.append(plot);svg.replaceChildren(group);sizeTarget(svg,scene);
 }
-export interface SvgChartOptions {readonly registry?:SeriesRegistry}
+function plotKey(scene:RenderScene):readonly number[] {
+  const {x,y,width,height}=scene.plot;return [x,y,width,height];
+}
+function axesKey(scene:Scene):readonly (string|number)[] {
+  const t=scene.theme,key:(string|number)[]=[...plotKey(scene),t.grid,t.axis,t.foreground,t.font,t.gridWidth,t.axisWidth,t.tickGap];
+  function ticks(values:Scene['xTicks']):void {key.push(values.length);for(const v of values)key.push(v.position,v.label);}
+  ticks(scene.xTicks);ticks(scene.yTicks);key.push(scene.valueAxes.length);
+  for(const a of scene.valueAxes.slice(1)){key.push(a.side,a.position);ticks(a.ticks);}
+  return key;
+}
+function equalKey(a:readonly unknown[]|undefined,b:readonly unknown[]):boolean {
+  return a!==undefined&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+}
+interface RetainedSvg {
+  readonly doc:Document;readonly group:SVGGElement;readonly plot:SVGSVGElement;
+  readonly bg:SVGRectElement;readonly backgroundKey:readonly (string|number)[];
+  readonly axes:SVGGElement|undefined;readonly axesKey:readonly (string|number)[]|undefined;
+  readonly plotKey:readonly number[];readonly marks:ReadonlyMap<Mark,readonly SVGElement[]>;
+}
+/** Engine-only renderer: identity implies immutable, validated geometry. */
+function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;destroy():void} {
+  let committed:RetainedSvg|undefined;
+  return {
+    render(scene){
+      checkTarget(svg);const doc=svg.ownerDocument;
+      const previous=committed?.doc===doc?committed:undefined;
+      const bk=[scene.width,scene.height,scene.theme.background],pk=plotKey(scene);
+      const ak=scene.coordinateSystem==='cartesian'?axesKey(scene):undefined;
+      // All potentially invalid colors/fonts and geometry are checked on detached nodes.
+      const bg=previous&&equalKey(previous.backgroundKey,bk)?previous.bg:background(doc,scene);
+      const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene)):undefined;
+      const marks=new Map<Mark,readonly SVGElement[]>();
+      for(const mark of scene.marks)marks.set(mark,previous?.marks.get(mark)??markNodes(doc,mark));
+      const group=previous?.group??element(doc,'g',{'data-plotjs-role':'chart'});
+      const plot=previous?.plot??element(doc,'svg',plotAttributes(scene));
+      // Host DOM failures may leave pixels/DOM partially changed. Invalidate retained
+      // references so a subsequent successful update performs a full replacement.
+      try {
+        if(!previous){
+          group.append(bg);if(nextAxes)group.append(nextAxes);
+          for(const nodes of marks.values())for(const node of nodes)plot.append(node);
+          group.append(plot);svg.replaceChildren(group);sizeTarget(svg,scene);
+        }else{
+          if(previous.bg!==bg)group.replaceChild(bg,previous.bg);
+          if(previous.axes!==nextAxes){
+            if(previous.axes&&nextAxes)group.replaceChild(nextAxes,previous.axes);
+            else if(previous.axes)group.removeChild(previous.axes);
+            else if(nextAxes)group.insertBefore(nextAxes,plot);
+          }
+          if(!equalKey(previous.plotKey,pk))for(const [k,v] of Object.entries(plotAttributes(scene)))plot.setAttribute(k,String(v));
+          for(const [mark,nodes] of previous.marks)if(!marks.has(mark))for(const node of nodes)plot.removeChild(node);
+          let cursor=plot.firstChild;
+          for(const nodes of marks.values()){
+            // Every block is contiguous. Skip unchanged blocks without visiting each node.
+            if(nodes[0]===cursor){cursor=nodes[nodes.length-1]!.nextSibling;continue;}
+            for(const node of nodes)plot.insertBefore(node,cursor);
+          }
+          if(previous.backgroundKey[0]!==scene.width||previous.backgroundKey[1]!==scene.height)sizeTarget(svg,scene);
+        }
+      }catch(error){committed=undefined;throw error;}
+      committed={doc,group,plot,bg,backgroundKey:bk,axes:nextAxes,axesKey:ak,plotKey:pk,marks};
+    },
+    destroy(){committed=undefined;}
+  };
+}
+export interface SvgChartOptions {readonly registry?:SeriesRegistry;readonly incremental?:boolean}
 const ownedSvgs=new WeakSet<SVGSVGElement>();
+function chartRenderer(svg:SVGSVGElement,incremental:boolean|undefined):{render(scene:RenderScene):void;destroy():void} {
+  if(incremental!==undefined&&typeof incremental!=='boolean')throw new TypeError('Invalid incremental option');
+  const renderer=incremental?retainedRenderer(svg):{render(scene:RenderScene){renderSvg(svg,scene);},destroy(){}};
+  ownedSvgs.add(svg);
+  return {render:renderer.render,destroy(){try{renderer.destroy();}finally{ownedSvgs.delete(svg);}}};
+}
 export function createChart(svg:SVGSVGElement,spec:ChartSpec,options:SvgChartOptions={}):Chart {
   checkTarget(svg);
   if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
-  const registry=options.registry??createRegistry();ownedSvgs.add(svg);
-  return createChartEngine(spec,{render(scene){renderSvg(svg,scene);},destroy(){ownedSvgs.delete(svg);}},registry);
+  const registry=options.registry??createRegistry();
+  return createChartEngine(spec,chartRenderer(svg,options.incremental),registry);
 }
-export function createRadialChart(svg:SVGSVGElement,spec:RadialChartSpec):Chart<RadialChartSpec,RadialScene> {
+export function createRadialChart(svg:SVGSVGElement,spec:RadialChartSpec,options:Pick<SvgChartOptions,'incremental'>={}):Chart<RadialChartSpec,RadialScene> {
   checkTarget(svg);
   if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
-  ownedSvgs.add(svg);
-  return createRadialChartEngine(spec,{render(scene){renderSvg(svg,scene);},destroy(){ownedSvgs.delete(svg);}});
+  return createRadialChartEngine(spec,chartRenderer(svg,options.incremental));
 }
 export type { Chart } from './engine.js';
