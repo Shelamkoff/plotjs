@@ -22,3 +22,6 @@ export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation} from './viewpo
 export {setItemVisibility} from './visibility.js';
 export {replaceSeriesData,appendSeriesData} from './data-update.js';
 export type {AppendSeriesOptions} from './data-update.js';
+
+export {ColumnarData,pointAt} from './data.js';
+export type {NumericColumns,SeriesData} from './data.js';

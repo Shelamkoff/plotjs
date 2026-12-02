@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,pointAt,buildScene,createHitIndex,replaceSeriesData,appendSeriesData} from '../dist/index.js';
+const rows=[{x:0,y:2,size:1},{x:1,y:null},{x:2,y:-3,size:4},{x:3,y:7,size:9}];
+const columns=()=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
+const spec=(data,kind='line',extra={})=>({width:400,height:300,hitTesting:true,series:[{id:'a',kind,data}],...extra});
+test('columnar copies inputs, preserves exact numbers, nulls and optional sizes',()=>{
+ const x=new Float64Array([-0,Number.MAX_VALUE,Number.MIN_VALUE]),y=new Float64Array([NaN,-0,Number.MIN_VALUE]),size=new Float64Array([NaN,0,9]);
+ const data=new ColumnarData({x,y,size});x.fill(10);y.fill(10);size.fill(10);
+ assert.equal(data.length,3);assert.deepEqual([...data],[{x:-0,y:null},{x:Number.MAX_VALUE,y:-0,size:0},{x:Number.MIN_VALUE,y:Number.MIN_VALUE,size:9}]);
+ assert.equal(data.at(-1),undefined);assert.equal(data.at(1.5),undefined);assert.equal(data.at(3),undefined);assert.equal(pointAt(rows,1),rows[1]);assert.deepEqual(pointAt(data,1),{x:Number.MAX_VALUE,y:-0,size:0});
+ const p=data.at(1);p.x=0;assert.equal(data.at(1).x,Number.MAX_VALUE);assert.ok(Object.isFrozen(data));
+ assert.deepEqual([...new ColumnarData({x:new Float64Array(),y:new Float64Array()})],[]);
+});
+test('invalid column shapes and infinity are rejected',()=>{
+ const c=(x,y,size)=>new ColumnarData({x,y,...(size===undefined?{}:{size})});
+ assert.throws(()=>c(new Float32Array(1),new Float64Array(1)),TypeError);
+ assert.throws(()=>c(new Float64Array(1),new Float64Array(2)),RangeError);
+ assert.throws(()=>c(new Float64Array(1),new Float64Array(1),new Float64Array(2)),RangeError);
+ for(const [x,y,size] of [[NaN,0,0],[Infinity,0,0],[0,Infinity,0],[0,0,-Infinity]])assert.throws(()=>c(Float64Array.of(x),Float64Array.of(y),Float64Array.of(size)),RangeError);
+});
+test('row and column storage generate identical marks, axes and hit sources',()=>{
+ for(const kind of ['line','step-line','area','scatter','bubble','bar'])for(const orientation of ['vertical','horizontal']){
+  const extra={orientation,...(kind==='bar'?{barLayout:'stacked'}:{})};
+  const a=buildScene(spec(rows,kind,extra)),b=buildScene(spec(columns(),kind,extra));
+  assert.deepEqual(a.marks,b.marks);assert.deepEqual(a.xTicks,b.xTicks);assert.deepEqual(a.yTicks,b.yTicks);assert.deepEqual(a.hitTargets,b.hitTargets);
+  for(const t of a.hitTargets){const {x,y}=t.geometry;assert.deepEqual(createHitIndex(a).hitTest(x,y),createHitIndex(b).hitTest(x,y));}
+ }
+});
+test('columnar replacement and bounded mixed append retain row order and values',()=>{
+ const original=spec(rows),c=columns();const replaced=replaceSeriesData(original,'a',c);assert.equal(replaced.series[0].data,c);
+ const a=appendSeriesData(replaced,'a',[{x:4,y:3}],{maxPoints:2});assert.ok(a.series[0].data instanceof ColumnarData);assert.deepEqual([...a.series[0].data],[rows[3],{x:4,y:3}]);
+ const b=appendSeriesData(original,'a',c,{maxPoints:5});assert.deepEqual([...b.series[0].data],[rows[3],...rows]);
+ assert.equal(appendSeriesData(replaced,'a',[]),replaced);assert.deepEqual([...appendSeriesData(replaced,'a',[],{maxPoints:0}).series[0].data],[]);
+});
+test('columnar accessors reject invalid runtime indices and storage cannot be subclassed',()=>{
+ const c=columns();for(const index of [-1,1.1,NaN,Infinity,'length',4]){assert.equal(c.at(index),undefined);assert.equal(c.xAt(index),undefined);assert.equal(c.yAt(index),undefined);assert.equal(c.sizeAt(index),undefined);}
+ assert.throws(()=>new (class extends ColumnarData {})({x:Float64Array.of(0),y:Float64Array.of(1)}),TypeError);
+ const a=new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(NaN)});assert.equal(a.yAt(0),null);assert.equal(a.sizeAt(0),undefined);
+});
+test('seeded mixed row and column append preserves exactly the retained suffix',()=>{
+ let seed=3391;const rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const gen=()=>Array.from({length:Math.floor(rng()*25)},()=>({x:Math.floor(rng()*100),y:rng()<.3?null:rng()*100,...(rng()<.5?{}:{size:rng()*8})}));
+ const toCols=points=>new ColumnarData({x:Float64Array.from(points,p=>p.x),y:Float64Array.from(points,p=>p.y??NaN),size:Float64Array.from(points,p=>p.size??NaN)});
+ for(let i=0;i<500;i++){
+  const a=gen(),b=gen(),limit=Math.floor(rng()*50),left=i%2?toCols(a):a,right=i%2?b:toCols(b);
+  assert.deepEqual([...appendSeriesData(spec(left),'a',right,{maxPoints:limit}).series[0].data],[...a,...b].slice(Math.max(0,a.length+b.length-limit)));
+ }
+ assert.throws(()=>appendSeriesData(spec(columns()),'a',[{x:0,y:NaN}]),/Invalid retained row/);
+ assert.deepEqual([...appendSeriesData(spec(columns()),'a',[{x:0,y:NaN},{x:1,y:2}],{maxPoints:1}).series[0].data],[{x:1,y:2}]);
+});
+test('seeded grouped and stacked series, named axes, viewports and visibility agree across storage formats',()=>{
+ let seed=9030;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const toCols=points=>new ColumnarData({x:Float64Array.from(points,p=>p.x),y:Float64Array.from(points,p=>p.y??NaN),size:Float64Array.from(points,p=>p.size??NaN)});
+ for(let trial=0;trial<100;trial++){
+  const series=Array.from({length:3},(_,s)=>({id:String(s),kind:s===2?'line':'bar',...(s===2?{yAxis:'secondary'}:{}),data:Array.from({length:12},(_,x)=>({x,y:rand()<.25?null:Math.floor(rand()*20)-10}))}));
+  const a={width:500,height:300,hitTesting:true,series,orientation:trial%2?'horizontal':'vertical',barLayout:trial%3?'grouped':'stacked',xAxis:{scale:'category',categories:Array.from({length:12},(_,i)=>'c'+i),viewport:[2,8]},yAxis:{domain:[-30,30]},yAxes:[{id:'secondary',domain:[-15,15],viewport:[-8,8]}],hiddenIds:trial%5===0?['0']:[]};
+  const b={...a,series:series.map(s=>({...s,data:toCols(s.data)}))};
+  const full=buildScene(a),column=buildScene(b);assert.deepEqual(column.marks,full.marks);assert.deepEqual(column.hitTargets,full.hitTargets);assert.deepEqual(column.navigation,full.navigation);assert.deepEqual(column.legend,full.legend);
+ }
+});

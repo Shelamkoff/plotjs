@@ -1,3 +1,4 @@
+import {pointAt} from './data.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
@@ -25,7 +26,7 @@ export function collectCartesianHits(targets:HitTarget[],mark:Mark,mapping:Uint3
   const indices=new Uint32Array(mapping);
   for(let i=0;i<indices.length;i++){
     const index=indices[i]!;if(index===NO_POINT)continue;
-    const p=series.data[index];if(!p||p.y===null)throw new RangeError('Pick mapping must reference a non-null point');
+    const p=pointAt(series.data,index);if(!p||p.y===null)throw new RangeError('Pick mapping must reference a non-null point');
     const j=i*stride,x=c[j]!,y=c[j+1]!;
     const geometry:HitGeometry=mark.type==='rects'?{kind:'rect',x,y,width:c[j+2]!,height:c[j+3]!}:
       mark.type==='circles'?{kind:'circle',x,y,radius:c[j+2]!}:

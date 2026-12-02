@@ -1,9 +1,11 @@
 import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
+import {pointAt,xAt,yAt,hasY} from './data.js';
+import type {SeriesData} from './data.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
-export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
+export interface SeriesSpec { readonly id: string; readonly label?:string; readonly kind: string; readonly yAxis?: string; readonly data: SeriesData; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
 // Internal canonical ID for the primary logical value axis.
 export const valueAxisId = (series: SeriesSpec): string => series.yAxis === undefined ? 'primary' : nonempty(series.yAxis);
 export type StepMode = 'before' | 'after' | 'middle';
@@ -60,15 +62,14 @@ function pickIndices(context:SeriesContext,start:number,end:number):PickMapping 
 export function nonNullIndices(series:SeriesSpec,context:SeriesContext):PickMapping {
   if(!context.hitTesting)return {};
   const indices:number[]=[];
-  for(let i=0;i<series.data.length;i++)if(series.data[i]!.y!==null)indices.push(i);
+  for(let i=0;i<series.data.length;i++)if(yAt(series.data,i)!==null)indices.push(i);
   return {pointIndices:Uint32Array.from(indices)};
 }
-function project(data: readonly DataPoint[], start: number, end: number, context: SeriesContext): Float64Array {
+function project(data: SeriesData, start: number, end: number, context: SeriesContext): Float64Array {
   const coordinates = new Float64Array((end-start)*2);
   for (let i=start;i<end;i++) {
-    const p = data[i]!;
-    coordinates[(i-start)*2] = context.x.map(p.x);
-    coordinates[(i-start)*2+1] = context.y.map(p.y!);
+    coordinates[(i-start)*2] = context.x.map(xAt(data,i));
+    coordinates[(i-start)*2+1] = context.y.map(yAt(data,i)!);
   }
   return coordinates;
 }
@@ -82,7 +83,7 @@ const line: SeriesDefinition = {
       if (end-start === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});
       else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
     };
-    for(let i=0;i<series.data.length;i++) if (series.data[i]!.y === null) { flush(i); start=i+1; }
+    for(let i=0;i<series.data.length;i++) if (yAt(series.data,i) === null) { flush(i); start=i+1; }
     flush(series.data.length);
     return marks;
   }
@@ -96,7 +97,7 @@ const stepLine: SeriesDefinition = {
     const flush=(end:number):void=>{
       const count=end-start;
       if(count===0)return;
-      const first=series.data[start]!;
+      const first=pointAt(series.data,start)!;
       let x0=context.x.map(first.x),y0=context.y.map(first.y!);
       if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius,...pickIndices(context,start,end)});return;}
       const coordinates=new Float64Array(2+(count-1)*(mode==='middle'?6:4));
@@ -105,7 +106,7 @@ const stepLine: SeriesDefinition = {
       if(pointIndices)pointIndices[0]=start;
       let out=2;
       for(let i=start+1;i<end;i++){
-        const p=series.data[i]!,x=context.x.map(p.x),y=context.y.map(p.y!);
+        const p=pointAt(series.data,i)!,x=context.x.map(p.x),y=context.y.map(p.y!);
         if(mode==='middle'){
           const mid=x0+(x-x0)/2;
           coordinates[out++]=mid;coordinates[out++]=y0;
@@ -119,7 +120,7 @@ const stepLine: SeriesDefinition = {
       }
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...(pointIndices?{pointIndices}:{})});
     };
-    for(let i=0;i<series.data.length;i++)if(series.data[i]!.y===null){flush(i);start=i+1;}
+    for(let i=0;i<series.data.length;i++)if(yAt(series.data,i)===null){flush(i);start=i+1;}
     flush(series.data.length);return marks;
   }
 };
@@ -152,7 +153,7 @@ const bubble:SeriesDefinition={
     let i=0;
     const pointIndices=context.hitTesting?new Uint32Array(count):undefined;
     for(let index=0;index<series.data.length;index++){
-      const p=series.data[index]!;
+      const p=pointAt(series.data,index)!;
       if(p.y===null||p.size===0)continue;
       const radius=bubbleRadius(p.size!,domain,context.style.radius);
       if(radius===0)continue;
@@ -180,13 +181,13 @@ export function baseline(series: SeriesSpec): number {
 }
 function baselineMeasure(series: SeriesSpec): SeriesMeasurement {
   const base = baseline(series);
-  return { yValues: series.data.some(p => p.y !== null) ? [base] : [] };
+  return { yValues: hasY(series.data) ? [base] : [] };
 }
 const area: SeriesDefinition = {
   measure: baselineMeasure,
   build(series, context) {
     const marks: CartesianMark[] = [];
-    const base = series.data.some(p => p.y !== null) ? context.y.map(baseline(series)) : 0;
+    const base = hasY(series.data) ? context.y.map(baseline(series)) : 0;
     let start = 0;
     const flush = (end: number): void => {
       if (end === start) return;
@@ -204,9 +205,8 @@ const area: SeriesDefinition = {
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,start,end)});
     };
     for (let i=0;i<series.data.length;i++) {
-      const p=series.data[i]!;
-      if (p.y === null) { flush(i); start=i+1; }
-      else if (i>start && p.x<series.data[i-1]!.x) throw new RangeError('Area requires nondecreasing X order within a segment');
+      if (yAt(series.data,i) === null) { flush(i); start=i+1; }
+      else if (i>start && xAt(series.data,i)<xAt(series.data,i-1)) throw new RangeError('Area requires nondecreasing X order within a segment');
     }
     flush(series.data.length);
     return marks;

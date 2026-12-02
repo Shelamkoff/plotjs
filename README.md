@@ -47,9 +47,9 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, CPU geometry culling, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, interactive legend filtering, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, CPU geometry culling, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, incremental rendering, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -262,4 +262,22 @@ chart.update(next);
 spec = next;
 ```
 
-These operations prepare a configuration, not an incremental renderer. `chart.update` still validates and rebuilds the scene. The helper validates the target, array shape and capacity; point/axis/series semantics are validated during a scene build. A bounded append copies only retained rows, including null gaps. An empty append that removes nothing returns the same specification. See [the data update contract](docs/data-update-contract.md). Run `npm run benchmark:data` to measure the preparation cost separately from rendering.
+These operations prepare a configuration, not an incremental renderer. `chart.update` still validates and rebuilds the scene. The helper validates the target, storage shape and capacity; row/axis/series semantics are validated during a scene build (column values are validated at construction). A bounded append copies only retained rows, including null gaps. An empty append that removes nothing returns the same specification. See [the data update contract](docs/data-update-contract.md). Run `npm run benchmark:data` to measure the preparation cost separately from rendering.
+
+
+## Columnar data
+
+All Cartesian series accept row arrays or owned `ColumnarData` instances. The latter copy and validate equal-length `Float64Array` columns once, retain binary64 precision, and do not expose mutable backing buffers. NaN in Y represents a gap; NaN in the optional size column represents an absent size. X must be finite. Infinity is rejected in every column. Do not modify the source columns concurrently during construction.
+
+```ts
+import { ColumnarData, pointAt, appendSeriesData } from 'plotjs';
+
+const data = new ColumnarData({
+  x: Float64Array.of(0, 1, 2),
+  y: Float64Array.of(3, NaN, 5),
+});
+const series = { id: 'signal', kind: 'line', data };
+pointAt(data, 1); // { x: 1, y: null }
+```
+
+Iterate data with `for ... of` or use `pointAt(data, index)` in custom series. **TypeScript migration:** `SeriesSpec.data` is now `SeriesData`, not necessarily a row array; direct array indexing/methods require narrowing. The ordinary row-array input is unchanged. No eager conversion of columnar storage into a row array occurs; some builders and pick metadata still materialize individual records. `replaceSeriesData` shares an immutable columnar instance, while `appendSeriesData` produces columnar storage when either input is columnar and copies only the retained suffix. See [the columnar contract](docs/columnar-contract.md) and `npm run benchmark:columnar`. No zero-copy borrow or ring buffer is implied.

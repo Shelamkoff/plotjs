@@ -72,3 +72,10 @@
 - V8 coverage restricted to `dist/*.js`: 98.15% lines, 94.43% branches, 99.12% functions. New data-update module: 100% in all three categories.
 - `benchmarks/data-update.mjs` measures preparation only, with one million existing rows, 100 appended rows, five warmups and 25 timed runs per case. Local p50/p95 milliseconds: retained 1,000: 0.024/0.092; 10,000: 0.018/0.020; 100,000: 0.522/2.614; 1,000,100 (unbounded): 6.187/24.014. Input creation and scene build/render are excluded; JIT, allocation and GC influence timings. These are not end-to-end chart throughput measurements.
 - No real browser or mutation run in this slice. No npm release.
+
+# Local verification: 0.1.0-alpha.11
+
+- Reproduced 144/144 alpha.10 tests from the commit-identified source. Added the columnar tests before implementation (missing export failed). Final strict build, public types and 151/151 Node tests passed on Node 22.16.0 / TypeScript 5.8.3. Verified 500 seeded bounded mixed-storage append cases and 100 row/column scene-equivalence cases including stacks, named axes, viewports and visibility. Source values, indices and geometry agree for all six built-in Cartesian series in both orientations.
+- V8 coverage restricted to `dist/*.js`: 98.22% lines, 94.75% branches, 99.16% functions; data module 100% lines/functions and 96.97% branches. No mutation or real-browser results in this slice.
+- Local CPU-only benchmark at 100,000 points: row scene p50/p95 25.59/30.16 ms, column scene 18.36/21.35 ms, initial owned column copy/validation 0.80/3.52 ms. Five warmups and 25 timed runs; excludes rendering and input generation. Variability from JIT/GC/hardware applies. Not a heap or end-to-end rendering benchmark.
+- No zero-copy borrow or incremental geometry. `SeriesSpec.data` is now a row/column union; custom TypeScript series must narrow it or use pointAt/iteration. No release.

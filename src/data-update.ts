@@ -1,5 +1,7 @@
 import type {ChartSpec} from './scene.js';
 import type {DataPoint,SeriesSpec} from './series.js';
+import {ColumnarData,pointAt} from './data.js';
+import type {SeriesData} from './data.js';
 import {nonempty} from './theme.js';
 
 export interface AppendSeriesOptions {
@@ -16,30 +18,42 @@ function locate(spec:ChartSpec,id:string):{index:number;series:SeriesSpec} {
   }
   if(index===-1)throw new RangeError('Unknown series: '+id);
   const series=spec.series[index]!;
-  if(!Array.isArray(series.data))throw new TypeError('Expected point array');
+  if(!(series.data instanceof ColumnarData)&&!Array.isArray(series.data))throw new TypeError('Expected point array');
   return {index,series};
 }
-function replace(spec:ChartSpec,index:number,series:SeriesSpec,data:DataPoint[]):ChartSpec {
+function replace(spec:ChartSpec,index:number,series:SeriesSpec,data:SeriesData):ChartSpec {
   const next=spec.series.slice();
-  next[index]={...series,data:Object.freeze(data)};
+  next[index]={...series,data:data instanceof ColumnarData?data:Object.freeze(data)};
   return {...spec,series:Object.freeze(next)};
 }
 /** Copy the new row array, share row records and untouched series. Validation happens at build/update. */
-export function replaceSeriesData(spec:ChartSpec,id:string,data:readonly DataPoint[]):ChartSpec {
+export function replaceSeriesData(spec:ChartSpec,id:string,data:SeriesData):ChartSpec {
   const {index,series}=locate(spec,id);
-  if(!Array.isArray(data))throw new TypeError('Expected point array');
-  return replace(spec,index,series,data.slice());
+  if(!(data instanceof ColumnarData)&&!Array.isArray(data))throw new TypeError('Expected point array');
+  return replace(spec,index,series,data instanceof ColumnarData?data:data.slice());
 }
 /** Append in source order. Copy only the retained suffix, not discarded history. */
-export function appendSeriesData(spec:ChartSpec,id:string,data:readonly DataPoint[],options:AppendSeriesOptions={}):ChartSpec {
+export function appendSeriesData(spec:ChartSpec,id:string,data:SeriesData,options:AppendSeriesOptions={}):ChartSpec {
   const {index,series}=locate(spec,id);
-  if(!Array.isArray(data))throw new TypeError('Expected point array');
+  if(!(data instanceof ColumnarData)&&!Array.isArray(data))throw new TypeError('Expected point array');
   const limit=options.maxPoints;
   if(limit!==undefined&&(!Number.isSafeInteger(limit)||limit<0||limit>0xffffffff))throw new RangeError('Invalid maxPoints');
   const old=series.data,total=old.length+data.length,length=limit===undefined?total:Math.min(total,limit);
   if(length>0xffffffff)throw new RangeError('Series length exceeds array capacity');
   if(data.length===0&&length===old.length)return spec;
-  const kept=new Array<DataPoint>(length),from=total-length;
+  const from=total-length;
+  if(old instanceof ColumnarData||data instanceof ColumnarData){
+    const x=new Float64Array(length),y=new Float64Array(length),size=new Float64Array(length);
+    let hasSize=false;
+    for(let i=0;i<length;i++){
+      const j=from+i,p=(j<old.length?pointAt(old,j):pointAt(data,j-old.length));
+      if(!p||!Number.isFinite(p.x)||(p.y!==null&&!Number.isFinite(p.y))||(p.size!==undefined&&!Number.isFinite(p.size)))throw new RangeError('Invalid retained row');
+      x[i]=p.x;y[i]=p.y===null?NaN:p.y;size[i]=p.size??NaN;
+      if(p.size!==undefined)hasSize=true;
+    }
+    return replace(spec,index,series,new ColumnarData(hasSize?{x,y,size}:{x,y}));
+  }
+  const kept=new Array<DataPoint>(length);
   // Copy only the retained suffix. Never visit discarded rows or use a huge spread.
   for(let i=0;i<length;i++){
     const sourceIndex=from+i;

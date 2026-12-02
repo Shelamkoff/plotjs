@@ -1,3 +1,4 @@
+import {ColumnarData,xAt,yAt} from './data.js';
 import { extent, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
@@ -45,7 +46,12 @@ export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=f
   return Object.freeze({x:left,y:top,width,height});
 }
 function* values(series: readonly SeriesSpec[],axis:'x'|'y'): Iterable<number> {
-  for(const s of series) for(const p of s.data) {const v=p[axis];if(v!==null) yield v;}
+  for(const s of series) {
+    const data=s.data;
+    if(data instanceof ColumnarData){
+      for(let i=0;i<data.length;i++){const v=axis==='x'?xAt(data,i):yAt(data,i);if(v!==null)yield v;}
+    }else for(const p of data){const v=p[axis];if(v!==null)yield v;}
+  }
 }
 function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): void {
   if(!Array.isArray(series)) throw new TypeError('Expected series array');
@@ -55,6 +61,7 @@ function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): 
     if(s.label!==undefined&&typeof s.label!=='string')throw new TypeError('Series label must be a string');
     if(ids.has(s.id)) throw new Error(`Duplicate series ID: ${s.id}`);
     ids.add(s.id);
+    if(s.data instanceof ColumnarData)continue;
     if(!Array.isArray(s.data)) throw new TypeError('Expected point array');
     for(const p of s.data) {
       if(p===null || typeof p!=='object' || !Number.isFinite(p.x) || (p.y!==null && !Number.isFinite(p.y)) || (p.size!==undefined && !Number.isFinite(p.size))) throw new TypeError(`Invalid point in series ${s.id}`);

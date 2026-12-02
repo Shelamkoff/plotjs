@@ -84,3 +84,14 @@ pickable.update(appendSeriesData(replaced,'a',[{x:4,y:5}],{maxPoints:100}));
 appendSeriesData(cart,'a',[{x:'a',y:1}]);
 // @ts-expect-error rolling limit must be numeric
 appendSeriesData(cart,'a',[],{maxPoints:'100'});
+
+import {ColumnarData,pointAt} from 'plotjs';
+import type {SeriesData} from 'plotjs';
+const columnar:SeriesData=new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(NaN)});
+const point=pointAt(columnar,0);if(point)point.y;
+const columnSpec=replaceSeriesData(cart,'a',columnar);
+pickable.update(appendSeriesData(columnSpec,'a',columnar));
+// @ts-expect-error no implicit float32 precision reduction
+new ColumnarData({x:new Float32Array(1),y:new Float64Array(1)});
+// @ts-expect-error backing storage is not exposed
+columnar.x.fill(0);
