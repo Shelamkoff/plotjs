@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.9",
+  "version": "0.1.0-alpha.10",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -34,7 +34,8 @@
     "check": "npm run build && npm run test:types && npm test",
     "benchmark": "npm run build && node benchmarks/core.mjs",
     "test:types": "tsc -p tests/tsconfig.json",
-    "benchmark:hit": "npm run build && node benchmarks/hit.mjs"
+    "benchmark:hit": "npm run build && node benchmarks/hit.mjs",
+    "benchmark:data": "npm run build && node benchmarks/data-update.mjs"
   },
   "engines": {
     "node": ">=22"

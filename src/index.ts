@@ -20,3 +20,5 @@ export {zoomViewport,panViewport} from './viewport.js';
 export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation} from './viewport.js';
 
 export {setItemVisibility} from './visibility.js';
+export {replaceSeriesData,appendSeriesData} from './data-update.js';
+export type {AppendSeriesOptions} from './data-update.js';

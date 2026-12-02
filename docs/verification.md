@@ -65,3 +65,10 @@
 - Added tests before visibility and controlled legend changes; the missing export and missing toggle buttons reproduced the new acceptance failures. Final strict build, public type checks, and 136/136 Node tests pass on Node 22.16.0 and TypeScript 5.8.3.
 - V8 coverage restricted to `dist/*.js`: 98.11% lines, 94.29% branches, 99.11% functions; visibility module 100% in all three categories. Includes hidden IDs, named axes, signed stacks, original radial indices, incompatible viewports, controlled legend focus and stale callbacks.
 - Added a native legend interaction to the browser smoke fixture. It was not executed in this slice; DOM unit tests use mocks. Browser coverage and mutation testing are not established.
+
+# Local verification: 0.1.0-alpha.10
+
+- Added data update tests before the implementation; the pre-change import failed because the new API was absent. Final strict build, public type checks and 144/144 Node tests passed on Node 22.16.0 / TypeScript 5.8.3. Tests include 1,000 seeded rolling-window comparisons against full concatenation and slicing, discarded-prefix access traps, array-capacity rejection without allocation, invalid targets, no-op behavior and failed chart update atomicity.
+- V8 coverage restricted to `dist/*.js`: 98.15% lines, 94.43% branches, 99.12% functions. New data-update module: 100% in all three categories.
+- `benchmarks/data-update.mjs` measures preparation only, with one million existing rows, 100 appended rows, five warmups and 25 timed runs per case. Local p50/p95 milliseconds: retained 1,000: 0.024/0.092; 10,000: 0.018/0.020; 100,000: 0.522/2.614; 1,000,100 (unbounded): 6.187/24.014. Input creation and scene build/render are excluded; JIT, allocation and GC influence timings. These are not end-to-end chart throughput measurements.
+- No real browser or mutation run in this slice. No npm release.

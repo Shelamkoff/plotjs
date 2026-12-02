@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {appendSeriesData,replaceSeriesData,createChartEngine,buildScene} from '../dist/index.js';
+const points=[{x:0,y:1},{x:1,y:null},{x:2,y:3}];
+const base={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'line',data:points},{id:'b',kind:'scatter',data:[{x:2,y:7}]}]};
+const noop={render(){},destroy(){}};
+test('replace only target data without changing caller arrays or unrelated series',()=>{
+ const input=[{x:7,y:8}];const next=replaceSeriesData(base,'a',input);
+ assert.notEqual(next,base);assert.notEqual(next.series,base.series);assert.notEqual(next.series[0],base.series[0]);
+ assert.equal(next.series[1],base.series[1]);assert.deepEqual(next.series[0].data,input);assert.notEqual(next.series[0].data,input);
+ assert.equal(next.series[0].data[0],input[0]);input.push({x:8,y:9});assert.equal(next.series[0].data.length,1);
+ assert.deepEqual(base.series[0].data,points);assert.ok(Object.isFrozen(next.series[0].data));assert.equal(buildScene(next).hitTargets[0].source.point.x,7);
+});
+test('append preserves order, null gaps and existing point objects, without modifying inputs',()=>{
+ const appended=[{x:3,y:null},{x:2,y:5},{x:4,y:9}];const next=appendSeriesData(base,'a',appended);
+ assert.deepEqual(next.series[0].data,[...points,...appended]);assert.equal(next.series[0].data[1],points[1]);assert.equal(next.series[1],base.series[1]);
+ appended.pop();assert.equal(next.series[0].data.length,6);assert.equal(base.series[0].data.length,3);
+ assert.equal(appendSeriesData(base,'a',[]),base);
+});
+test('rolling append keeps newest points by input order, including empty and zero limits',()=>{
+ const added=[{x:3,y:7},{x:4,y:8}];
+ assert.deepEqual(appendSeriesData(base,'a',added,{maxPoints:4}).series[0].data,[...points.slice(1),...added]);
+ assert.deepEqual(appendSeriesData(base,'a',added,{maxPoints:1}).series[0].data,[added[1]]);
+ assert.deepEqual(appendSeriesData(base,'a',[],{maxPoints:2}).series[0].data,points.slice(1));
+ assert.deepEqual(appendSeriesData(base,'a',added,{maxPoints:0}).series[0].data,[]);
+ assert.equal(appendSeriesData(base,'a',[],{maxPoints:3}),base);
+});
+test('bounded append does not read or allocate discarded old and new prefixes',()=>{
+ const old=new Array(1_000_000);Object.defineProperty(old,0,{get(){throw Error('discarded old prefix read');}});old[old.length-1]=points[2];
+ const config={...base,series:[{...base.series[0],data:old},base.series[1]]};
+ const added=[{x:3,y:4}];assert.deepEqual(appendSeriesData(config,'a',added,{maxPoints:2}).series[0].data,[points[2],added[0]]);
+ const large=new Array(1_000_000);Object.defineProperty(large,0,{get(){throw Error('discarded incoming prefix read');}});large[large.length-1]=added[0];
+ assert.deepEqual(appendSeriesData(config,'a',large,{maxPoints:1}).series[0].data,added);
+});
+test('invalid update targets, arrays and rolling bounds fail before any change',()=>{
+ for(const value of [null,{},'points',new Float64Array(2)]){assert.throws(()=>replaceSeriesData(base,'a',value));assert.throws(()=>appendSeriesData(base,'a',value));}
+ for(const maxPoints of [-1,1.5,NaN,Infinity,2**32,null,'3'])assert.throws(()=>appendSeriesData(base,'a',[],{maxPoints}));
+ for(const id of ['','unknown',1]){assert.throws(()=>replaceSeriesData(base,id,[]));assert.throws(()=>appendSeriesData(base,id,[]));}
+ const duplicate={...base,series:[...base.series,base.series[0]]};assert.throws(()=>replaceSeriesData(duplicate,'a',[]),/Duplicate/);
+});
+test('updated data follows normal validation and committed frame/index semantics',()=>{
+ const c=createChartEngine(base,noop),frame=c.getFrame();const oldHit=c.getScene().hitTargets[0];
+ assert.equal(c.hitTest(oldHit.geometry.x,oldHit.geometry.y,0).source.point.y,1);
+ const bad=appendSeriesData(base,'a',[{x:3,y:Infinity}]);assert.throws(()=>c.update(bad),/Invalid point/);assert.equal(c.getFrame(),frame);
+ const next=appendSeriesData(base,'a',[{x:3,y:4}],{maxPoints:2});c.update(next);assert.notEqual(c.getFrame(),frame);
+ const targets=c.getScene().hitTargets.filter(h=>h.source.seriesId==='a');assert.deepEqual(targets.map(t=>[t.source.pointIndex,t.source.point.x,t.source.point.y]),[[0,2,3],[1,3,4]]);c.destroy();
+});
+
+test('seeded rolling append agrees with independent concatenation oracle',()=>{
+ let state=0x932fab21;
+ const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state;};
+ for(let trial=0;trial<1000;trial++){
+  const old=Array.from({length:rand()%80},(_,i)=>({x:i,y:rand()%3?rand()%2000:null}));
+  const incoming=Array.from({length:rand()%80},(_,i)=>({x:i+old.length,y:rand()%3?rand()%2000:null}));
+  const limit=rand()%170,combined=old.concat(incoming),expected=combined.slice(Math.max(0,combined.length-limit));
+  const input={...base,series:[{...base.series[0],data:old},base.series[1]]};
+  assert.deepEqual(appendSeriesData(input,'a',incoming,{maxPoints:limit}).series[0].data,expected);
+ }
+});
+
+test('malformed series collection and unbounded array overflow fail without allocation',()=>{
+ assert.throws(()=>appendSeriesData({...base,series:null},'a',[]),/Expected series array/);
+ assert.throws(()=>replaceSeriesData({...base,series:[{...base.series[0],data:null}]},'a',[]),/Expected point array/);
+ const huge=new Array(0xffffffff),config={...base,series:[{...base.series[0],data:huge}]};
+ assert.throws(()=>appendSeriesData(config,'a',[{x:1,y:2}]),/array capacity/);
+ assert.deepEqual(appendSeriesData(config,'a',[{x:1,y:2}],{maxPoints:1}).series[0].data,[{x:1,y:2}]);
+});

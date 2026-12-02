@@ -246,3 +246,20 @@ mountLegend(chart, legendRoot, {
 ```
 
 The helper is a pure configuration transformation; no hidden mutable chart state is introduced. Use `frame.legend[i].visible` for custom legends. Native buttons expose `aria-pressed`, retain focus when the same item remains available and emit requests without changing the model on their own. `--plotjs-legend-hidden-opacity` controls the appearance of hidden entries. Handle committed `ChartEventError` separately from failed updates as documented in the lifecycle contract.
+
+
+## Controlled data updates
+
+`replaceSeriesData(spec, id, points)` replaces one Cartesian series' data; `appendSeriesData(spec, id, points, { maxPoints })` adds rows in input order and optionally keeps only the newest rows. A limit of zero clears the series. No implicit sorting, gap filling, or deduplication occurs. Other series and settings are shared; the changed row array is copied and frozen, but row records remain application-owned read-only inputs.
+
+```ts
+import { appendSeriesData, replaceSeriesData } from 'plotjs';
+
+const next = appendSeriesData(spec, 'signal', [
+  { x: Date.now(), y: 42 },
+], { maxPoints: 10_000 });
+chart.update(next);
+spec = next;
+```
+
+These operations prepare a configuration, not an incremental renderer. `chart.update` still validates and rebuilds the scene. The helper validates the target, array shape and capacity; point/axis/series semantics are validated during a scene build. A bounded append copies only retained rows, including null gaps. An empty append that removes nothing returns the same specification. See [the data update contract](docs/data-update-contract.md). Run `npm run benchmark:data` to measure the preparation cost separately from rendering.

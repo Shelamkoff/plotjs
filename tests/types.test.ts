@@ -76,3 +76,11 @@ const hiddenCart:ChartSpec=setItemVisibility(cart,'a',false);
 mountLegend(pickable,root,{onToggle:request=>pickable.update(setItemVisibility(hiddenCart,request.id,request.visible))});
 // @ts-expect-error visibility is a boolean, not a string
 setItemVisibility(cart,'a','hidden');
+
+import {replaceSeriesData,appendSeriesData} from 'plotjs';
+const replaced:ChartSpec=replaceSeriesData(cart,'a',[{x:3,y:null}]);
+pickable.update(appendSeriesData(replaced,'a',[{x:4,y:5}],{maxPoints:100}));
+// @ts-expect-error data must contain numeric x values
+appendSeriesData(cart,'a',[{x:'a',y:1}]);
+// @ts-expect-error rolling limit must be numeric
+appendSeriesData(cart,'a',[],{maxPoints:'100'});
