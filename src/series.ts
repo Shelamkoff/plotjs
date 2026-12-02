@@ -1,4 +1,4 @@
-import type { LinearScale } from './scales.js';
+import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
 
@@ -9,7 +9,7 @@ export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Arra
 export interface Polygon { readonly type: 'polygon'; readonly coordinates: Float64Array; readonly color: string }
 export interface Rects { readonly type: 'rects'; readonly coordinates: Float64Array; readonly color: string }
 export type Mark = Polyline | Dots | Polygon | Rects;
-export interface SeriesContext { readonly x: LinearScale; readonly y: LinearScale; readonly style: ResolvedStyle }
+export interface SeriesContext { readonly x: NumericScale; readonly y: NumericScale; readonly style: ResolvedStyle }
 export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number }
 export interface SeriesDefinition {
   measure?(series: SeriesSpec, style: ResolvedStyle): SeriesMeasurement;

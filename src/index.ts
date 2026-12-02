@@ -1,10 +1,10 @@
-export { LinearScale, extent } from './scales.js';
-export type { Bounds } from './scales.js';
+export { LinearScale, LogScale, TimeScale, extent } from './scales.js';
+export type { Bounds, NumericScale } from './scales.js';
 export { lightTheme, darkTheme, resolveTheme } from './theme.js';
 export type { Theme, SeriesStyle, ResolvedStyle } from './theme.js';
 export { createRegistry, SeriesRegistry } from './series.js';
 export type { DataPoint, SeriesSpec, Mark, Polyline, Dots, Polygon, Rects, SeriesContext, SeriesDefinition, SeriesMeasurement } from './series.js';
 export { buildScene } from './scene.js';
-export type { Insets, PlotRect, AxisSpec, ChartSpec, Tick, Scene } from './scene.js';
+export type { Insets, PlotRect, AxisSpec, CategoryAxisSpec, XAxisSpec, ChartSpec, Tick, Scene } from './scene.js';
 export { createChartEngine } from './engine.js';
 export type { Chart, Renderer } from './engine.js';

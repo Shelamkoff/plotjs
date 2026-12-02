@@ -1,6 +1,7 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><pre id="result"></pre><script type="module">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
 import {buildScene, darkTheme} from '../dist/index.js';
 import {createChart} from '../dist/canvas.js';
+import {createChart as createSvgChart} from '../dist/svg.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -21,6 +22,16 @@ try {
  try{chart.update({...bars,theme:{background:'definitely-invalid-color'}});throw Error('Expected invalid paint');}catch(e){check(e instanceof TypeError,'Unexpected paint failure');}
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
+ const svg=document.querySelector('#svg');
+ const text='<script>alert(1)<'+'/script>';
+ const svgChart=createSvgChart(svg,{...bars,xAxis:{scale:'category',categories:['A','B'],format:()=>text}});
+ check(svg.getAttribute('viewBox')==='0 0 400 240','SVG viewBox');
+ check(svg.querySelector('[data-plotjs-role="plot"]').getAttribute('overflow')==='hidden','SVG clipping');
+ check([...svg.querySelectorAll('text')].some(node=>node.textContent===text)&&!svg.querySelector('script'),'SVG label injection');
+ check(svg.querySelectorAll('[data-plotjs-role="plot"] rect').length===2,'SVG rectangles');
+ const oldGroup=svg.firstChild;try{svgChart.update({...bars,theme:{background:'url(https://example.invalid/a.svg)'}});throw Error('Expected invalid SVG color');}catch(e){check(e instanceof TypeError,'Unexpected SVG paint error');}
+ check(svg.firstChild===oldGroup,'Invalid SVG render changed target');svgChart.destroy();
+ createSvgChart(svg,config).destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

@@ -1,0 +1,87 @@
+import { createChartEngine } from './engine.js';
+import type { Chart } from './engine.js';
+import type { Scene, ChartSpec } from './scene.js';
+import { createRegistry } from './series.js';
+import type { Mark, SeriesRegistry } from './series.js';
+
+const NS='http://www.w3.org/2000/svg';
+type Attributes=Readonly<Record<string,string|number>>;
+function element<K extends keyof SVGElementTagNameMap>(doc:Document,tag:K,attributes:Attributes={}):SVGElementTagNameMap[K] {
+  const node=doc.createElementNS(NS,tag);
+  for(const [key,value] of Object.entries(attributes))node.setAttribute(key,String(value));
+  return node;
+}
+function paint(node:SVGElement,color:string,property:'fill'|'stroke'):void {
+  // CSS color cannot refer to an SVG paint server. Even custom properties are
+  // resolved as colors, not as the broader fill/stroke CSS value grammar.
+  node.style.color=color;
+  if(node.style.color==='')throw new TypeError('Invalid SVG color: '+color);
+  node.setAttribute(property,'currentColor');
+}
+function line(x1:number,y1:number,x2:number,y2:number):string {return `M${x1} ${y1}L${x2} ${y2}`;}
+function axes(doc:Document,scene:Scene):SVGGElement {
+  const {x,y,width,height}=scene.plot,bottom=y+height,right=x+width;
+  const group=element(doc,'g',{'data-plotjs-role':'axes'});
+  const grid=element(doc,'path',{d:[...scene.xTicks.map(t=>line(t.position,y,t.position,bottom)),...scene.yTicks.map(t=>line(x,t.position,right,t.position))].join(''),fill:'none','stroke-width':scene.theme.gridWidth,'data-plotjs-role':'grid'});
+  paint(grid,scene.theme.grid,'stroke');group.append(grid);
+  const frame=element(doc,'path',{d:line(x,y,x,bottom)+line(x,bottom,right,bottom),fill:'none','stroke-width':scene.theme.axisWidth,'data-plotjs-role':'frame'});
+  paint(frame,scene.theme.axis,'stroke');group.append(frame);
+  const labels=element(doc,'g',{'data-plotjs-role':'labels'});
+  labels.style.font=scene.theme.font;
+  if(labels.style.font==='')throw new TypeError('Invalid SVG font: '+scene.theme.font);
+  paint(labels,scene.theme.foreground,'fill');
+  for(const tick of scene.xTicks){const text=element(doc,'text',{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'});text.textContent=tick.label;labels.append(text);}
+  for(const tick of scene.yTicks){const text=element(doc,'text',{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'});text.textContent=tick.label;labels.append(text);}
+  group.append(labels);return group;
+}
+function drawMark(doc:Document,target:SVGSVGElement,mark:Mark):void {
+  const c=mark.coordinates;
+  if(mark.type==='rects') {
+    for(let i=0;i<c.length;i+=4){const rect=element(doc,'rect',{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!});paint(rect,mark.color,'fill');target.append(rect);}
+    return;
+  }
+  const commands:string[]=[];
+  if(mark.type==='dots') {
+    for(let i=0;i<c.length;i+=2){
+      const x=c[i]!,y=c[i+1]!,r=mark.radius,a=x-r,b=x+r;
+      if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
+      commands.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
+    }
+  } else {
+    for(let i=0;i<c.length;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
+    if(mark.type==='polygon')commands.push('Z');
+    else if(mark.type!=='polyline')throw new TypeError('Unsupported mark');
+  }
+  const path=element(doc,'path',{d:commands.join(''),'data-plotjs-role':mark.type});
+  if(mark.type==='polyline') {
+    path.setAttribute('fill','none');path.setAttribute('stroke-width',String(mark.lineWidth));path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','butt');paint(path,mark.color,'stroke');
+  } else paint(path,mark.color,'fill');
+  target.append(path);
+}
+function checkTarget(svg:SVGSVGElement):void {
+  if(svg?.namespaceURI!==NS||svg.localName!=='svg')throw new TypeError('Expected an SVG element');
+}
+/** The caller must exclusively own the target and provide a valid Scene. */
+export function renderSvg(svg:SVGSVGElement,scene:Scene):void {
+  checkTarget(svg);
+  const doc=svg.ownerDocument;
+  // Construct all nodes and validate styles off-DOM. No innerHTML, global IDs,
+  // or fragment URLs (which can break under a document base element).
+  const group=element(doc,'g',{'data-plotjs-role':'chart'});
+  const bg=element(doc,'rect',{x:0,y:0,width:scene.width,height:scene.height,'data-plotjs-role':'background'});paint(bg,scene.theme.background,'fill');group.append(bg,axes(doc,scene));
+  const {x,y,width,height}=scene.plot;
+  const plot=element(doc,'svg',{x,y,width,height,viewBox:`${x} ${y} ${width} ${height}`,overflow:'hidden','data-plotjs-role':'plot'});
+  for(const mark of scene.marks)drawMark(doc,plot,mark);
+  group.append(plot);
+  svg.replaceChildren(group);
+  svg.setAttribute('width',String(scene.width));svg.setAttribute('height',String(scene.height));svg.setAttribute('viewBox',`0 0 ${scene.width} ${scene.height}`);
+}
+export interface SvgChartOptions {readonly registry?:SeriesRegistry}
+const ownedSvgs=new WeakSet<SVGSVGElement>();
+export function createChart(svg:SVGSVGElement,spec:ChartSpec,options:SvgChartOptions={}):Chart {
+  checkTarget(svg);
+  if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
+  const registry=options.registry??createRegistry();ownedSvgs.add(svg);
+  return createChartEngine(spec,{render(scene){renderSvg(svg,scene);},destroy(){ownedSvgs.delete(svg);}},registry);
+}
+export type { Chart } from './engine.js';

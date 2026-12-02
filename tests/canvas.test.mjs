@@ -44,3 +44,9 @@ test('canvas rejects nonfinite transforms before changing backing size',()=>{
   assert.throws(()=>renderCanvas(canvas,s),RangeError);
   assert.equal(canvas.width,300);assert.equal(calls.length,0);
 });
+test('Canvas respects shared axis tokens and zero-width grid',()=>{
+  const {canvas,calls}=fixture();const s=buildScene(spec({theme:{gridWidth:0,axisWidth:3,tickGap:12}}));renderCanvas(canvas,s);
+  const clip=calls.findIndex(c=>c[0]==='clip');const axes=calls.slice(0,clip);
+  assert.equal(axes.filter(c=>c[0]==='stroke').length,1);assert.ok(axes.some(c=>c[0]==='lineWidth'&&c[1]===3));
+  assert.ok(axes.some(c=>c[0]==='fillText'&&c[3]===s.plot.y+s.plot.height+12));assert.ok(axes.some(c=>c[0]==='fillText'&&c[2]===s.plot.x-12));
+});

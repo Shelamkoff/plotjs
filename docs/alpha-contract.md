@@ -1,6 +1,6 @@
-# Alpha contracts — PlotJS
+# Alpha.1 contracts — PlotJS (baseline)
 
-The existing unpublished alpha is the baseline. This slice adds area and bar series, isolates the lifecycle from Canvas, and fixes ownership and validation gaps. The original source is not published as a stable API.
+This is the historical alpha.1 baseline; [alpha.2 changes](scale-svg-contract.md) supersede conflicting parts. The existing unpublished alpha is the baseline. This slice adds area and bar series, isolates the lifecycle from Canvas, and fixes ownership and validation gaps. The original source is not published as a stable API.
 
 ## Data, geometry and extensions
 - Chart dimensions and insets are in logical/CSS pixels. The plot must be strictly positive and representable; default insets are top 16, right 24, bottom 32, left 64. Empty numeric domain is [0,1]; a constant domain expands to distinct finite endpoints. LinearScale requires ascending finite domain endpoints and a distinct finite range in either order. Map/invert include both endpoints exactly, reject nonfinite and out-of-range values and allow interior binary64 rounding. Evenly subdivided ticks include endpoints, deduplicate rounded values and accept a maximum requested count in [2,1000]. Default labels fall back to Number strings when formatted labels collide; custom formatters own their labels and must return strings. Nice ticks and responsive label measurement are not implemented.

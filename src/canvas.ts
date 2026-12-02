@@ -17,14 +17,19 @@ function backingSize(scene: Scene, ratio: number): readonly [number,number] {
 function pathLine(ctx: CanvasRenderingContext2D,x1:number,y1:number,x2:number,y2:number):void {ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
 function axes(ctx: CanvasRenderingContext2D,s:Scene):void {
   const {x,y,width,height}=s.plot, bottom=y+height, right=x+width;
-  ctx.lineWidth=1;ctx.strokeStyle=s.theme.grid;ctx.beginPath();
-  for(const t of s.xTicks) pathLine(ctx,t.position,y,t.position,bottom);
-  for(const t of s.yTicks) pathLine(ctx,x,t.position,right,t.position);
-  ctx.stroke();ctx.strokeStyle=s.theme.axis;ctx.beginPath();pathLine(ctx,x,y,x,bottom);pathLine(ctx,x,bottom,right,bottom);ctx.stroke();
+  if(s.theme.gridWidth>0) {
+    ctx.lineWidth=s.theme.gridWidth;ctx.strokeStyle=s.theme.grid;ctx.beginPath();
+    for(const t of s.xTicks) pathLine(ctx,t.position,y,t.position,bottom);
+    for(const t of s.yTicks) pathLine(ctx,x,t.position,right,t.position);
+    ctx.stroke();
+  }
+  if(s.theme.axisWidth>0) {
+    ctx.lineWidth=s.theme.axisWidth;ctx.strokeStyle=s.theme.axis;ctx.beginPath();pathLine(ctx,x,y,x,bottom);pathLine(ctx,x,bottom,right,bottom);ctx.stroke();
+  }
   ctx.fillStyle=s.theme.foreground;ctx.font=s.theme.font;ctx.textAlign='center';ctx.textBaseline='top';
-  for(const t of s.xTicks) ctx.fillText(t.label,t.position,bottom+6);
+  for(const t of s.xTicks) ctx.fillText(t.label,t.position,bottom+s.theme.tickGap);
   ctx.textAlign='right';ctx.textBaseline='middle';
-  for(const t of s.yTicks) ctx.fillText(t.label,x-6,t.position);
+  for(const t of s.yTicks) ctx.fillText(t.label,x-s.theme.tickGap,t.position);
 }
 function renderMark(ctx: CanvasRenderingContext2D,mark:Mark):void {
   const coords=mark.coordinates;

@@ -1,4 +1,15 @@
 export type Bounds = readonly [number, number];
+/** Strict, numeric projection; both bounds are inclusive. */
+export interface NumericScale {
+  readonly domain: Bounds;
+  readonly range: Bounds;
+  map(value: number): number;
+  invert(position: number): number;
+  ticks(count?: number): readonly number[];
+}
+export function validateTickCount(count: number): void {
+  if (!Number.isInteger(count) || count < 2 || count > 1000) throw new RangeError('Tick count must be an integer in [2,1000]');
+}
 
 function finite(value: number): void {
   if (!Number.isFinite(value)) throw new RangeError('Expected a finite number');
@@ -22,7 +33,7 @@ function interpolate(a: number, b: number, t: number): number {
   return Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
 }
 
-export class LinearScale {
+export class LinearScale implements NumericScale {
   readonly domain: Bounds;
   readonly range: Bounds;
 
@@ -50,7 +61,7 @@ export class LinearScale {
   }
 
   ticks(count = 5): readonly number[] {
-    if (!Number.isInteger(count) || count < 2 || count > 1000) throw new RangeError('Tick count must be an integer in [2,1000]');
+    validateTickCount(count);
     const result: number[] = [];
     const [a,b] = this.domain;
     for (let i=0;i<count;i++) {
@@ -70,4 +81,69 @@ export function extent(values: Iterable<number>): Bounds {
   const pad = Math.max(Math.abs(min) * 0.05, Number.MIN_VALUE);
   const lo = min - pad, hi = max + pad;
   return [Number.isFinite(lo) ? lo : min, Number.isFinite(hi) ? hi : max];
+}
+
+// Relative logarithms preserve precision for nearly coincident positive endpoints.
+function logDistance(a: number, b: number): number {
+  const relative = (b-a)/a;
+  return Number.isFinite(relative) ? Math.log1p(relative) : Math.log(b)-Math.log(a);
+}
+export class LogScale implements NumericScale {
+  readonly domain: Bounds;
+  readonly range: Bounds;
+  readonly #span: number;
+  readonly #unit: LinearScale;
+  constructor(domain: Bounds, range: Bounds) {
+    const [a,b]=domain;
+    if (!(Number.isFinite(a)&&Number.isFinite(b)&&a>0&&a<b)) throw new RangeError('Log domain must be positive, finite and ascending');
+    this.#span=logDistance(a,b);
+    this.#unit=new LinearScale([0,1],range);
+    this.domain=Object.freeze([a,b] as const);
+    this.range=this.#unit.range;
+    Object.freeze(this);
+  }
+  map(value: number): number {
+    const [a,b]=this.domain;
+    if (!Number.isFinite(value)||value<a||value>b) throw new RangeError('Value outside log domain');
+    const t=value===a?0:value===b?1:Math.min(1,Math.max(0,logDistance(a,value)/this.#span));
+    return this.#unit.map(t);
+  }
+  #at(t:number):number {
+    const [a,b]=this.domain;
+    if(t===0)return a;if(t===1)return b;
+    const delta=this.#span*t;
+    // Each exponential factor is bounded and nondecreasing in delta.
+    // expm1 preserves tiny relative changes, even for adjacent endpoints.
+    const first=Math.min(delta,700),second=Math.min(delta-first,700);
+    const value=(a+a*Math.expm1(first))*Math.exp(second)*Math.exp(delta-first-second);
+    return Math.max(a,Math.min(b,value));
+  }
+  invert(position:number):number {return this.#at(this.#unit.invert(position));}
+  ticks(count=5):readonly number[] {
+    validateTickCount(count);
+    const result:number[]=[];
+    for(let i=0;i<count;i++) {const v=this.#at(i/(count-1));if(!result.length||v>result[result.length-1]!)result.push(v);}
+    return result;
+  }
+}
+const DATE_LIMIT=8_640_000_000_000_000;
+export function validateEpoch(value:number):void {
+  if(!Number.isInteger(value)||Math.abs(value)>DATE_LIMIT)throw new RangeError('Expected integral UTC epoch milliseconds in Date range');
+}
+export class TimeScale implements NumericScale {
+  readonly domain:Bounds;
+  readonly range:Bounds;
+  readonly #linear:LinearScale;
+  constructor(domain:Bounds,range:Bounds) {
+    validateEpoch(domain[0]);validateEpoch(domain[1]);
+    this.#linear=new LinearScale(domain,range);this.domain=this.#linear.domain;this.range=this.#linear.range;
+    Object.freeze(this);
+  }
+  map(value:number):number {validateEpoch(value);return this.#linear.map(value);}
+  invert(position:number):number {return Math.round(this.#linear.invert(position))||0;}
+  ticks(count=5):readonly number[] {
+    const result:number[]=[];
+    for(const n of this.#linear.ticks(count)){const v=Math.round(n)||0;if(!result.length||v>result[result.length-1]!)result.push(v);}
+    return result;
+  }
 }

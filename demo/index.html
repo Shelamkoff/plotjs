@@ -2,32 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PlotJS — Canvas alpha</title>
+<title>PlotJS — Canvas / SVG alpha</title>
 <style>
 :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101419; color: #e3e8ed; }
 body { max-width: 760px; margin: 48px auto; padding: 0 20px; } h1 { font-size: 24px; font-weight: 600; }
-p { color: #b5c1ca; line-height: 1.5; } canvas { display: block; width: 100%; height: auto; } button { padding: 8px 16px; font: inherit; margin: 12px 0; }
+p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100%; height: auto; } button { padding: 8px 16px; font: inherit; margin: 12px 0; }
 </style>
 </head>
 <body>
-<h1>PlotJS / Canvas alpha</h1>
-<p>Choose a line/scatter, area or bar example. Example data are synthetic.</p>
-<canvas id="chart" role="img" aria-label="Synthetic line and scatter example with a missing line observation"></canvas>
-<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar</option></select>
+<h1>PlotJS / Canvas / SVG alpha</h1>
+<p>Choose a series and compare the same scene in Canvas 2D and SVG. Example data are synthetic.</p>
+<h2>Canvas 2D</h2>
+<canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas>
+<h2>SVG</h2>
+<svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg>
+<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="log">Log scale</option><option value="time">UTC time</option></select>
 <button id="theme">Switch theme</button>
 <p>Initial engine demo. Tooltips, zoom, auto layout and interactive accessibility are not implemented yet.</p>
 <script type="module">
 import {darkTheme, lightTheme} from '../dist/index.js';
 import {createChart} from '../dist/canvas.js';
+import {createChart as createSvgChart} from '../dist/svg.js';
 const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
 const examples={line:series,area:[{id:'area',kind:'area',data:series[0].data,style:{fill:'#2864b660'}}],bar:[{id:'bar',kind:'bar',data:[{x:0,y:18},{x:1,y:-8},{x:2,y:24},{x:3,y:0},{x:4,y:43},{x:5,y:-13},{x:6,y:49}],style:{barWidth:28}}]};
+examples.log=[{id:'growth',kind:'line',data:[{x:0,y:1},{x:1,y:10},{x:2,y:100},{x:3,y:1000}]}];
+examples.time=[{id:'time',kind:'line',data:series[0].data.map(p=>({x:Date.UTC(2026,0,1+p.x),y:p.y}))}];
 let dark=true;
-const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme});
+const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='log'?{yAxis:{scale:'log'}}:select.value==='bar'?{xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
 const chart=createChart(canvas,config(),{pixelRatio:Math.min(devicePixelRatio||1,2)});
-select.addEventListener('change',()=>chart.update(config()));
-document.querySelector('#theme').addEventListener('click',()=>{dark=!dark;chart.update(config());});
+const vector=createSvgChart(document.querySelector('#vector'),config());
+const update=()=>{const next=config();chart.update(next);vector.update(next);};
+select.addEventListener('change',update);
+document.querySelector('#theme').addEventListener('click',()=>{dark=!dark;update();});
 </script>
 </body>
 </html>
