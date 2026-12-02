@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
 import {buildScene, darkTheme} from '../dist/index.js';
-import {createChart} from '../dist/canvas.js';
-import {createChart as createSvgChart} from '../dist/svg.js';
+import {createChart,createRadialChart} from '../dist/canvas.js';
+import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -39,6 +39,18 @@ try {
  check(svgRects.length===4,'SVG horizontal stack rectangles');
  check(['x','y','width','height'].every((name,i)=>Number(svgRects[2].getAttribute(name))===blue[i]),'SVG/Canvas stack geometry parity');svgChart.destroy();
  createSvgChart(svg,config).destroy();
+ const donut={width:400,height:240,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
+ const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);
+ const radialScene=donutCanvas.getScene(),[cx,cy,inner,outer]=radialScene.marks[0].coordinates;
+ const context=canvas.getContext('2d');
+ const hole=context.getImageData(Math.round(cx*2),Math.round(cy*2),1,1).data;
+ const ring=context.getImageData(Math.round((cx+(inner+outer)/2)*2),Math.round(cy*2),1,1).data;
+ check(hole[0]===255&&hole[1]===255&&hole[2]===255,'Expected white donut hole');
+ check(ring[0]===255&&ring[1]===0&&ring[2]===0,'Expected red ring interior');
+ check(svg.querySelectorAll('[data-plotjs-role="sector"]').length===1&&!svg.querySelector('[data-plotjs-role="axes"]'),'SVG radial scene');
+ const sector=svg.querySelector('[data-plotjs-role="sector"]');
+ check(sector.isPointInFill(new DOMPoint(cx+(inner+outer)/2,cy))&&!sector.isPointInFill(new DOMPoint(cx,cy)),'SVG donut hole and ring');
+ donutCanvas.destroy();donutSvg.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

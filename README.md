@@ -43,13 +43,13 @@ Set the CSS dimensions of the canvas separately. The chart owns its Canvas drawi
 
 ## Extensibility
 
-Use `createRegistry()` to create an isolated registry containing the `line`, `scatter`, `area` and `bar` definitions; use `registry.register(kind, definition)` to add a builder for existing mark types. Pass `{registry}` to `createChart`, or pass it to `buildScene`. Duplicate IDs and kinds fail. Theme precedence is built-in defaults, chart theme, series style. Themes and styles do not mutate global defaults.
+Use `createRegistry()` to create an isolated registry containing the `line`, `scatter`, `area`, `bar`, `step-line` and `bubble` definitions; use `registry.register(kind, definition)` to add a builder for existing mark types. Pass `{registry}` to `createChart`, or pass it to `buildScene`. Duplicate IDs and kinds fail. Theme precedence is built-in defaults, chart theme, series style. Themes and styles do not mutate global defaults.
 
 ## Included and deferred
 
-Included: linear, logarithmic, UTC time and indexed category axes, explicit strict domains, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
-Deferred: radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -63,7 +63,7 @@ const bars = {
 };
 ```
 
-Bar series may overlap in the default `overlay` layout. `barLayout: 'grouped'` reserves a slot for each bar series; `barLayout: 'stacked'` groups series by optional `stack` ID and accumulates signed values from a zero baseline. Use `orientation: 'horizontal'` to transpose the chart while preserving the logical data coordinates. Baselines participate in the Y domain. An optional `measure(series, style)` extension hook supplies additional Y values and symmetric X padding before projection. `createChartEngine(spec, renderer, registry?)` supports a custom synchronous `Renderer` that consumes the same scene; it owns the renderer until destruction. Built-in `createChart` exclusively owns a canvas while active. Calls from callbacks into update or destroy during an update are rejected.
+Bar series may overlap in the default `overlay` layout. `barLayout: 'grouped'` reserves a slot for each bar series; `barLayout: 'stacked'` groups series by optional `stack` ID and accumulates signed values from a zero baseline. Use `orientation: 'horizontal'` to transpose the chart while preserving the logical data coordinates. Baselines participate in the Y domain. An optional `measure(series, style)` extension hook supplies additional Y values and symmetric X/Y padding before projection. `createChartEngine(spec, renderer, registry?)` supports a custom synchronous `Renderer` that consumes the same scene; it owns the renderer until destruction. Built-in `createChart` exclusively owns a canvas while active. Calls from callbacks into update or destroy during an update are rejected.
 
 Run `npm run benchmark` for an explicitly CPU-only benchmark. It excludes data generation, Canvas drawing, input events and browser layout. See [verification](docs/verification.md) for the actual local checks.
 
@@ -105,3 +105,32 @@ const chart = createChart(svg, {
 Category X data are zero-based numeric indices, not strings. An explicit domain is strict: all data and measured baselines must fit it. On a log axis use positive values and an explicit positive area/bar baseline. `scale: 'time'` accepts integral UTC epoch milliseconds, not Date objects or date strings; default labels are ISO UTC, and custom formatters can select a locale or time zone. `gridWidth`/`axisWidth` of zero hide that stroke, and `tickGap`/`barWidth` use CSS pixels. Series `style.barWidth` overrides the theme default.
 
 The SVG adapter owns an empty target SVG, replaces its children, and sets width, height and viewBox. It builds and validates content off-DOM, uses literal text nodes and CSS colors rather than paint-server URLs, and clips the data using a nested SVG. Destroy releases ownership without removing the last image. See [the alpha.2 contracts](docs/scale-svg-contract.md) for precise semantics and limitations. The demo displays the same data in both renderers.
+
+## Step lines, bubbles and radial charts
+
+`kind: 'step-line'` supports `step: 'before' | 'after' | 'middle'`. It preserves input order and null gaps. Middle steps use the midpoint in projected screen coordinates.
+
+```ts
+const bubble = {
+  id: 'volume', kind: 'bubble',
+  sizeDomainMax: 100,
+  style: { radius: 24 },
+  data: [{ x: 1, y: 40, size: 25 }, { x: 2, y: 70, size: 100 }],
+};
+```
+
+Bubble area is proportional to size. Zero size is invisible; non-null Y values require a finite nonnegative size. `style.radius` is the maximum radius in CSS pixels. To compare sizes across series, set the same `sizeDomainMax` and `style.radius` on each; otherwise each series uses its own maximum. A size greater than the explicit domain maximum is rejected.
+
+```ts
+import { createRadialChart } from 'plotjs/canvas'; // or plotjs/svg
+const chart = createRadialChart(canvas, {
+  width: 640, height: 320, kind: 'donut', innerRadiusRatio: 0.6,
+  data: [
+    { id: 'a', label: 'Alpha', value: 30 },
+    { id: 'b', label: 'Beta', value: 70, color: '#087f70' },
+  ],
+});
+// chart.getScene().slices contains source values and angular metadata.
+```
+
+Use `kind: 'pie'` without `innerRadiusRatio` for a solid circle. A radial chart has no fake Cartesian scales or ticks. `startAngle` is in radians, increasing clockwise, defaulting to the top. Zero totals produce no visible sectors; zero or too-small-to-represent values have zero sweep and no visual mark. Source values remain in the scene's immutable slice metadata. Angles are binary64 approximations; no minimum angle is artificially imposed. The two chart families have separate creation/update types but share target ownership and rendering. A Cartesian chart can be replaced with a radial chart after destroying it. See [the alpha.4 contract](docs/radial-contract.md).

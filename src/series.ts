@@ -2,18 +2,24 @@ import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
 
-export interface DataPoint { readonly x: number; readonly y: number | null }
-export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string }
+export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
+export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string; readonly step?: StepMode; readonly sizeDomainMax?: number }
+export type StepMode = 'before' | 'after' | 'middle';
 export interface Polyline { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
 export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }
 export interface Polygon { readonly type: 'polygon'; readonly coordinates: Float64Array; readonly color: string }
 export interface Rects { readonly type: 'rects'; readonly coordinates: Float64Array; readonly color: string }
-export type Mark = Polyline | Dots | Polygon | Rects;
+/** Each circle is [x, y, radius] in logical pixels. */
+export interface Circles { readonly type: 'circles'; readonly coordinates: Float64Array; readonly color: string }
+/** One sector: [cx, cy, innerRadius, outerRadius, startAngle, sweep]. */
+export interface Sector { readonly type: 'sector'; readonly coordinates: Float64Array; readonly color: string }
+export type CartesianMark = Polyline | Dots | Polygon | Rects | Circles;
+export type Mark = CartesianMark | Sector;
 export interface SeriesContext { readonly x: NumericScale; readonly y: NumericScale; readonly style: ResolvedStyle }
-export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number }
+export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number; readonly yPadding?: number }
 export interface SeriesDefinition {
   measure?(series: SeriesSpec, style: ResolvedStyle): SeriesMeasurement;
-  build(series: SeriesSpec, context: SeriesContext): readonly Mark[];
+  build(series: SeriesSpec, context: SeriesContext): readonly CartesianMark[];
 }
 export class SeriesRegistry {
   readonly #definitions = new Map<string, SeriesDefinition>();
@@ -45,7 +51,7 @@ function project(data: readonly DataPoint[], start: number, end: number, context
 }
 const line: SeriesDefinition = {
   build(series,context) {
-    const marks: Mark[] = [];
+    const marks: CartesianMark[] = [];
     let start = 0;
     const flush = (end: number): void => {
       if (end === start) return;
@@ -56,6 +62,75 @@ const line: SeriesDefinition = {
     for(let i=0;i<series.data.length;i++) if (series.data[i]!.y === null) { flush(i); start=i+1; }
     flush(series.data.length);
     return marks;
+  }
+};
+const stepLine: SeriesDefinition = {
+  build(series,context) {
+    const mode=series.step??'after';
+    if(mode!=='before'&&mode!=='after'&&mode!=='middle')throw new TypeError('Unknown step mode');
+    const marks: CartesianMark[]=[];
+    let start=0;
+    const flush=(end:number):void=>{
+      const count=end-start;
+      if(count===0)return;
+      const first=series.data[start]!;
+      let x0=context.x.map(first.x),y0=context.y.map(first.y!);
+      if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius});return;}
+      const coordinates=new Float64Array(2+(count-1)*(mode==='middle'?6:4));
+      coordinates[0]=x0;coordinates[1]=y0;
+      let out=2;
+      for(let i=start+1;i<end;i++){
+        const p=series.data[i]!,x=context.x.map(p.x),y=context.y.map(p.y!);
+        if(mode==='middle'){
+          const mid=x0+(x-x0)/2;
+          coordinates[out++]=mid;coordinates[out++]=y0;
+          coordinates[out++]=mid;coordinates[out++]=y;
+        }else{
+          coordinates[out++]=mode==='after'?x:x0;
+          coordinates[out++]=mode==='after'?y0:y;
+        }
+        coordinates[out++]=x;coordinates[out++]=y;x0=x;y0=y;
+      }
+      marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+    };
+    for(let i=0;i<series.data.length;i++)if(series.data[i]!.y===null){flush(i);start=i+1;}
+    flush(series.data.length);return marks;
+  }
+};
+function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
+  let max=0,count=0;
+  const explicit=series.sizeDomainMax;
+  if(explicit!==undefined)positive(explicit);
+  for(const p of series.data){
+    if(p.y===null)continue;
+    const size=p.size;
+    if(typeof size!=='number'||!Number.isFinite(size)||size<0)throw new RangeError('Bubble size must be finite and nonnegative');
+    if(explicit!==undefined&&size>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');
+    if(size>0){max=Math.max(max,size);count++;}
+  }
+  return {max,domain:explicit??max,count};
+}
+function bubbleRadius(size:number,domain:number,radius:number):number {
+  return radius*(Math.sqrt(size)/Math.sqrt(domain));
+}
+const bubble:SeriesDefinition={
+  measure(series,style){
+    const {max,domain,count}=bubbleExtent(series);
+    const padding=count?bubbleRadius(max,domain,style.radius):0;
+    return {xPadding:padding,yPadding:padding};
+  },
+  build(series,context){
+    const {domain,count}=bubbleExtent(series);
+    if(!count)return [];
+    const coordinates=new Float64Array(count*3);
+    let i=0;
+    for(const p of series.data){
+      if(p.y===null||p.size===0)continue;
+      const radius=bubbleRadius(p.size!,domain,context.style.radius);
+      if(radius===0)continue;
+      coordinates[i++]=context.x.map(p.x);coordinates[i++]=context.y.map(p.y);coordinates[i++]=radius;
+    }
+    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill}]:[];
   }
 };
 const scatter: SeriesDefinition = {
@@ -81,7 +156,7 @@ function baselineMeasure(series: SeriesSpec): SeriesMeasurement {
 const area: SeriesDefinition = {
   measure: baselineMeasure,
   build(series, context) {
-    const marks: Mark[] = [];
+    const marks: CartesianMark[] = [];
     const base = series.data.some(p => p.y !== null) ? context.y.map(baseline(series)) : 0;
     let start = 0;
     const flush = (end: number): void => {
@@ -137,17 +212,29 @@ export function isBuiltInBar(definition: SeriesDefinition): boolean {
   return builtInBars.has(definition);
 }
 export function createRegistry(): SeriesRegistry {
-  const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar);
+  const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar).register('step-line',stepLine).register('bubble',bubble);
   builtInBars.add(registry.get('bar'));
   return registry;
 }
 export function validateMark(mark: Mark): void {
-  if (!(mark.coordinates instanceof Float64Array) || mark.coordinates.length%2!==0) throw new TypeError('Invalid coordinate buffer');
+  if (!(mark.coordinates instanceof Float64Array) || mark.coordinates.length%(mark.type==='circles'?3:2)!==0) throw new TypeError('Invalid coordinate buffer');
   nonempty(mark.color);
   for(const n of mark.coordinates) if(!Number.isFinite(n)) throw new RangeError('Nonfinite coordinate');
   if(mark.type==='polyline') {positive(mark.lineWidth);if(mark.coordinates.length<4) throw new RangeError('Polyline needs two points');}
   else if(mark.type==='dots') {positive(mark.radius);if(mark.coordinates.length<2) throw new RangeError('Dots need a point');}
   else if(mark.type==='polygon') {if(mark.coordinates.length<6) throw new RangeError('Polygon needs three points');}
+  else if(mark.type==='circles') {
+    if(mark.coordinates.length<3)throw new RangeError('Circles need a point');
+    for(let i=0;i<mark.coordinates.length;i+=3){
+      const x=mark.coordinates[i]!,y=mark.coordinates[i+1]!,r=positive(mark.coordinates[i+2]!);
+      if(!Number.isFinite(x-r)||!Number.isFinite(x+r)||!Number.isFinite(y-r)||!Number.isFinite(y+r))throw new RangeError('Invalid circle extent');
+    }
+  }
+  else if(mark.type==='sector') {
+    if(mark.coordinates.length!==6)throw new RangeError('Invalid sector buffer');
+    const c=mark.coordinates,x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
+    if(inner<0||!(inner<outer)||start<0||start>=4*Math.PI||sweep<=0||sweep>2*Math.PI||!(start+sweep>start)||!Number.isFinite(x-outer)||!Number.isFinite(x+outer)||!Number.isFinite(y-outer)||!Number.isFinite(y+outer))throw new RangeError('Invalid sector geometry');
+  }
   else if(mark.type==='rects') {
     if(mark.coordinates.length<4||mark.coordinates.length%4!==0) throw new RangeError('Invalid rectangle buffer');
     for(let i=0;i<mark.coordinates.length;i+=4) {
@@ -167,7 +254,7 @@ export function copyMark(mark: Mark): Mark {
     case 'polyline':return Object.freeze({type:mark.type,coordinates,color,lineWidth:mark.lineWidth});
     case 'dots':return Object.freeze({type:mark.type,coordinates,color,radius:mark.radius});
     case 'polygon':return Object.freeze({type:mark.type,coordinates,color});
-    case 'rects':return Object.freeze({type:mark.type,coordinates,color});
+    case 'rects':case 'circles':case 'sector':return Object.freeze({type:mark.type,coordinates,color});
     default:throw new TypeError('Unsupported mark');
   }
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScene } from '../dist/index.js';
-import { renderCanvas, createChart } from '../dist/canvas.js';
+import { renderCanvas, createChart, createRadialChart } from '../dist/canvas.js';
 
 const spec = (extra={}) => ({width:640,height:320,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:1},{x:2,y:null},{x:3,y:3}]}],...extra});
 function fixture() {
@@ -49,4 +49,16 @@ test('Canvas respects shared axis tokens and zero-width grid',()=>{
   const clip=calls.findIndex(c=>c[0]==='clip');const axes=calls.slice(0,clip);
   assert.equal(axes.filter(c=>c[0]==='stroke').length,1);assert.ok(axes.some(c=>c[0]==='lineWidth'&&c[1]===3));
   assert.ok(axes.some(c=>c[0]==='fillText'&&c[3]===s.plot.y+s.plot.height+12));assert.ok(axes.some(c=>c[0]==='fillText'&&c[2]===s.plot.x-12));
+});
+test('Canvas radial path winding, full and partial pies/donuts, shared target ownership',()=>{
+ const {canvas,calls}=fixture();const config={width:400,height:300,kind:'donut',data:[{id:'a',value:1}]};
+ const c=createRadialChart(canvas,config);assert.throws(()=>createChart(canvas,spec()),/owned/);
+ let arcs=calls.filter(x=>x[0]==='arc');assert.equal(arcs.length,2);assert.equal(arcs[0][4],0);assert.equal(arcs[0][5],2*Math.PI);assert.equal(arcs[1][6],true);assert.ok(!calls.some(x=>x[0]==='fillText'));
+ calls.length=0;c.update({...config,data:[{id:'a',value:1},{id:'b',value:2}]});arcs=calls.filter(x=>x[0]==='arc');assert.equal(arcs.length,4);assert.equal(arcs[1][6],true);
+ calls.length=0;c.update({width:400,height:300,kind:'pie',data:[{id:'a',value:1},{id:'b',value:1}]});assert.equal(calls.filter(x=>x[0]==='arc').length,2);assert.ok(calls.some(x=>x[0]==='lineTo'&&x[1]===200&&x[2]===150));
+ c.destroy();assert.throws(()=>createRadialChart(canvas,{...config,data:[{id:'a',value:-1}]}));createChart(canvas,spec()).destroy();
+});
+test('Canvas Bubble uses per-point radii',()=>{
+ const {canvas,calls}=fixture();const s=buildScene(spec({series:[{id:'a',kind:'bubble',data:[{x:0,y:0,size:1},{x:1,y:1,size:4}],style:{radius:10}}]}));
+ renderCanvas(canvas,s);assert.deepEqual(calls.filter(x=>x[0]==='arc').map(x=>x[3]),[5,10]);
 });

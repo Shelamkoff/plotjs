@@ -1,0 +1,33 @@
+import { createChartEngine, createRadialChartEngine, createRegistry, buildScene, buildRadialScene } from 'plotjs';
+import type { ChartSpec, RadialChartSpec, SeriesDefinition, RenderScene } from 'plotjs';
+import { createChart as canvasChart, createRadialChart as canvasRadial } from 'plotjs/canvas';
+import { createChart as svgChart, createRadialChart as svgRadial } from 'plotjs/svg';
+
+declare const canvas: HTMLCanvasElement;
+declare const svg: SVGSVGElement;
+const cart: ChartSpec = { width: 400, height: 300, series: [{ id: 'a', kind: 'bubble', data: [{ x: 1, y: 2, size: 3 }] }] };
+const radial: RadialChartSpec = { width: 400, height: 300, kind: 'donut', innerRadiusRatio: .5, data: [{ id: 'a', value: 3 }] };
+const extension: SeriesDefinition = { measure: () => ({ yPadding: 8 }), build: () => [{ type: 'circles', coordinates: new Float64Array([1, 2, 3]), color: '#123456' }] };
+const registry = createRegistry().register('custom', extension);
+const scene = buildScene(cart, registry);
+scene.xScale.map(1);
+const ring = buildRadialScene(radial);
+ring.slices[0]?.value;
+// @ts-expect-error radial scenes have no Cartesian axes
+ring.xScale;
+// @ts-expect-error pie must not accept an inner radius
+buildRadialScene({ ...radial, kind: 'pie', innerRadiusRatio: .6 });
+for (const chart of [canvasChart(canvas, cart), svgChart(svg, cart), createChartEngine(cart, { render(s) { s.xScale.map(1); }, destroy() {} })]) {
+  chart.getScene().yTicks;
+  chart.update(cart);
+  // @ts-expect-error distinct coordinate-system update contracts
+  chart.update(radial);
+}
+for (const chart of [canvasRadial(canvas, radial), svgRadial(svg, radial), createRadialChartEngine(radial, { render(s) { s.slices; }, destroy() {} })]) {
+  chart.getScene().slices;
+  chart.update(radial);
+  // @ts-expect-error distinct coordinate-system update contracts
+  chart.update(cart);
+}
+function inspect(s: RenderScene) { if (s.coordinateSystem === 'radial') return s.slices; return s.xTicks; }
+inspect(scene); inspect(ring);

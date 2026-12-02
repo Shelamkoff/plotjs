@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScene, createRegistry } from '../dist/index.js';
-import { renderSvg, createChart } from '../dist/svg.js';
+import { renderSvg, createChart, createRadialChart } from '../dist/svg.js';
 const NS='http://www.w3.org/2000/svg';
 function fixture(){
   const doc={createElementNS(namespace,tag){assert.equal(namespace,NS);return node(tag);}};
@@ -52,4 +52,15 @@ test('SVG respects shared axis tokens',()=>{
   assert.equal(grid.attrs.get('stroke-width'),'0');assert.equal(frame.attrs.get('stroke-width'),'3');
   assert.ok(all(svg,'text').some(n=>n.attrs.get('y')===String(scene.plot.y+scene.plot.height+12)));
   assert.ok(all(svg,'text').some(n=>n.attrs.get('x')===String(scene.plot.x-12)));
+});
+test('SVG full donut uses four arcs with reversed inner winding, partial sectors split large arcs',()=>{
+ const svg=fixture(),config={width:400,height:300,kind:'donut',data:[{id:'a',value:1}]};
+ const chart=createRadialChart(svg,config);assert.throws(()=>createChart(svg,spec()),/owned/);
+ let paths=all(svg,'path');assert.equal(paths.length,1);let d=paths[0].attrs.get('d');assert.equal((d.match(/A/g)||[]).length,4);assert.equal((d.match(/ 0 1 1 /g)||[]).length,2);assert.equal((d.match(/ 0 1 0 /g)||[]).length,2);assert.equal(all(svg,'text').length,0);
+ chart.update({...config,data:[{id:'a',value:1},{id:'b',value:1e-15}]});paths=all(svg,'path');assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,4);
+ chart.update({width:400,height:300,kind:'pie',data:[{id:'a',value:1},{id:'b',value:3}]});paths=all(svg,'path');assert.equal(paths.length,2);assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,1);assert.equal((paths[1].attrs.get('d').match(/A/g)||[]).length,2);assert.ok(paths[0].attrs.get('d').endsWith('L200 150Z'));
+ chart.destroy();assert.throws(()=>createRadialChart(svg,{...config,data:[{id:'x',value:1,color:'invalid-color'}]}));createChart(svg,spec()).destroy();
+});
+test('SVG Bubble path radii correspond to Canvas geometry',()=>{
+ const svg=fixture(),scene=buildScene(spec({series:[{id:'a',kind:'bubble',style:{radius:10},data:[{x:0,y:0,size:1},{x:1,y:1,size:4}]}]}));renderSvg(svg,scene);const d=all(svg,'path').find(x=>x.attrs.get('data-plotjs-role')==='circles').attrs.get('d');assert.ok(d.includes('A5 5 ')&&d.includes('A10 10 '));
 });

@@ -16,13 +16,13 @@ p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100
 <canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas>
 <h2>SVG</h2>
 <svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg>
-<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="log">Log scale</option><option value="time">UTC time</option></select>
+<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
 <button id="theme">Switch theme</button>
 <p>Initial engine demo. Tooltips, zoom, auto layout and interactive accessibility are not implemented yet.</p>
 <script type="module">
 import {darkTheme, lightTheme} from '../dist/index.js';
-import {createChart} from '../dist/canvas.js';
-import {createChart as createSvgChart} from '../dist/svg.js';
+import {createChart, createRadialChart} from '../dist/canvas.js';
+import {createChart as createSvgChart, createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
@@ -32,11 +32,23 @@ examples.grouped=[{...examples.bar[0],style:{barWidth:15}},{id:'comparison',kind
 examples.stacked=[{...examples.grouped[0],stack:'net'},{...examples.grouped[1],stack:'net'},{id:'target',kind:'bar',stack:'target',data:examples.bar[0].data.map(p=>({x:p.x,y:35})),style:{barWidth:15}}];
 examples.log=[{id:'growth',kind:'line',data:[{x:0,y:1},{x:1,y:10},{x:2,y:100},{x:3,y:1000}]}];
 examples.time=[{id:'time',kind:'line',data:series[0].data.map(p=>({x:Date.UTC(2026,0,1+p.x),y:p.y}))}];
+examples.step=[{...series[0],kind:'step-line',step:'middle'}];
+examples.bubble=[{id:'size',kind:'bubble',style:{radius:22},data:series[1].data.map((p,i)=>({...p,size:[2,8,4,12,6][i]}))}];
+const radialData=[{id:'a',value:42,label:'Alpha'},{id:'b',value:26,label:'Beta'},{id:'c',value:19,label:'Gamma'},{id:'d',value:13,label:'Delta'}];
 let dark=true;
 const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
-const chart=createChart(canvas,config(),{pixelRatio:Math.min(devicePixelRatio||1,2)});
-const vector=createSvgChart(document.querySelector('#vector'),config());
-const update=()=>{const next=config();chart.update(next);vector.update(next);};
+const svg=document.querySelector('#vector'),dpr={pixelRatio:Math.min(devicePixelRatio||1,2)};
+let chart,vector,radial;
+const update=()=>{
+  const nextRadial=select.value==='pie'||select.value==='donut';
+  const next=nextRadial?{width:720,height:340,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
+  if(!chart||radial!==nextRadial){
+    chart?.destroy();vector?.destroy();
+    chart=nextRadial?createRadialChart(canvas,next,dpr):createChart(canvas,next,dpr);
+    vector=nextRadial?createSvgRadialChart(svg,next):createSvgChart(svg,next);radial=nextRadial;
+  }else{chart.update(next);vector.update(next);}
+};
+update();
 select.addEventListener('change',update);
 document.querySelector('#theme').addEventListener('click',()=>{dark=!dark;update();});
 </script>

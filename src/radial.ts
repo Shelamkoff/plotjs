@@ -1,0 +1,65 @@
+import { layout } from './scene.js';
+import type { Insets, Scene, SceneBase } from './scene.js';
+import type { Mark } from './series.js';
+import { validateMark } from './series.js';
+import type { Theme } from './theme.js';
+import { nonempty, resolveTheme } from './theme.js';
+
+const TAU=2*Math.PI;
+export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
+interface RadialOptions {readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
+export type RadialChartSpec=RadialOptions & ({readonly kind:'pie';readonly innerRadiusRatio?:never}|{readonly kind:'donut';readonly innerRadiusRatio?:number});
+export interface RadialSlice {readonly id:string;readonly label:string;readonly color:string;readonly value:number;readonly startAngle:number;readonly sweep:number}
+export interface RadialScene extends SceneBase {readonly coordinateSystem:'radial';readonly slices:readonly RadialSlice[]}
+export type RenderScene=Scene|RadialScene;
+
+// Kahan summation of nonnegative normalized weights avoids overflow and limits
+// cumulative error. The scale of the largest term is always one.
+function accumulator(){
+  let sum=0,error=0;
+  return {add(value:number):number{const adjusted=value-error,next=sum+adjusted;error=(next-sum)-adjusted;sum=next;return sum;}};
+}
+export function buildRadialScene(spec:RadialChartSpec):RadialScene {
+  if(spec.kind!=='pie'&&spec.kind!=='donut')throw new TypeError('Unknown radial kind');
+  if(spec.kind==='pie'&&spec.innerRadiusRatio!==undefined)throw new TypeError('Pie does not accept an inner radius');
+  const ratio=spec.kind==='donut'?(spec.innerRadiusRatio??.6):0;
+  if(!Number.isFinite(ratio)||ratio<0||ratio>=1||(spec.kind==='donut'&&ratio===0))throw new RangeError('Invalid inner radius ratio');
+  const angle=spec.startAngle??-Math.PI/2;
+  if(!Number.isFinite(angle))throw new RangeError('Start angle must be finite');
+  const raw=angle%TAU,normalized=raw<0?raw+TAU:raw;
+  const startAngle=normalized===TAU||normalized===0?0:normalized;
+  const plot=layout(spec,true),theme=resolveTheme(spec.theme);
+  const cx=plot.x+plot.width/2,cy=plot.y+plot.height/2,outer=Math.min(plot.width,plot.height)/2,inner=outer*ratio;
+  if(!(outer>0)||!(inner<outer)||(ratio>0&&inner===0)||!(cx-outer<cx&&cx+outer>cx&&cy-outer<cy&&cy+outer>cy)||!Number.isFinite(cx+outer)||!Number.isFinite(cy+outer))throw new RangeError('Unrepresentable radial layout');
+  if(!Array.isArray(spec.data))throw new TypeError('Expected radial data array');
+  const ids=new Set<string>(),data: {id:string;label:string;color:string;value:number}[]=[];
+  let max=0,lastPositive=-1;
+  for(const [index,d] of spec.data.entries()){
+    const id=nonempty(d.id),label=d.label??id,color=nonempty(d.color??theme.palette[index%theme.palette.length]!);
+    if(ids.has(id))throw new TypeError('Duplicate radial datum ID: '+id);
+    ids.add(id);
+    if(typeof label!=='string')throw new TypeError('Radial label must be a string');
+    if(!Number.isFinite(d.value)||d.value<0)throw new RangeError('Radial value must be finite and nonnegative');
+    if(d.value>0){max=Math.max(max,d.value);lastPositive=index;}
+    data.push({id,label,color,value:d.value===0?0:d.value});
+  }
+  const totalSum=accumulator();let total=0;
+  if(max>0)for(const d of data)if(d.value>0)total=totalSum.add(d.value/max);
+  const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[];
+  let previous=0;
+  for(const [index,d] of data.entries()){
+    let end=previous;
+    if(d.value>0){
+      const fraction=running.add(d.value/max)/total;
+      end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,fraction*TAU));
+    }
+    const start=startAngle+previous,span=end-previous;
+    // If even the end angle is indistinguishable from the start in binary64,
+    // retain the source value but do not claim a drawable arc.
+    const sweep=startAngle+end>start&&start+span>start?span:0;
+    slices.push(Object.freeze({...d,startAngle:start,sweep}));
+    if(sweep>0){const mark:Mark=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);}
+    previous=end;
+  }
+  return Object.freeze({coordinateSystem:'radial',width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks)});
+}

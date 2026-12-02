@@ -1,6 +1,7 @@
-import { createChartEngine } from './engine.js';
+import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { Chart } from './engine.js';
 import type { Scene, ChartSpec } from './scene.js';
+import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, SeriesRegistry } from './series.js';
 
@@ -41,11 +42,29 @@ function drawMark(doc:Document,target:SVGSVGElement,mark:Mark):void {
     return;
   }
   const commands:string[]=[];
-  if(mark.type==='dots') {
-    for(let i=0;i<c.length;i+=2){
-      const x=c[i]!,y=c[i+1]!,r=mark.radius,a=x-r,b=x+r;
+  if(mark.type==='dots'||mark.type==='circles') {
+    const stride=mark.type==='circles'?3:2;
+    for(let i=0;i<c.length;i+=stride){
+      const x=c[i]!,y=c[i+1]!,r=mark.type==='circles'?c[i+2]!:mark.radius,a=x-r,b=x+r;
       if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
       commands.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
+    }
+  } else if(mark.type==='sector') {
+    const x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
+    if(sweep===2*Math.PI){
+      const full=(r:number,clockwise:number):string=>`M${x+r} ${y}A${r} ${r} 0 1 ${clockwise} ${x-r} ${y}A${r} ${r} 0 1 ${clockwise} ${x+r} ${y}Z`;
+      commands.push(full(outer,1));if(inner>0)commands.push(full(inner,0));
+    }else{
+      const end=start+sweep,mid=start+sweep/2;
+      const point=(r:number,a:number):string=>`${x+r*Math.cos(a)} ${y+r*Math.sin(a)}`;
+      const arc=(r:number,a:number,clockwise:number):string=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
+      // A single SVG arc with coincident endpoints is omitted. Split every
+      // sweep larger than PI, including a nearly full circle with rounded ends.
+      commands.push(`M${point(outer,start)}`);
+      if(sweep>Math.PI)commands.push(arc(outer,mid,1));
+      commands.push(arc(outer,end,1));
+      if(inner>0){commands.push(`L${point(inner,end)}`);if(sweep>Math.PI)commands.push(arc(inner,mid,0));commands.push(arc(inner,start,0),'Z');}
+      else commands.push(`L${x} ${y}Z`);
     }
   } else {
     for(let i=0;i<c.length;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
@@ -62,13 +81,13 @@ function checkTarget(svg:SVGSVGElement):void {
   if(svg?.namespaceURI!==NS||svg.localName!=='svg')throw new TypeError('Expected an SVG element');
 }
 /** The caller must exclusively own the target and provide a valid Scene. */
-export function renderSvg(svg:SVGSVGElement,scene:Scene):void {
+export function renderSvg(svg:SVGSVGElement,scene:RenderScene):void {
   checkTarget(svg);
   const doc=svg.ownerDocument;
   // Construct all nodes and validate styles off-DOM. No innerHTML, global IDs,
   // or fragment URLs (which can break under a document base element).
   const group=element(doc,'g',{'data-plotjs-role':'chart'});
-  const bg=element(doc,'rect',{x:0,y:0,width:scene.width,height:scene.height,'data-plotjs-role':'background'});paint(bg,scene.theme.background,'fill');group.append(bg,axes(doc,scene));
+  const bg=element(doc,'rect',{x:0,y:0,width:scene.width,height:scene.height,'data-plotjs-role':'background'});paint(bg,scene.theme.background,'fill');group.append(bg);if(scene.coordinateSystem==='cartesian')group.append(axes(doc,scene));
   const {x,y,width,height}=scene.plot;
   const plot=element(doc,'svg',{x,y,width,height,viewBox:`${x} ${y} ${width} ${height}`,overflow:'hidden','data-plotjs-role':'plot'});
   for(const mark of scene.marks)drawMark(doc,plot,mark);
@@ -83,5 +102,11 @@ export function createChart(svg:SVGSVGElement,spec:ChartSpec,options:SvgChartOpt
   if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
   const registry=options.registry??createRegistry();ownedSvgs.add(svg);
   return createChartEngine(spec,{render(scene){renderSvg(svg,scene);},destroy(){ownedSvgs.delete(svg);}},registry);
+}
+export function createRadialChart(svg:SVGSVGElement,spec:RadialChartSpec):Chart<RadialChartSpec,RadialScene> {
+  checkTarget(svg);
+  if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
+  ownedSvgs.add(svg);
+  return createRadialChartEngine(spec,{render(scene){renderSvg(svg,scene);},destroy(){ownedSvgs.delete(svg);}});
 }
 export type { Chart } from './engine.js';

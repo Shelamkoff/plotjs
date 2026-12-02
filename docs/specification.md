@@ -1,6 +1,6 @@
 # PlotJS — roadmap
 
-The normative alpha specification is [alpha-contract.md](alpha-contract.md) as superseded by [scale-svg-contract.md](scale-svg-contract.md) and [bar-layout-contract.md](bar-layout-contract.md). Remaining features below are design targets, not implemented guarantees. The repository uses MIT; npm name availability and publication are not confirmed.
+The normative alpha specification is [alpha-contract.md](alpha-contract.md) as superseded by [scale-svg-contract.md](scale-svg-contract.md) [bar-layout-contract.md](bar-layout-contract.md), and [radial-contract.md](radial-contract.md). Remaining features below are design targets, not implemented guarantees. The repository uses MIT; npm name availability and publication are not confirmed.
 
 ## Target architecture after the alpha
 

@@ -1,13 +1,14 @@
-import { createChartEngine } from './engine.js';
+import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { Chart } from './engine.js';
 import type { ChartSpec, Scene } from './scene.js';
+import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, SeriesRegistry } from './series.js';
 import { positive } from './theme.js';
 
 const MAX_AXIS = 8192;
 const MAX_PIXELS = 16_777_216;
-function backingSize(scene: Scene, ratio: number): readonly [number,number] {
+function backingSize(scene: RenderScene, ratio: number): readonly [number,number] {
   positive(ratio);
   const width=Math.max(1,Math.round(scene.width*ratio)),height=Math.max(1,Math.round(scene.height*ratio));
   if(!Number.isFinite(width)||!Number.isFinite(height)||width>MAX_AXIS||height>MAX_AXIS||width*height>MAX_PIXELS) throw new RangeError('Canvas backing size exceeds allocation limit');
@@ -47,13 +48,28 @@ function renderMark(ctx: CanvasRenderingContext2D,mark:Mark):void {
     ctx.fillStyle=mark.color;
     // Draw independently; overlapping bars composite in source order.
     for(let i=0;i<coords.length;i+=4) ctx.fillRect(coords[i]!,coords[i+1]!,coords[i+2]!,coords[i+3]!);
+  } else if(mark.type==='sector') {
+    ctx.fillStyle=mark.color;
+    const x=coords[0]!,y=coords[1]!,inner=coords[2]!,outer=coords[3]!,start=coords[4]!,sweep=coords[5]!,tau=2*Math.PI;
+    if(sweep===tau){
+      ctx.moveTo(x+outer,y);ctx.arc(x,y,outer,0,tau);ctx.closePath();
+      if(inner>0){ctx.moveTo(x+inner,y);ctx.arc(x,y,inner,tau,0,true);ctx.closePath();}
+    }else{
+      const end=start+sweep;
+      ctx.moveTo(x+outer*Math.cos(start),y+outer*Math.sin(start));ctx.arc(x,y,outer,start,end);
+      if(inner>0){ctx.lineTo(x+inner*Math.cos(end),y+inner*Math.sin(end));ctx.arc(x,y,inner,end,start,true);}
+      else ctx.lineTo(x,y);
+      ctx.closePath();
+    }
+    ctx.fill();
   } else {
     ctx.fillStyle=mark.color;
-    for(let i=0;i<coords.length;i+=2){const x=coords[i]!,y=coords[i+1]!;ctx.moveTo(x+mark.radius,y);ctx.arc(x,y,mark.radius,0,Math.PI*2);}
+    const stride=mark.type==='circles'?3:2;
+    for(let i=0;i<coords.length;i+=stride){const x=coords[i]!,y=coords[i+1]!,r=mark.type==='circles'?coords[i+2]!:mark.radius;ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,Math.PI*2);}
     ctx.fill();
   }
 }
-function checkPaints(ctx:CanvasRenderingContext2D,s:Scene):void {
+function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
   const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis,...s.marks.map(m=>m.color)]);
   ctx.save();
   try {
@@ -77,7 +93,7 @@ function checkPaints(ctx:CanvasRenderingContext2D,s:Scene):void {
     }
   } finally {ctx.restore();}
 }
-export function renderCanvas(canvas:HTMLCanvasElement,scene:Scene,pixelRatio=1):void {
+export function renderCanvas(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio=1):void {
   const [width,height]=backingSize(scene,pixelRatio);
   const ctx=canvas.getContext('2d');
   if(!ctx) throw new Error('Canvas 2D context is unavailable');
@@ -92,7 +108,7 @@ export function renderCanvas(canvas:HTMLCanvasElement,scene:Scene,pixelRatio=1):
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.setLineDash([]);ctx.lineCap='butt';ctx.lineJoin='round';
     ctx.clearRect(0,0,scene.width,scene.height);
     ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);
-    axes(ctx,scene);
+    if(scene.coordinateSystem==='cartesian')axes(ctx,scene);
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
@@ -110,5 +126,12 @@ export function createChart(canvas:HTMLCanvasElement,spec:ChartSpec,options:Canv
     render(scene){renderCanvas(canvas,scene,ratio);},
     destroy(){ownedCanvases.delete(canvas);}
   },registry);
+}
+/** A single radial ring, using the same Canvas ownership as Cartesian charts. */
+export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,options:Pick<CanvasChartOptions,'pixelRatio'>={}):Chart<RadialChartSpec,RadialScene> {
+  if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
+  const ratio=options.pixelRatio??1;
+  ownedCanvases.add(canvas);
+  return createRadialChartEngine(spec,{render(scene){renderCanvas(canvas,scene,ratio);},destroy(){ownedCanvases.delete(canvas);}});
 }
 export type { Chart } from './engine.js';

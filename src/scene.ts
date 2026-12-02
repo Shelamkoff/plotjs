@@ -16,11 +16,12 @@ export type XAxisSpec = AxisSpec | CategoryAxisSpec;
 export type Orientation = 'vertical' | 'horizontal';
 export interface ChartSpec { readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
-export interface Scene { readonly orientation: Orientation; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly marks: readonly Mark[]; readonly theme: Theme }
+export interface SceneBase { readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
+export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[] }
 
-function layout(spec: ChartSpec): PlotRect {
+export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=false): PlotRect {
   positive(spec.width);positive(spec.height);
-  const {top=16,right=24,bottom=32,left=64}=spec.insets??{};
+  const {top=16,right=radial?16:24,bottom=radial?16:32,left=radial?16:64}=spec.insets??{};
   for(const v of [top,right,bottom,left]) if(!Number.isFinite(v)||v<0) throw new RangeError('Invalid inset');
   const width=spec.width-left-right,height=spec.height-top-bottom;
   positive(width);positive(height);
@@ -95,7 +96,7 @@ function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds
 /** Transpose owned logical geometry into physical screen coordinates. */
 function transpose(mark: Mark): void {
   const c=mark.coordinates;
-  for(let i=0;i<c.length;i+=2) {
+  for(let i=0;i<c.length;i+=mark.type==='circles'?3:2) {
     const first=c[i]!;c[i]=c[i+1]!;c[i+1]=first;
   }
 }
@@ -109,7 +110,7 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
   const definitions=spec.series.map((series,index)=>({series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style)}));
   const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,spec.yAxis?.scale??'linear');
   const extraY:number[]=[...(barPlan?.yValues??[])];
-  let xPadding=barPlan?.xPadding??0;
+  let xPadding=barPlan?.xPadding??0,yPadding=0;
   for(const {series,definition,style} of definitions) {
     if(barPlan?.bars.has(series.id))continue;
     const m=definition.measure?.(series,style);
@@ -117,6 +118,9 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     const padding=m.xPadding??0;
     if(!Number.isFinite(padding)||padding<0) throw new RangeError('Invalid X padding');
     xPadding=Math.max(xPadding,padding);
+    const yp=m.yPadding??0;
+    if(!Number.isFinite(yp)||yp<0)throw new RangeError('Invalid Y padding');
+    yPadding=Math.max(yPadding,yp);
     for(const v of m.yValues??[]) extraY.push(v);
   }
   const start=(horizontal?plot.y:plot.x)+xPadding;
@@ -125,15 +129,17 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
   function* yValues():Iterable<number> {yield* values(spec.series,'y');yield* extraY;}
   const xAxis=spec.xAxis??{},yAxis=spec.yAxis??{};
   const {scale:xScale,ticks:xTicks}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
-  const {scale:yScale,ticks:yTicks}=continuousAxis(yAxis,yValues(),horizontal?[plot.x,plot.x+plot.width]:[plot.y+plot.height,plot.y]);
+  const yStart=(horizontal?plot.x:plot.y)+yPadding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-yPadding;
+  if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
+  const {scale:yScale,ticks:yTicks}=continuousAxis(yAxis,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
   const marks:Mark[]=[];
   for(const {series,definition,style} of definitions) {
     const context=Object.freeze({x:xScale,y:yScale,style});
     const prepared=barPlan?.bars.get(series.id);
     for(const mark of prepared?buildComposedBar(prepared,context):definition.build(series,context)) {
       // Validate the detached buffer rather than a potentially shared input view.
-      const copy=copyMark(mark);validateMark(copy);if(horizontal)transpose(copy);marks.push(copy);
+      const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);marks.push(copy);
     }
   }
-  return Object.freeze({orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,marks:Object.freeze(marks),theme});
+  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,marks:Object.freeze(marks),theme});
 }
