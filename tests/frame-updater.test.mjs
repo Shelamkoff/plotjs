@@ -1,0 +1,82 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createChartEngine,createFrameUpdater,ChartEventError} from '../dist/index.js';
+
+const spec=y=>({width:320,height:240,xAxis:{domain:[0,1]},yAxis:{domain:[0,10]},hitTesting:true,series:[{id:'a',kind:'line',data:[{x:0,y}]}]});
+function fixture(){
+ const renderer={calls:0,fail:false,render(){this.calls++;if(this.fail)throw Error('render failed');},destroy(){}};
+ const chart=createChartEngine(spec(1),renderer);
+ let id=0;const queued=new Map(),history=new Map();
+ const scheduler={requests:0,cancels:0,failRequest:false,failCancel:false,request(cb){this.requests++;if(this.failRequest)throw Error('request failed');const key=id++;queued.set(key,cb);history.set(key,cb);return key;},cancel(key){this.cancels++;if(this.failCancel)throw Error('cancel failed');queued.delete(key);}};
+ const fire=()=>{const [key,cb]=queued.entries().next().value;queued.delete(key);cb();};
+ return {chart,renderer,scheduler,queued,history,fire};
+}
+const value=c=>c.getScene().hitTargets[0].source.point.y;
+
+test('frame updater coalesces complete specs, commits once and stays synchronous on flush',()=>{
+ const {chart,renderer,scheduler,queued,history,fire}=fixture(),u=createFrameUpdater(chart,scheduler);let updates=0;
+ chart.on('update',()=>updates++);
+ u.schedule(spec(2));u.schedule(spec(3));u.schedule(spec(4));
+ assert.equal(scheduler.requests,1);assert.equal(queued.size,1);assert.equal(value(chart),1);assert.equal(updates,0);
+ fire();assert.equal(value(chart),4);assert.equal(renderer.calls,2);assert.equal(updates,1);
+ u.schedule(spec(5));u.flush();assert.equal(value(chart),5);assert.equal(queued.size,0);assert.equal(updates,2);
+ history.get(1)();u.flush();assert.equal(updates,2);chart.destroy();
+});
+test('cancel and destroy discard pending specs, including callbacks already dispatched',()=>{
+ const {chart,scheduler,history,queued}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.schedule(spec(2));u.cancel();u.cancel();history.get(0)();assert.equal(value(chart),1);
+ u.schedule(spec(3));chart.destroy();assert.equal(queued.size,0);history.get(1)();
+ assert.throws(()=>u.schedule(spec(4)),/destroyed/);assert.throws(()=>u.flush(),/destroyed/);u.cancel();u.destroy();
+});
+test('explicit updater destruction does not destroy its chart',()=>{
+ const {chart,scheduler,queued,history}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.schedule(spec(2));u.destroy();u.destroy();assert.equal(queued.size,0);history.get(0)();assert.equal(value(chart),1);
+ chart.update(spec(3));assert.equal(value(chart),3);chart.destroy();
+});
+test('updates scheduled by observers survive the current commit; no immediate nested update',()=>{
+ const {chart,scheduler,queued,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
+ let first=true;chart.on('update',()=>{if(first){first=false;u.schedule(spec(8));}});
+ u.schedule(spec(2));fire();assert.equal(value(chart),2);assert.equal(queued.size,1);fire();assert.equal(value(chart),8);chart.destroy();
+});
+test('build/render failures and committed listener failures are distinct; later frames recover',()=>{
+ const {chart,scheduler,renderer,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.schedule(spec(99));assert.throws(fire,/outside fixed domain/);assert.equal(value(chart),1);
+ renderer.fail=true;u.schedule(spec(2));assert.throws(()=>u.flush(),/render failed/);assert.equal(value(chart),1);renderer.fail=false;
+ const off=chart.on('update',()=>{throw Error('listener');});u.schedule(spec(3));assert.throws(fire,ChartEventError);assert.equal(value(chart),3);off();
+ u.schedule(spec(4));fire();assert.equal(value(chart),4);chart.destroy();
+});
+test('request and cancel failures invalidate stale tickets; cleanup is idempotent',()=>{
+ const {chart,scheduler,history,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
+ scheduler.failRequest=true;assert.throws(()=>u.schedule(spec(2)),/request failed/);scheduler.failRequest=false;
+ u.schedule(spec(3));scheduler.failCancel=true;assert.throws(()=>u.flush(),/cancel failed/);history.get(0)();assert.equal(value(chart),1);
+ scheduler.failCancel=false;u.schedule(spec(4));history.get(1)();assert.equal(value(chart),4);u.schedule(spec(5));scheduler.failCancel=true;
+ assert.throws(()=>u.destroy(),/cancel failed/);history.get(2)();assert.equal(value(chart),4);u.destroy();chart.destroy();
+});
+test('scheduler must defer callbacks and support cancellation; use a supplied scheduler outside browsers',()=>{
+ const {chart}=fixture();assert.throws(()=>createFrameUpdater(chart,{request(){}}),/scheduler/);
+ const u=createFrameUpdater(chart,{request(cb){cb();return 0;},cancel(){}});
+ assert.throws(()=>u.schedule(spec(2)),/defer/);assert.equal(value(chart),1);u.destroy();
+ if(typeof globalThis.requestAnimationFrame!=='function')assert.throws(()=>createFrameUpdater(chart),/requestAnimationFrame/);
+ chart.destroy();
+});
+test('direct update does not cancel a queued complete spec',()=>{
+ const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.schedule(spec(2));chart.update(spec(3));fire();assert.equal(value(chart),2);chart.destroy();
+});
+test('native default scheduler binds request/cancel and does not touch the DOM at import',()=>{
+ const originalRequest=Object.getOwnPropertyDescriptor(globalThis,'requestAnimationFrame'),originalCancel=Object.getOwnPropertyDescriptor(globalThis,'cancelAnimationFrame');
+ const {chart,scheduler,fire,queued}=fixture();
+ try{
+  Object.defineProperty(globalThis,'requestAnimationFrame',{configurable:true,value:cb=>scheduler.request(cb)});
+  Object.defineProperty(globalThis,'cancelAnimationFrame',{configurable:true,value:id=>scheduler.cancel(id)});
+  const u=createFrameUpdater(chart);u.schedule(spec(7));fire();assert.equal(value(chart),7);
+  u.schedule(spec(9));chart.destroy();assert.equal(queued.size,0);
+ }finally{
+  if(originalRequest)Object.defineProperty(globalThis,'requestAnimationFrame',originalRequest);else delete globalThis.requestAnimationFrame;
+  if(originalCancel)Object.defineProperty(globalThis,'cancelAnimationFrame',originalCancel);else delete globalThis.cancelAnimationFrame;
+ }
+});
+test('queued specifications are borrowed until commit, not deep copied or interpreted as deltas',()=>{
+ const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler),next=spec(2);
+ u.schedule(next);next.series[0].data[0].y=5;fire();assert.equal(value(chart),5);chart.destroy();
+});

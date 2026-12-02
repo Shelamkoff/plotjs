@@ -322,3 +322,17 @@ Keep the same `ColumnarData` instance when changing the viewport, size or theme.
 Cartesian chart engines automatically reuse geometry and hit metadata from the last successful render for unchanged independent native series backed by the same `ColumnarData` instance. For example, a large immutable signal and a small changing cursor can share fixed axes: replacing only the cursor data need not rebuild the signal. Domain/range, scale type, style, orientation, sampling, culling, hit mode and series-specific options must still match. If an automatic domain changes, any affected series is rebuilt. Mutable row arrays, custom definitions and grouped/stacked bars are deliberately rebuilt. `buildScene()` always returns freshly built standalone geometry; `getScene()` still copies buffers. The renderer must consume scene buffers without mutating them, including after a render call. The full scene is rendered on every update and the spatial hit index is still invalidated, so this is not incremental drawing or a browser FPS claim.
 
 See [the geometry cache contract](docs/geometry-cache-contract.md). `npm run benchmark:geometry` compares repeated engine updates with fresh builds using fixed axes and a no-op renderer. An optional compiled baseline index path (`node benchmarks/geometry-cache.mjs /path/to/old/dist/index.js`) compares old and new engines directly.
+
+## Optional frame-coalesced updates
+
+```ts
+import { createFrameUpdater, appendSeriesData } from 'plotjs';
+
+const updater = createFrameUpdater(chart);
+// Update application-owned data first, then queue a complete chart spec.
+spec = appendSeriesData(spec, 'signal', incoming, { maxPoints: 10_000 });
+updater.schedule(spec);
+// Optional: updater.flush() to commit synchronously; updater.cancel() to discard.
+```
+
+Only the latest pending complete spec is applied on the next animation frame. The normal `chart.update()` remains synchronous. Specs are borrowed until commit, not copied or merged; errors surface at frame execution (or synchronously during `flush()`). Destroying the chart cancels the pending work automatically. A custom `{request, cancel}` scheduler can be supplied for other hosts and deterministic tests. The updater is not an accumulating streaming queue; the controlled wheel/pan callback still requires synchronous application of navigation deltas. See [the frame updater contract](docs/frame-updater-contract.md).

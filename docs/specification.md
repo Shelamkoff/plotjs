@@ -15,3 +15,5 @@ Future decisions to resolve before coding affected slices: direct string categor
 3. Audit the bounded scope, disclose unverified browsers and unimplemented requirements. Add nice ticks, direct string categories and calendar ticks, other marks, automatic label layout and accessibility before a general-purpose release. Add property-based random cases, cross-renderer tests, visual regression and a reproducible browser benchmark suite before claiming performance. Benchmark original and rendered point counts separately; measure initial rendering, incremental updates, zoom/pan, memory and long tasks at comparable visual fidelity.
 
 Committed independent native series geometry reuse is implemented for owned immutable columns; see [geometry-cache-contract.md](geometry-cache-contract.md). It is not incremental renderer drawing or streaming append geometry.
+
+Optional latest-complete-spec frame coalescing is implemented; see [frame-updater-contract.md](frame-updater-contract.md). Controlled incremental navigation still commits synchronously.

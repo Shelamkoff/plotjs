@@ -28,3 +28,6 @@ export type {NumericColumns,SeriesData} from './data.js';
 
 export {sampleIndices} from './sampling.js';
 export type {SamplingOptions} from './sampling.js';
+
+export {createFrameUpdater} from './frame-updater.js';
+export type {FrameScheduler,FrameUpdater} from './frame-updater.js';

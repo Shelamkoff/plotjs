@@ -107,3 +107,15 @@ sampleIndices(columnar,{algorithm:'mean',maxPointsPerSegment:100});
 buildScene({...cart,series:[{id:'culled',kind:'step-line',data:columnar,viewportCulling:true}]});
 // @ts-expect-error culling is a boolean opt-in
 buildScene({...cart,series:[{id:'bad',kind:'line',data:columnar,viewportCulling:'yes'}]});
+
+import {createFrameUpdater} from 'plotjs';
+import type {FrameScheduler} from 'plotjs';
+declare const scheduler:FrameScheduler;
+const scheduled=createFrameUpdater(pickable,scheduler);
+scheduled.schedule(cart);scheduled.flush();scheduled.cancel();scheduled.destroy();
+// @ts-expect-error a Cartesian updater accepts only Cartesian specifications
+scheduled.schedule(radial);
+const radialScheduled=createFrameUpdater(createRadialChartEngine(radial,{render(){},destroy(){}}),scheduler);
+radialScheduled.schedule(radial);
+// @ts-expect-error a radial updater cannot accept a Cartesian specification
+radialScheduled.schedule(cart);
