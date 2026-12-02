@@ -1,6 +1,7 @@
 import {ColumnarData,copyColumnarWindow} from './data.js';
 import type {SeriesData} from './data.js';
 import type {DataPoint} from './series.js';
+import {RingSummaryCache} from './ring-summary.js';
 
 // Provenance is weakly keyed and never retains the mutable ring or old snapshots.
 interface SnapshotPosition {readonly epoch:object;readonly end:number}
@@ -32,6 +33,7 @@ export class RingBuffer {
   #length=0;
   #busy=false;
   #snapshot:ColumnarData|undefined;
+  #summaries:RingSummaryCache|undefined;
   #epoch:object={};
   #end=0;
 
@@ -69,7 +71,8 @@ export class RingBuffer {
     this.#assertIdle();this.#busy=true;
     try{
       const [x,y,size]=encode(point);
-      this.#write(x,y,size);this.#advance(1);
+      const next=this.#next;
+      this.#write(x,y,size);this.#summaries?.invalidate(next,1);this.#advance(1);
     }finally{this.#busy=false;}
   }
   /** Validate all rows, then atomically append the retained suffix. */
@@ -95,17 +98,20 @@ export class RingBuffer {
       copy(this.#x,x);copy(this.#y,y);copy(this.#size,size);
       this.#next=(next+kept)%this.capacity;
       this.#length=Math.min(this.capacity,this.#length+kept);
-      this.#advance(count);
+      this.#summaries?.invalidate(next,kept);this.#advance(count);
     }finally{this.#busy=false;}
   }
   clear():void {
     this.#assertIdle();if(this.#length===0)return;
-    this.#length=0;this.#next=0;this.#epoch={};this.#end=0;this.#snapshot=undefined;
+    this.#length=0;this.#next=0;this.#epoch={};this.#end=0;this.#snapshot=undefined;this.#summaries=undefined;
   }
   /** O(length) for a new snapshot; O(1) until the next mutation. */
   snapshot():ColumnarData {
     if(this.#snapshot!==undefined)return this.#snapshot;
-    this.#snapshot=copyColumnarWindow({x:this.#x,y:this.#y,size:this.#size},this.#physical(0),this.#length);
+    const start=this.#physical(0);
+    this.#summaries??=new RingSummaryCache(this.capacity);
+    const summary=this.#summaries.summarize(this.#x,this.#y,start,this.#length);
+    this.#snapshot=copyColumnarWindow({x:this.#x,y:this.#y,size:this.#size},start,this.#length,summary);
     positions.set(this.#snapshot,{epoch:this.#epoch,end:this.#end});
     return this.#snapshot;
   }

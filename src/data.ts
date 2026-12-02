@@ -22,10 +22,14 @@ function copyColumn(source:Float64Array,window:CopyWindow|undefined):Float64Arra
   return out;
 }
 /** Internal: copy a logical circular window directly into its owned snapshot. */
-export function copyColumnarWindow(columns:NumericColumns,start:number,length:number):ColumnarData {
+export function copyColumnarWindow(columns:NumericColumns,start:number,length:number,summary?:ColumnarSummary):ColumnarData {
   const request:NumericColumns={...columns};
   copyWindows.set(request,{start,length});
-  try{return new ColumnarData(request);}finally{copyWindows.delete(request);}
+  try{
+    const data=new ColumnarData(request);
+    if(summary!==undefined)summaries.set(data,summary);
+    return data;
+  }finally{copyWindows.delete(request);}
 }
 
 /** Owned, read-only binary64 columns. Does not expose the backing buffers. */
@@ -81,22 +85,22 @@ export function hasY(data:SeriesData):boolean {
   return false;
 }
 
-interface AxisSummary {
+export interface AxisSummary {
   readonly bounds:Bounds;
   readonly integral:boolean;
   readonly negativeZero:boolean;
   readonly positiveZero:boolean;
 }
-interface DataRun {readonly start:number;readonly end:number;readonly ascending:boolean}
-interface ColumnarSummary {
+export interface DataRun {readonly start:number;readonly end:number;readonly ascending:boolean}
+export interface ColumnarSummary {
   readonly x:AxisSummary|undefined;
   readonly y:AxisSummary|undefined;
   readonly runs:readonly DataRun[]|undefined;
 }
 // Limit retained gap metadata on adversarial alternating-null inputs.
-const RUN_CACHE_LIMIT=16_384;
+export const RUN_CACHE_LIMIT=16_384;
 const summaries=new WeakMap<ColumnarData,ColumnarSummary>();
-function axisAccumulator(){
+export function axisAccumulator(){
   let min=Infinity,max=-Infinity,integral=true,negativeZero=false,positiveZero=false;
   return {
     add(v:number){
@@ -105,26 +109,32 @@ function axisAccumulator(){
       if(!Number.isInteger(v))integral=false;
       if(v===0){if(Object.is(v,-0))negativeZero=true;else positiveZero=true;}
     },
+    merge(summary:AxisSummary|undefined){
+      if(summary===undefined)return;
+      const [lo,hi]=summary.bounds;
+      if(lo<min)min=lo;if(hi>max)max=hi;
+      integral=integral&&summary.integral;
+      negativeZero=negativeZero||summary.negativeZero;positiveZero=positiveZero||summary.positiveZero;
+    },
     finish():AxisSummary|undefined{
       return min===Infinity?undefined:Object.freeze({bounds:Object.freeze([min,max] as const),integral,negativeZero,positiveZero});
     },
   };
 }
-/** Internal, weakly keyed metadata for owned immutable columns only. */
-export function columnarSummary(data:ColumnarData):ColumnarSummary {
-  const cached=summaries.get(data);if(cached)return cached;
+/** Internal: scan a contiguous physical interval, with relative run indices. */
+export function scanSummary(startIndex:number,endIndex:number,readX:(i:number)=>number,readY:(i:number)=>number|null,runLimit=RUN_CACHE_LIMIT):ColumnarSummary {
   const x=axisAccumulator(),y=axisAccumulator();
   let runs:DataRun[]|undefined=[],start=-1,previous=0,ascending=true;
   function flush(end:number):void {
     if(start<0)return;
     if(runs!==undefined){
-      if(runs.length===RUN_CACHE_LIMIT)runs=undefined;
-      else runs.push(Object.freeze({start,end,ascending}));
+      if(runs.length===runLimit)runs=undefined;
+      else runs.push(Object.freeze({start:start-startIndex,end:end-startIndex,ascending}));
     }
     start=-1;
   }
-  for(let i=0;i<data.length;i++){
-    const xv=data.xAt(i)!,yv=data.yAt(i)!;
+  for(let i=startIndex;i<endIndex;i++){
+    const xv=readX(i),yv=readY(i);
     x.add(xv);
     if(yv===null){flush(i);continue;}
     y.add(yv);
@@ -132,8 +142,13 @@ export function columnarSummary(data:ColumnarData):ColumnarSummary {
     else if(xv<previous)ascending=false;
     previous=xv;
   }
-  flush(data.length);
-  const summary=Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs)});
+  flush(endIndex);
+  return Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs)});
+}
+/** Internal, weakly keyed metadata for owned immutable columns only. */
+export function columnarSummary(data:ColumnarData):ColumnarSummary {
+  const cached=summaries.get(data);if(cached)return cached;
+  const summary=scanSummary(0,data.length,i=>data.xAt(i)!,i=>data.yAt(i)!);
   summaries.set(data,summary);return summary;
 }
 /** Internal run traversal; mutable row arrays deliberately retain scan semantics. */
