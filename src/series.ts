@@ -1,7 +1,7 @@
 import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
-import {pointAt,xAt,yAt,hasY} from './data.js';
+import {pointAt,xAt,yAt,hasY,visitRuns} from './data.js';
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
@@ -81,17 +81,15 @@ function project(data: SeriesData, start: number, end: number, context: SeriesCo
 const line: SeriesDefinition = {
   build(series,context) {
     const marks: CartesianMark[] = [];
-    let start = 0;
-    const flush = (runEnd: number): void => {
-      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+    const flush = (start:number,runEnd: number,ascending?:boolean): void => {
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context,ascending):[start,runEnd];
       if (end === from) return;
       const indices=sampleSegment(series.data,from,end,series.sampling);
       const coordinates = project(series.data,from,end,context,indices);
       if (end-from === 1) marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end,indices)});
       else marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,from,end,indices)});
     };
-    for(let i=0;i<series.data.length;i++) if (yAt(series.data,i) === null) { flush(i); start=i+1; }
-    flush(series.data.length);
+    visitRuns(series.data,false,flush);
     return marks;
   }
 };
@@ -100,9 +98,8 @@ const stepLine: SeriesDefinition = {
     const mode=series.step??'after';
     if(mode!=='before'&&mode!=='after'&&mode!=='middle')throw new TypeError('Unknown step mode');
     const marks: CartesianMark[]=[];
-    let start=0;
-    const flush=(runEnd:number):void=>{
-      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+    const flush=(start:number,runEnd:number,ascending?:boolean):void=>{
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context,ascending):[start,runEnd];
       const count=end-from;
       if(count===0)return;
       const first=pointAt(series.data,from)!;
@@ -128,8 +125,7 @@ const stepLine: SeriesDefinition = {
       }
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...(pointIndices?{pointIndices}:{})});
     };
-    for(let i=0;i<series.data.length;i++)if(yAt(series.data,i)===null){flush(i);start=i+1;}
-    flush(series.data.length);return marks;
+    visitRuns(series.data,false,flush);return marks;
   }
 };
 function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
@@ -196,9 +192,8 @@ const area: SeriesDefinition = {
   build(series, context) {
     const marks: CartesianMark[] = [];
     const base = hasY(series.data) ? context.y.map(baseline(series)) : 0;
-    let start = 0;
-    const flush = (runEnd: number): void => {
-      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context):[start,runEnd];
+    const flush = (start:number,runEnd: number,ascending?:boolean): void => {
+      const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context,ascending):[start,runEnd];
       if (end === from) return;
       const indices=sampleSegment(series.data,from,end,series.sampling);
       const coordinates = project(series.data,from,end,context,indices);
@@ -214,11 +209,7 @@ const area: SeriesDefinition = {
       marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,from,end,indices)});
     };
-    for (let i=0;i<series.data.length;i++) {
-      if (yAt(series.data,i) === null) { flush(i); start=i+1; }
-      else if (i>start && xAt(series.data,i)<xAt(series.data,i-1)) throw new RangeError('Area requires nondecreasing X order within a segment');
-    }
-    flush(series.data.length);
+    visitRuns(series.data,true,flush);
     return marks;
   }
 };

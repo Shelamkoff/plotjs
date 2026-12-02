@@ -18,14 +18,15 @@ function lowerBound(start:number,end:number,test:(i:number)=>boolean):number {
 /** A conservative X window for an original non-null run. Retains the
  * vertices in a stroke/radius guard band and one neighbor on each side.
  * Nonmonotone runs cannot safely use a contiguous window. */
-export function trimSegment(data:SeriesData,start:number,end:number,context:SeriesContext):Segment {
+export function trimSegment(data:SeriesData,start:number,end:number,context:SeriesContext,ascending?:boolean):Segment {
   if(start===end)return [start,end];
   const [lo,hi]=context.x.domain,[left,right]=context.x.range;
   const first=xAt(data,start),last=xAt(data,end-1);
   // No optimization needed if both endpoints are visible; this also
   // conservatively retains nonmonotone runs with visible endpoints.
   if(first>=lo&&first<=hi&&last>=lo&&last<=hi)return [start,end];
-  for(let i=start+1;i<end;i++)if(xAt(data,i)<xAt(data,i-1))return [start,end];
+  if(ascending===false)return [start,end];
+  if(ascending===undefined)for(let i=start+1;i<end;i++)if(xAt(data,i)<xAt(data,i-1))return [start,end];
   // The two native renderers use round joins and butt caps. One logical
   // pixel of additional guard is reserved for ordinary edge antialiasing.
   const margin=(end-start===1?context.style.radius:context.style.lineWidth/2)+1;

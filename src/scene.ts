@@ -1,5 +1,5 @@
 import {validateSampling} from './sampling.js';
-import {ColumnarData,xAt,yAt} from './data.js';
+import {ColumnarData,columnarSummary} from './data.js';
 import { extent, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
@@ -11,7 +11,7 @@ import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
-import type { AxisView, CartesianNavigation } from './viewport.js';
+import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
@@ -46,11 +46,19 @@ export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=f
   if(!(left+width>left) || !(top+height>top)) throw new RangeError('Unrepresentable plot rectangle');
   return Object.freeze({x:left,y:top,width,height});
 }
-function* values(series: readonly SeriesSpec[],axis:'x'|'y'): Iterable<number> {
+function* values(series: readonly SeriesSpec[],axis:'x'|'y',kind:AxisKind): Iterable<number> {
   for(const s of series) {
     const data=s.data;
     if(data instanceof ColumnarData){
-      for(let i=0;i<data.length;i++){const v=axis==='x'?xAt(data,i):yAt(data,i);if(v!==null)yield v;}
+      const summary=columnarSummary(data)[axis];if(!summary)continue;
+      if(!summary.integral){
+        if(kind==='time')throw new RangeError('Expected integral UTC epoch milliseconds in Date range');
+        if(kind==='category')throw new RangeError('Unknown category index');
+      }
+      const [min,max]=summary.bounds;
+      // Auto-linear extent uses strict comparisons; time uses Math.min/max.
+      yield kind==='time'&&min===0&&summary.negativeZero?-0:min;
+      yield kind==='time'&&max===0&&summary.positiveZero?0:max;
     }else for(const p of data){const v=p[axis];if(v!==null)yield v;}
   }
 }
@@ -200,7 +208,7 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
   const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
   if(!(start<end)) throw new RangeError('X padding exhausts plot width');
   const xAxis=spec.xAxis??{};
-  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x'),[start,end]);
+  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]);
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
   for(const plan of plans.values()) {
@@ -208,7 +216,7 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     if(plan.spec.viewport!==undefined)plan.padding=0;
     const yStart=(horizontal?plot.x:plot.y)+plan.padding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-plan.padding;
     if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
-    function* yValues():Iterable<number> {yield* values(plan.series,'y');yield* plan.extraValues;}
+    function* yValues():Iterable<number> {yield* values(plan.series,'y',plan.spec.scale??'linear');yield* plan.extraValues;}
     const {scale,ticks,view}=continuousAxis(plan.spec,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
     const side=primary?(horizontal?'bottom':'left'):(horizontal?'top':'right');
     const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);

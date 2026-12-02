@@ -310,4 +310,9 @@ const spec = {
 };
 ```
 
-Culling works on built-in line, area and step-line series in both orientations. It keeps original crossing neighbors and a stroke/marker guard band; nonmonotone runs fall back to full geometry. Missing runs never join. Remove `sampling` for the unsampled crossing geometry. Domains still describe the full visible data, and hit testing returns retained original points. Full validation and extent scans remain O(n); this is not incremental rendering or arbitrary-precision clipping. See [the culling contract](docs/culling-contract.md) and `npm run benchmark:culling`.
+Culling works on built-in line, area and step-line series in both orientations. It keeps original crossing neighbors and a stroke/marker guard band; nonmonotone runs fall back to full geometry. Missing runs never join. Remove `sampling` for the unsampled crossing geometry. Domains still describe the full visible data, and hit testing returns retained original points. The first full validation/extent pass remains O(n). Reused immutable `ColumnarData` instances cache axis summaries and bounded run metadata (see below); mutable row arrays are rescanned. This is not incremental rendering or arbitrary-precision clipping. See [the culling contract](docs/culling-contract.md) and `npm run benchmark:culling`.
+
+
+## Reusing immutable columnar data
+
+Keep the same `ColumnarData` instance when changing the viewport, size or theme. PlotJS lazily caches immutable axis extrema, integer validity and signed-zero information, plus a bounded table of nonmissing runs and their X ordering. A repeated zoom/pan can skip full axis scans and binary-search previously validated monotone runs. The current scale, explicit domains, categories and viewport are still validated, and geometry and hits are rebuilt. The run table is capped at 16,384 runs per source; larger run counts use ordinary traversal. Mutable row arrays are not cached, even if the outer array is frozen. See [the cache contract](docs/columnar-cache-contract.md) and `npm run benchmark:cache`.

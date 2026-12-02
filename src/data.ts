@@ -1,4 +1,5 @@
 import type {DataPoint} from './series.js';
+import type {Bounds} from './scales.js';
 
 export interface NumericColumns {
   readonly x:Float64Array;
@@ -51,6 +52,80 @@ export function pointAt(data:SeriesData,index:number):DataPoint|undefined {
 export function xAt(data:SeriesData,index:number):number{return data instanceof ColumnarData?data.xAt(index)!:data[index]!.x;}
 export function yAt(data:SeriesData,index:number):number|null{return data instanceof ColumnarData?data.yAt(index)!:data[index]!.y;}
 export function hasY(data:SeriesData):boolean {
+  if(data instanceof ColumnarData)return columnarSummary(data).y!==undefined;
   for(let i=0;i<data.length;i++)if(yAt(data,i)!==null)return true;
   return false;
+}
+
+interface AxisSummary {
+  readonly bounds:Bounds;
+  readonly integral:boolean;
+  readonly negativeZero:boolean;
+  readonly positiveZero:boolean;
+}
+interface DataRun {readonly start:number;readonly end:number;readonly ascending:boolean}
+interface ColumnarSummary {
+  readonly x:AxisSummary|undefined;
+  readonly y:AxisSummary|undefined;
+  readonly runs:readonly DataRun[]|undefined;
+}
+// Limit retained gap metadata on adversarial alternating-null inputs.
+const RUN_CACHE_LIMIT=16_384;
+const summaries=new WeakMap<ColumnarData,ColumnarSummary>();
+function axisAccumulator(){
+  let min=Infinity,max=-Infinity,integral=true,negativeZero=false,positiveZero=false;
+  return {
+    add(v:number){
+      // Strict comparisons preserve the first zero's sign, as extent() does.
+      if(v<min)min=v;if(v>max)max=v;
+      if(!Number.isInteger(v))integral=false;
+      if(v===0){if(Object.is(v,-0))negativeZero=true;else positiveZero=true;}
+    },
+    finish():AxisSummary|undefined{
+      return min===Infinity?undefined:Object.freeze({bounds:Object.freeze([min,max] as const),integral,negativeZero,positiveZero});
+    },
+  };
+}
+/** Internal, weakly keyed metadata for owned immutable columns only. */
+export function columnarSummary(data:ColumnarData):ColumnarSummary {
+  const cached=summaries.get(data);if(cached)return cached;
+  const x=axisAccumulator(),y=axisAccumulator();
+  let runs:DataRun[]|undefined=[],start=-1,previous=0,ascending=true;
+  function flush(end:number):void {
+    if(start<0)return;
+    if(runs!==undefined){
+      if(runs.length===RUN_CACHE_LIMIT)runs=undefined;
+      else runs.push(Object.freeze({start,end,ascending}));
+    }
+    start=-1;
+  }
+  for(let i=0;i<data.length;i++){
+    const xv=data.xAt(i)!,yv=data.yAt(i)!;
+    x.add(xv);
+    if(yv===null){flush(i);continue;}
+    y.add(yv);
+    if(start<0){start=i;ascending=true;}
+    else if(xv<previous)ascending=false;
+    previous=xv;
+  }
+  flush(data.length);
+  const summary=Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs)});
+  summaries.set(data,summary);return summary;
+}
+/** Internal run traversal; mutable row arrays deliberately retain scan semantics. */
+export function visitRuns(data:SeriesData,requireAscending:boolean,visit:(start:number,end:number,ascending?:boolean)=>void):void {
+  const runs=data instanceof ColumnarData?columnarSummary(data).runs:undefined;
+  if(runs!==undefined){
+    for(const run of runs){
+      if(requireAscending&&!run.ascending)throw new RangeError('Area requires nondecreasing X order within a segment');
+      visit(run.start,run.end,run.ascending);
+    }
+    return;
+  }
+  let start=0;
+  for(let i=0;i<data.length;i++){
+    if(yAt(data,i)===null){if(i>start)visit(start,i,requireAscending?true:undefined);start=i+1;}
+    else if(requireAscending&&i>start&&xAt(data,i)<xAt(data,i-1))throw new RangeError('Area requires nondecreasing X order within a segment');
+  }
+  if(start<data.length)visit(start,data.length,requireAscending?true:undefined);
 }
