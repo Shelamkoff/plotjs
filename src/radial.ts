@@ -64,5 +64,6 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,d,index));}
     previous=end;
   }
-  return Object.freeze({coordinateSystem:'radial',width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks),...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
+  const legend=Object.freeze(slices.map(s=>Object.freeze({id:s.id,label:s.label,kind:spec.kind,color:s.color})));
+  return Object.freeze({coordinateSystem:'radial',legend,width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks),...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

@@ -28,7 +28,8 @@ export interface ValueAxis {
 export type Orientation = 'vertical' | 'horizontal';
 export interface ChartSpec { readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
-export interface SceneBase { readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
+export interface LegendItem {readonly id:string;readonly label:string;readonly kind:string;readonly color:string}
+export interface SceneBase { readonly legend:readonly LegendItem[]; readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
 export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
 
 export function layout(spec: Pick<ChartSpec,'width'|'height'|'insets'>, radial=false): PlotRect {
@@ -48,6 +49,7 @@ function validateSeries(series: readonly SeriesSpec[],registry:SeriesRegistry): 
   const ids = new Set<string>();
   for(const s of series) {
     nonempty(s.id);nonempty(s.kind);registry.get(s.kind);
+    if(s.label!==undefined&&typeof s.label!=='string')throw new TypeError('Series label must be a string');
     if(ids.has(s.id)) throw new Error(`Duplicate series ID: ${s.id}`);
     ids.add(s.id);
     if(!Array.isArray(s.data)) throw new TypeError('Expected point array');
@@ -160,6 +162,7 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     plan.series.push(series);
     return {series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style),plan};
   });
+  const legend=Object.freeze(definitions.map(({series,style})=>Object.freeze({id:series.id,label:series.label??series.id,kind:series.kind,color:series.kind==='line'||series.kind==='step-line'?style.stroke:style.fill})));
   const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear');
   let xPadding=barPlan?.xPadding??0;
   for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
@@ -204,5 +207,5 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
       marks.push(copy);
     }
   }
-  return Object.freeze({coordinateSystem:'cartesian',orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
+  return Object.freeze({coordinateSystem:'cartesian',legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

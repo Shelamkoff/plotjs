@@ -2,6 +2,7 @@
 import {buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
+import {mountChartOverlay,mountLegend,mapClientPoint} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -60,6 +61,24 @@ try {
  check(donutCanvas.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','Canvas donut hit');
  check(donutSvg.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','SVG donut hit');
  donutCanvas.destroy();donutSvg.destroy();
+ // Actual CSS content-box mapping and SVG screen transforms (not mock DOM).
+ const root=document.createElement('div');root.style.cssText='position:relative;width:400px;height:240px';document.body.append(root);
+ const legendRoot=document.createElement('div');document.body.append(legendRoot);
+ root.append(canvas);canvas.style.cssText='display:block;width:400px;height:240px';
+ const interactive={...config,hitTesting:true,series:[{id:'p',label:'<b>literal</b>',kind:'scatter',data:[{x:1,y:2}],style:{radius:5}}]};
+ const active=createChart(canvas,interactive,{pixelRatio:2});
+ const binding=mountChartOverlay(active,canvas,root,{formatTooltip:()=>'<img src=x onerror=alert(1)>'});mountLegend(active,legendRoot);
+ const xy=active.getScene().marks[0].coordinates,rect=canvas.getBoundingClientRect();
+ canvas.dispatchEvent(new PointerEvent('pointermove',{clientX:rect.left+xy[0],clientY:rect.top+xy[1],isPrimary:true}));
+ const overlay=root.querySelector('[data-plotjs-role="overlay"]'),tip=overlay.lastElementChild;
+ check(!tip.hidden&&tip.textContent==='<img src=x onerror=alert(1)>'&&!tip.querySelector('img'),'Literal tooltip and mapped Canvas position');
+ check(legendRoot.textContent==='<b>literal</b>'&&!legendRoot.querySelector('b'),'Literal legend');
+ canvas.dispatchEvent(new PointerEvent('pointerleave',{isPrimary:true}));check(tip.hidden,'Pointer leave hides tooltip');
+ active.destroy();check(!root.querySelector('[data-plotjs-role="overlay"]')&&!legendRoot.firstChild,'Automatic cleanup');binding.destroy();
+ const vectorActive=createSvgChart(svg,interactive);svg.style.cssText='width:600px;height:240px';
+ const projected=vectorActive.getScene().marks[0].coordinates,client=new DOMPoint(projected[0],projected[1]).matrixTransform(svg.getScreenCTM());
+ const mapped=mapClientPoint(svg,vectorActive.getFrame(),{x:client.x,y:client.y});
+ check(Math.abs(mapped.x-projected[0])<1e-8&&Math.abs(mapped.y-projected[1])<1e-8,'SVG viewBox letterboxing coordinates');vectorActive.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

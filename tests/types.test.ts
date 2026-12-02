@@ -44,3 +44,15 @@ const picked = pickable.hitTest(20,30);
 if(picked?.source.kind==='cartesian') picked.source.point.y;
 // @ts-expect-error data snapshots are immutable
 if(picked?.source.kind==='cartesian') picked.source.point.y=12;
+
+import {attachInteractions,mountLegend,mountChartOverlay} from 'plotjs/interaction';
+declare const root:HTMLElement;
+const off=pickable.on('update',event=>event.frame.legend[0]?.label);off();
+// @ts-expect-error unknown lifecycle event
+pickable.on('hover',()=>{});
+const binding=attachInteractions(pickable,canvas);
+binding.on('select',e=>e.hit?.source);
+// @ts-expect-error select events do not have a leave reason
+binding.on('select',e=>e.reason);
+mountChartOverlay(pickable,canvas,root,{formatTooltip:h=>String(h.distance)});
+mountLegend(pickable,root);

@@ -6,15 +6,37 @@ import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
 import { createHitIndex } from './hit.js';
 import type { HitIndex, HitResult } from './hit.js';
+import { EventHub } from './events.js';
+import type { LegendItem, PlotRect } from './scene.js';
+import type { Theme } from './theme.js';
 
 /** A trusted synchronous rendering strategy, exclusively owned by an engine. */
 export interface Renderer<S extends RenderScene=Scene> {
   render(scene: S): void;
   destroy(): void;
 }
+export interface ChartFrame {
+  readonly width:number;readonly height:number;readonly plot:PlotRect;
+  readonly coordinateSystem:RenderScene['coordinateSystem'];readonly theme:Theme;
+  readonly legend:readonly LegendItem[];readonly hitTesting:boolean;
+}
+export interface ChartEvents {
+  readonly update:{readonly type:'update';readonly frame:ChartFrame};
+  readonly destroy:{readonly type:'destroy'};
+}
+/** An observer failed AFTER a successful model transition. Do not retry blindly. */
+export class ChartEventError extends AggregateError {
+  constructor(readonly eventType:keyof ChartEvents,errors:readonly unknown[]){super(errors,`Chart ${eventType} committed; event listeners failed`);this.name='ChartEventError';}
+}
+function frameOf(scene:RenderScene):ChartFrame {
+  const {width,height,plot,coordinateSystem,theme,legend}=scene;
+  return Object.freeze({width,height,plot,coordinateSystem,theme,legend,hitTesting:scene.hitTargets!==undefined});
+}
 export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   /** Detached snapshot; copies all geometry buffers. O(total geometry). */
   getScene(): S;
+  getFrame():ChartFrame;
+  on<K extends keyof ChartEvents>(type:K,listener:(event:ChartEvents[K])=>void):()=>void;
   hitTest(x:number,y:number,tolerance?:number):HitResult|undefined;
   update(spec: C): void;
   destroy(): void;
@@ -28,12 +50,14 @@ export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<R
 function createEngine<C,S extends RenderScene>(spec:C,renderer:Renderer<S>,build:(spec:C)=>S,snapshot:(scene:S)=>S):Chart<C,S> {
   let current:S|undefined;
   let busy=false;
+  let frame:ChartFrame|undefined;
+  const events=new EventHub<ChartEvents>();
   let index:HitIndex|undefined;
   const active=():S=>{if(!current) throw new Error('Chart has been destroyed');return current;};
   try {
     const initial=build(spec);
     renderer.render(initial);
-    current=initial;
+    current=initial;frame=frameOf(initial);
   } catch (error) {
     try {renderer.destroy();} catch (cleanup) {throw new AggregateError([error,cleanup],'Chart initialization and cleanup failed');}
     throw error;
@@ -42,6 +66,8 @@ function createEngine<C,S extends RenderScene>(spec:C,renderer:Renderer<S>,build
     getScene() {
       return snapshot(active());
     },
+    getFrame(){active();return frame!;},
+    on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
     hitTest(x,y,tolerance) {
       const scene=active();
       index??=createHitIndex(scene);
@@ -53,14 +79,23 @@ function createEngine<C,S extends RenderScene>(spec:C,renderer:Renderer<S>,build
       try {
         const candidate=build(next);
         renderer.render(candidate);
-        current=candidate;index=undefined;
+        current=candidate;frame=frameOf(candidate);index=undefined;
+        const errors=events.emit('update',Object.freeze({type:'update',frame}));
+        if(errors.length)throw new ChartEventError('update',errors);
       } finally {busy=false;}
     },
     destroy() {
       if(busy) throw new Error('Chart is busy');
       if(!current) return;
-      current=undefined;index=undefined;
-      renderer.destroy();
+      current=undefined;frame=undefined;index=undefined;busy=true;
+      try {
+        let failed=false,cleanup:unknown;
+        try{renderer.destroy();}catch(error){failed=true;cleanup=error;}
+        const errors=events.emit('destroy',Object.freeze({type:'destroy'}));
+        if(failed&&errors.length)throw new AggregateError([cleanup,...errors],'Chart destroyed; renderer cleanup and listeners failed');
+        if(failed)throw cleanup;
+        if(errors.length)throw new ChartEventError('destroy',errors);
+      }finally{events.clear();busy=false;}
     }
   };
 }

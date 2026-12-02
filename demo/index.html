@@ -6,23 +6,24 @@
 <style>
 :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101419; color: #e3e8ed; }
 body { max-width: 760px; margin: 48px auto; padding: 0 20px; } h1 { font-size: 24px; font-weight: 600; }
-p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100%; height: auto; } button { padding: 8px 16px; font: inherit; margin: 12px 0; }
+p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100%; height: auto; } .chart-frame { position: relative; } .legend { margin: 8px 0 24px; } button { padding: 8px 16px; font: inherit; margin: 12px 0; }
 </style>
 </head>
 <body>
 <h1>PlotJS / Canvas / SVG alpha</h1>
 <p>Choose a series and compare the same scene in Canvas 2D and SVG. Example data are synthetic.</p>
 <h2>Canvas 2D</h2>
-<canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas>
+<div class="chart-frame" id="canvas-frame"><canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas></div><div class="legend" id="canvas-legend"></div>
 <h2>SVG</h2>
-<svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg>
+<div class="chart-frame" id="svg-frame"><svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg></div><div class="legend" id="svg-legend"></div>
 <label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="multi">Multiple value axes</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
 <button id="theme">Switch theme</button>
-<p>Initial engine demo. Tooltips, zoom, auto layout and interactive accessibility are not implemented yet.</p>
+<p>Move the pointer over either chart to inspect original values. Zoom, automatic layout and keyboard navigation are not implemented yet.</p>
 <script type="module">
 import {darkTheme, lightTheme} from '../dist/index.js';
 import {createChart, createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart} from '../dist/svg.js';
+import {mountChartOverlay,mountLegend} from '../dist/interaction.js';
 const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
@@ -37,16 +38,20 @@ examples.step=[{...series[0],kind:'step-line',step:'middle'}];
 examples.bubble=[{id:'size',kind:'bubble',style:{radius:22},data:series[1].data.map((p,i)=>({...p,size:[2,8,4,12,6][i]}))}];
 const radialData=[{id:'a',value:42,label:'Alpha'},{id:'b',value:26,label:'Beta'},{id:'c',value:19,label:'Gamma'},{id:'d',value:13,label:'Delta'}];
 let dark=true;
-const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='multi'?{yAxis:{domain:[0,5000]},yAxes:[{id:'rate',domain:[0,1],format:v=>Math.round(v*100)+'%'}]}:select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
+const config=()=>({width:720,height:340,hitTesting:true,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='multi'?{yAxis:{domain:[0,5000]},yAxes:[{id:'rate',domain:[0,1],format:v=>Math.round(v*100)+'%'}]}:select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
 const svg=document.querySelector('#vector'),dpr={pixelRatio:Math.min(devicePixelRatio||1,2)};
 let chart,vector,radial;
 const update=()=>{
   const nextRadial=select.value==='pie'||select.value==='donut';
-  const next=nextRadial?{width:720,height:340,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
+  const next=nextRadial?{width:720,height:340,hitTesting:true,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
   if(!chart||radial!==nextRadial){
     chart?.destroy();vector?.destroy();
     chart=nextRadial?createRadialChart(canvas,next,dpr):createChart(canvas,next,dpr);
     vector=nextRadial?createSvgRadialChart(svg,next):createSvgChart(svg,next);radial=nextRadial;
+    mountChartOverlay(chart,canvas,document.querySelector('#canvas-frame'));
+    mountChartOverlay(vector,svg,document.querySelector('#svg-frame'));
+    mountLegend(chart,document.querySelector('#canvas-legend'));
+    mountLegend(vector,document.querySelector('#svg-legend'));
   }else{chart.update(next);vector.update(next);}
 };
 update();

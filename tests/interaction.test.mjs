@@ -1,0 +1,86 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createChartEngine} from '../dist/index.js';
+import {attachInteractions,mapClientPoint,mountChartOverlay,mountLegend} from '../dist/interaction.js';
+const spec={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'scatter',label:'<b>literal</b>',data:[{x:1,y:2}]}]};
+const chart=()=>createChartEngine(spec,{render(){},destroy(){}});
+class Target extends EventTarget {
+ constructor(){super();this.localName='canvas';this.ownerDocument={defaultView:{getComputedStyle:()=>({width:'400px',height:'300px',boxSizing:'content-box',paddingLeft:'0px',paddingRight:'0px',paddingTop:'0px',paddingBottom:'0px',borderLeftWidth:'0px',borderRightWidth:'0px',borderTopWidth:'0px',borderBottomWidth:'0px'})}};}
+ getBoundingClientRect(){return {left:10,top:20,width:800,height:600};}
+ fire(type,fields={}){const e=new Event(type);Object.assign(e,fields);this.dispatchEvent(e);}
+}
+class Node {
+ constructor(doc){this.ownerDocument=doc;this.children=[];this.style={};this.hidden=false;this.textContent='';}
+ append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
+ replaceChildren(...nodes){this.children=[];for(const node of nodes)this.append(...(node.isFragment?node.children:[node]));}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=undefined;}
+ setAttribute(){}
+}
+function rootFixture(){const doc={createElement(){return new Node(doc)},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}};return new Node(doc);}
+test('Canvas logical pointer mapping accounts for CSS padding, borders and scale',()=>{
+ const c=chart(),target=new Target();target.ownerDocument.defaultView.getComputedStyle=()=>({width:'400px',height:'300px',boxSizing:'content-box',paddingLeft:'10px',paddingRight:'10px',paddingTop:'5px',paddingBottom:'5px',borderLeftWidth:'2px',borderRightWidth:'2px',borderTopWidth:'1px',borderBottomWidth:'1px'});target.getBoundingClientRect=()=>({left:10,top:20,width:848,height:624});
+ assert.deepEqual(mapClientPoint(target,c.getFrame(),{x:434,y:332}),{x:200,y:150});c.destroy();
+});
+test('SVG inverse screen transform includes translation and scaling',()=>{
+ const c=chart(),target=new Target();target.localName='svg';target.getScreenCTM=()=>({is2D:true,inverse:()=>({a:.5,b:0,c:0,d:.25,e:-5,f:-10})});
+ assert.deepEqual(mapClientPoint(target,c.getFrame(),{x:410,y:640}),{x:200,y:150});target.getScreenCTM=()=>null;assert.equal(mapClientPoint(target,c.getFrame(),{x:410,y:640}),undefined);c.destroy();
+});
+test('pointer events carry source and are cleared on update, leave and destruction',()=>{
+ const c=chart(),target=new Target(),events=[];const binding=attachInteractions(c,target,{mapPointer:p=>p,tolerance:0});for(const type of ['move','leave','select','destroy'])binding.on(type,e=>events.push(e));
+ const s=c.getScene(),x=s.xScale.map(1),y=s.yScale.map(2);target.fire('pointermove',{clientX:x,clientY:y,isPrimary:false});assert.equal(events.length,0);
+ target.fire('pointermove',{clientX:x,clientY:y});assert.equal(events[0].hit.source.point.y,2);target.fire('click',{clientX:x,clientY:y,button:0});assert.equal(events[1].type,'select');
+ c.update({...spec,hitTesting:false});assert.equal(events[2].reason,'update');target.fire('pointermove',{clientX:x,clientY:y});assert.equal(events.length,3);c.update(spec);target.fire('pointermove',{clientX:x,clientY:y});target.fire('pointerleave',{});assert.equal(events.at(-1).type,'leave');
+ c.destroy();assert.equal(events.at(-1).type,'destroy');const n=events.length;target.fire('pointermove',{clientX:x,clientY:y});assert.equal(events.length,n);binding.destroy();
+});
+test('overlay formats literal text and does not render a new scene on moves',()=>{
+ const c=chart(),target=new Target(),root=rootFixture();const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p,formatTooltip:()=>'<img src=x onerror=alert(1)>'});
+ const s=c.getScene(),x=s.xScale.map(1),y=s.yScale.map(2),[overlay]=root.children,[vertical,horizontal,tip]=overlay.children;
+ target.fire('pointermove',{clientX:x,clientY:y});assert.equal(tip.hidden,false);assert.equal(tip.textContent,'<img src=x onerror=alert(1)>');assert.equal(vertical.hidden,false);assert.equal(horizontal.hidden,false);
+ target.fire('pointerleave',{});assert.equal(tip.hidden,true);assert.equal(vertical.hidden,true);binding.destroy();assert.equal(root.children.length,0);c.destroy();
+});
+test('legend updates text and color, preserves unrelated children and cleans up',()=>{
+ const c=chart(),root=rootFixture(),other=new Node(root.ownerDocument);root.append(other);const legend=mountLegend(c,root);const list=root.children[1];assert.equal(list.children[0].children[1].textContent,'<b>literal</b>');c.update({...spec,series:[]});assert.equal(list.children.length,0);c.destroy();assert.deepEqual(root.children,[other]);legend.destroy();
+});
+
+test('mapper reentry cannot publish an event from an obsolete frame',()=>{
+ const c=chart(),target=new Target();let count=0;
+ const binding=attachInteractions(c,target,{mapPointer:p=>{c.update({...spec,width:450});return p;}});binding.on('move',()=>count++);target.fire('pointermove',{clientX:100,clientY:100});assert.equal(count,0);c.destroy();
+});
+test('tooltip formatter that dispatches leave cannot resurrect tooltip',()=>{
+ const c=chart(),target=new Target(),root=rootFixture();
+ mountChartOverlay(c,target,root,{mapPointer:p=>p,formatTooltip:()=>{target.fire('pointerleave');return 'stale';}});
+ const s=c.getScene();target.fire('pointermove',{clientX:s.xScale.map(1),clientY:s.yScale.map(2)});assert.ok(root.children[0].children.every(n=>n.hidden));c.destroy();assert.equal(root.children.length,0);
+});
+test('singular SVG, invalid options and disabled attachment',()=>{
+ const c=chart(),target=new Target();target.localName='svg';target.getScreenCTM=()=>({is2D:true,inverse(){throw Error('singular')}});
+ assert.equal(mapClientPoint(target,c.getFrame(),{x:1,y:2}),undefined);
+ assert.throws(()=>attachInteractions(c,target,{tolerance:-1}));assert.throws(()=>mountChartOverlay(c,target,rootFixture(),{crosshair:'bad'}));c.update({...spec,hitTesting:false});assert.throws(()=>attachInteractions(c,target));c.destroy();
+});
+
+test('default mapping emits inside, outside and selection events; no scene redraw',()=>{
+ let renders=0;const c=createChartEngine(spec,{render(){renders++},destroy(){}}),target=new Target();
+ const binding=attachInteractions(c,target);const events=[];binding.on('move',e=>events.push(e));binding.on('leave',e=>events.push(e));binding.on('select',e=>events.push(e));
+ const s=c.getScene(),x=s.xScale.map(1),y=s.yScale.map(2);target.fire('pointermove',{clientX:10+x*2,clientY:20+y*2});assert.equal(events[0].hit.source.seriesId,'a');
+ target.fire('click',{button:2,clientX:10+x*2,clientY:20+y*2});assert.equal(events.length,1);
+ target.fire('pointermove',{clientX:10,clientY:20});assert.equal(events[1].reason,'outside');
+ target.fire('click',{button:0,clientX:10,clientY:20});assert.equal(events.length,2);
+ assert.equal(renders,1);binding.destroy();assert.throws(()=>binding.on('move',()=>{}));c.destroy();
+});
+test('default tooltip shows original bubble value and radial text without Cartesian crosshair',async()=>{
+ const {createRadialChartEngine}=await import('../dist/index.js');
+ const c=createChartEngine({...spec,series:[{id:'size',kind:'bubble',data:[{x:1,y:2,size:8}]}]},{render(){},destroy(){}}),target=new Target(),root=rootFixture();
+ mountChartOverlay(c,target,root,{mapPointer:p=>p,crosshair:'x'});const [x,y]=c.getScene().marks[0].coordinates;target.fire('pointermove',{clientX:x,clientY:y});const [v,h,tip]=root.children[0].children;assert.equal(v.hidden,false);assert.equal(h.hidden,true);assert.match(tip.textContent,/size: 8/);
+ target.fire('pointermove',{clientX:c.getFrame().plot.x,clientY:c.getFrame().plot.y});assert.equal(tip.hidden,true);c.destroy();
+ const r=createRadialChartEngine({width:400,height:300,kind:'donut',hitTesting:true,data:[{id:'a',label:'Alpha',value:8}]},{render(){},destroy(){}});
+ mountChartOverlay(r,target,root,{mapPointer:p=>p});const [cx,cy,inner,outer]=r.getScene().marks[0].coordinates;target.fire('pointermove',{clientX:cx+(inner+outer)/2,clientY:cy});const [rv,rh,rt]=root.children[0].children;assert.ok(rv.hidden&&rh.hidden);assert.equal(rt.textContent,'Alpha: 8');r.destroy();
+});
+test('partial attachment failure releases chart and DOM listeners',()=>{
+ const c=chart(),target=new Target();const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);let adds=0,removes=0;
+ target.addEventListener=(...a)=>{if(++adds===3)throw Error('attach');add(...a);};target.removeEventListener=(...a)=>{removes++;remove(...a);};
+ assert.throws(()=>attachInteractions(c,target),/attach/);assert.equal(removes,2);c.update(spec);c.destroy();assert.equal(removes,2);
+});
+test('destroy removes DOM listeners and overlay even when a leave listener throws',()=>{
+ const c=chart(),target=new Target(),root=rootFixture();const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p});const s=c.getScene();target.fire('pointermove',{clientX:s.xScale.map(1),clientY:s.yScale.map(2)});
+ binding.on('leave',()=>{throw Error('leave failure')});let destroyed=0;binding.on('destroy',()=>destroyed++);
+ assert.throws(()=>c.destroy(),/listeners failed/);assert.equal(destroyed,1);assert.equal(root.children.length,0);binding.destroy();
+});

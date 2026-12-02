@@ -49,7 +49,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, interactive legend filtering, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -167,3 +167,26 @@ if (hit?.source.kind === 'cartesian') {
 ```
 
 A successful update invalidates the lazily built spatial index. A failed update retains the previous index. Standalone `createHitIndex(scene)` works with scenes built with hit testing enabled. Custom series may optionally supply `pointIndices: Uint32Array` aligned to supported mark primitives; `NO_POINT` skips synthetic vertices. See [the picking contract](docs/interaction-contract.md). A bounded grid accelerates typical queries; dense overlaps or very large tolerances can still require linear scanning. This is datum picking, not line-segment or area-fill picking.
+
+## Optional pointer interaction, tooltip, crosshair and legend
+
+The DOM-only `plotjs/interaction` entry point is independent of Canvas/SVG rendering. For the standard overlay, put the chart in a positioned wrapper whose content box matches the chart viewport (no extra padding, borders or SVG letterboxing).
+
+```ts
+import { mountChartOverlay, mountLegend } from 'plotjs/interaction';
+
+// chart was constructed with hitTesting: true.
+const binding = mountChartOverlay(chart, canvas, wrapper, {
+  crosshair: 'both',
+  formatTooltip: hit => hit.source.kind === 'cartesian'
+    ? String(hit.source.point.y)
+    : String(hit.source.datum.value),
+});
+mountLegend(chart, legendRoot);
+const unsubscribe = binding.on('select', event => console.log(event.hit));
+chart.on('update', event => console.log(event.frame.width));
+```
+
+Chart updates hide the previous tooltip; destroying the chart removes all mounted nodes and DOM subscriptions. `binding.destroy()` detaches only the overlay and pointer binding. For a completely custom UI, use `attachInteractions(chart, target)` instead; its events expose positions, original hits and the immutable frame. `getFrame()` is lightweight and does not copy geometry. Lifecycle listener failures produce `ChartEventError` after the transition has committed, distinct from a render failure. Legend entries use `SeriesSpec.label` (default series ID) and resolved series style. The legend is read-only. Customize the overlay and legend with CSS variables; see [the lifecycle and overlay contract](docs/overlay-contract.md) for all limitations and event semantics. Keyboard interaction is not yet implemented.
+
+Run `npm run benchmark:hit` to measure hit-enabled scene creation, index construction and warmed CPU-only queries separately. See [verification](docs/verification.md) for the actual measurements and limitations.
