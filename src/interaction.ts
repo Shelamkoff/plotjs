@@ -129,30 +129,44 @@ export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root
 }
 
 export interface LegendController {destroy():void}
-/** Read-only legend; owns only its appended list. */
-export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement):LegendController {
+export interface LegendVisibilityRequest {readonly id:string;readonly visible:boolean}
+export interface LegendOptions {readonly onToggle?:(request:LegendVisibilityRequest)=>void}
+/** Controlled legend; owns only its appended list. */
+export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement,options:LegendOptions={}):LegendController {
+  const toggle=options.onToggle;
+  if(toggle!==undefined&&typeof toggle!=='function')throw new TypeError('Invalid legend onToggle');
   const doc=root.ownerDocument,list=doc.createElement('ul');
   list.setAttribute('data-plotjs-role','legend');
   Object.assign(list.style,{display:'flex',flexWrap:'wrap',gap:'var(--plotjs-legend-gap, 12px)',margin:'0',padding:'0',listStyle:'none',font:'var(--plotjs-legend-font, 12px system-ui, sans-serif)'});
+  let active=true;const cleanups:(()=>void)[]=[];
+  let buttons=new Map<string,HTMLButtonElement>(),generation=0;
+  function detachButtons():void {generation++;for(const button of buttons.values())button.onclick=null;buttons.clear();}
   function render(frame:ChartFrame):void {
-    const fragment=doc.createDocumentFragment();
+    const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,HTMLButtonElement>();
+    const focused=[...buttons].find(([,button])=>button===doc.activeElement)?.[0];
     for(const item of frame.legend){
       const li=doc.createElement('li'),swatch=doc.createElement('span'),label=doc.createElement('span');
-      Object.assign(li.style,{display:'inline-flex',alignItems:'center',gap:'6px'});
+      Object.assign(li.style,{display:'inline-flex',alignItems:'center',gap:'6px',opacity:item.visible?'1':'var(--plotjs-legend-hidden-opacity, .55)'});
       Object.assign(swatch.style,{display:'inline-block',width:'10px',height:'10px',borderRadius:'2px',backgroundColor:item.color});
-      swatch.setAttribute('aria-hidden','true');label.textContent=item.label;li.append(swatch,label);fragment.append(li);
+      swatch.setAttribute('aria-hidden','true');label.textContent=item.label;
+      if(toggle){
+        const button=doc.createElement('button');button.type='button';button.setAttribute('aria-pressed',String(item.visible));
+        Object.assign(button.style,{display:'inline-flex',alignItems:'center',gap:'6px',font:'inherit',color:'inherit',background:'none',border:'0',padding:'2px',cursor:'pointer'});
+        button.append(swatch,label);li.append(button);nextButtons.set(item.id,button);
+        button.onclick=()=>{if(active&&revision===generation&&chart.getFrame()===frame)toggle(Object.freeze({id:item.id,visible:!item.visible}));};
+      }else li.append(swatch,label);
+      fragment.append(li);
     }
-    list.replaceChildren(fragment);
+    list.replaceChildren(fragment);detachButtons();buttons=nextButtons;
+    if(focused!==undefined)buttons.get(focused)?.focus({preventScroll:true});
   }
-  render(chart.getFrame());
-  let active=true;const cleanups:(()=>void)[]=[];
   function destroy():void {
-    if(!active)return;active=false;const errors:unknown[]=[];
+    if(!active)return;active=false;const errors:unknown[]=[];detachButtons();
     for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}
     try{list.remove();}catch(error){errors.push(error);}
     throwErrors(errors,'Legend cleanup failed');
   }
-  try{root.append(list);cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
+  try{render(chart.getFrame());root.append(list);cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
   catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}throw error;}
   return Object.freeze({destroy});
 }

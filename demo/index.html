@@ -18,7 +18,7 @@ p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100
 <div class="chart-frame" id="svg-frame"><svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg></div><div class="legend" id="svg-legend"></div>
 <label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="multi">Multiple value axes</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
 <button id="theme">Switch theme</button> <button id="reset">Reset zoom</button>
-<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Keyboard navigation is not implemented yet.</p>
+<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. Keyboard navigation of data points is not implemented yet.</p>
 <script type="module">
 import {darkTheme, lightTheme} from '../dist/index.js';
 import {createChart, createRadialChart} from '../dist/canvas.js';
@@ -37,23 +37,24 @@ examples.time=[{id:'time',kind:'line',data:series[0].data.map(p=>({x:Date.UTC(20
 examples.step=[{...series[0],kind:'step-line',step:'middle'}];
 examples.bubble=[{id:'size',kind:'bubble',style:{radius:22},data:series[1].data.map((p,i)=>({...p,size:[2,8,4,12,6][i]}))}];
 const radialData=[{id:'a',value:42,label:'Alpha'},{id:'b',value:26,label:'Beta'},{id:'c',value:19,label:'Gamma'},{id:'d',value:13,label:'Delta'}];
-let dark=true,viewport;
+let dark=true,viewport,hiddenIds=[];
 let size={width:720,height:340};
-const baseConfig=()=>({...size,hitTesting:true,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='multi'?{yAxis:{domain:[0,5000]},yAxes:[{id:'rate',domain:[0,1],format:v=>Math.round(v*100)+'%'}]}:select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
+const baseConfig=()=>({...size,hitTesting:true,hiddenIds,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='multi'?{yAxis:{domain:[0,5000]},yAxes:[{id:'rate',domain:[0,1],format:v=>Math.round(v*100)+'%'}]}:select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
 const config=()=>{const spec=baseConfig();return viewport===undefined?spec:{...spec,xAxis:{...spec.xAxis,viewport}};};
 const svg=document.querySelector('#vector'),dpr={pixelRatio:Math.min(devicePixelRatio||1,2)};
 let chart,vector,radial;
 const update=()=>{
   const nextRadial=select.value==='pie'||select.value==='donut';
-  const next=nextRadial?{...size,hitTesting:true,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
+  const next=nextRadial?{...size,hitTesting:true,hiddenIds,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
   if(!chart||radial!==nextRadial){
     chart?.destroy();vector?.destroy();
     chart=nextRadial?createRadialChart(canvas,next,dpr):createChart(canvas,next,dpr);
     vector=nextRadial?createSvgRadialChart(svg,next):createSvgChart(svg,next);radial=nextRadial;
     mountChartOverlay(chart,canvas,document.querySelector('#canvas-frame'));
     mountChartOverlay(vector,svg,document.querySelector('#svg-frame'));
-    mountLegend(chart,document.querySelector('#canvas-legend'));
-    mountLegend(vector,document.querySelector('#svg-legend'));
+    const onToggle=({id,visible})=>{hiddenIds=visible?hiddenIds.filter(value=>value!==id):[...hiddenIds,id];viewport=undefined;update();};
+    mountLegend(chart,document.querySelector('#canvas-legend'),{onToggle});
+    mountLegend(vector,document.querySelector('#svg-legend'),{onToggle});
     if(!nextRadial){
       const onChange=request=>{viewport=request.viewport;update();};
       attachViewportNavigation(chart,canvas,{onChange});
@@ -67,7 +68,7 @@ const update=()=>{
   }else{chart.update(next);vector.update(next);}
 };
 update();
-select.addEventListener('change',()=>{viewport=undefined;update();});
+select.addEventListener('change',()=>{viewport=undefined;hiddenIds=[];update();});
 document.querySelector('#reset').addEventListener('click',()=>{viewport=undefined;update();});
 document.querySelector('#theme').addEventListener('click',()=>{dark=!dark;update();});
 </script>

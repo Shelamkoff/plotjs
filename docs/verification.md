@@ -58,3 +58,10 @@
 - CPU-only line-scene benchmark: 1,000 points p50/p95 0.46/1.09 ms; 10,000 points 2.13/2.38 ms; 100,000 points 19.41/28.02 ms. One run without active viewport or hit testing; excludes renderer and interaction latency. No statistically established regression conclusion. `npm pack --dry-run` passes, package remains private with no runtime dependencies.
 - Updated both-renderer demo and browser fixture for controlled wheel zoom, crossing lines and plot clipping. Local Chromium headless again timed out (exit 124; D-Bus/Mojo diagnostics), so actual browser behavior is not verified. Cross-browser, mutation, keyboard, gesture and visual-regression verification remain deferred.
 - Viewport updates still build the whole scene; no geometry culling, event coalescing, pinch, automatic label layout or interactive legend yet. Extreme windows may exceed floating-point projection/renderer precision; collapsed normalized navigation windows leave the current range unchanged. No release or npm publication.
+
+# Local verification: 0.1.0-alpha.9
+
+- Restored the previous source from commit-identified transfer manifests with verified Git blob hashes. Baseline strict build/type checks and 127/127 Node tests passed.
+- Added tests before visibility and controlled legend changes; the missing export and missing toggle buttons reproduced the new acceptance failures. Final strict build, public type checks, and 136/136 Node tests pass on Node 22.16.0 and TypeScript 5.8.3.
+- V8 coverage restricted to `dist/*.js`: 98.11% lines, 94.29% branches, 99.11% functions; visibility module 100% in all three categories. Includes hidden IDs, named axes, signed stacks, original radial indices, incompatible viewports, controlled legend focus and stale callbacks.
+- Added a native legend interaction to the browser smoke fixture. It was not executed in this slice; DOM unit tests use mocks. Browser coverage and mutation testing are not established.

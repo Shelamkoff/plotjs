@@ -6,12 +6,13 @@ import type { Theme } from './theme.js';
 import { nonempty, resolveTheme } from './theme.js';
 import { radialHit } from './hit.js';
 import type { HitTarget } from './hit.js';
+import {resolveHiddenIds} from './visibility.js';
 
 const TAU=2*Math.PI;
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
-interface RadialOptions {readonly hitTesting?:boolean;readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
+interface RadialOptions {readonly hiddenIds?:readonly string[];readonly hitTesting?:boolean;readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
 export type RadialChartSpec=RadialOptions & ({readonly kind:'pie';readonly innerRadiusRatio?:never}|{readonly kind:'donut';readonly innerRadiusRatio?:number});
-export interface RadialSlice {readonly id:string;readonly label:string;readonly color:string;readonly value:number;readonly startAngle:number;readonly sweep:number}
+export interface RadialSlice {readonly id:string;readonly label:string;readonly color:string;readonly value:number;readonly startAngle:number;readonly sweep:number;readonly visible:boolean}
 export interface RadialScene extends SceneBase {readonly coordinateSystem:'radial';readonly slices:readonly RadialSlice[]}
 export type RenderScene=Scene|RadialScene;
 
@@ -35,7 +36,8 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   const cx=plot.x+plot.width/2,cy=plot.y+plot.height/2,outer=Math.min(plot.width,plot.height)/2,inner=outer*ratio;
   if(!(outer>0)||!(inner<outer)||(ratio>0&&inner===0)||!(cx-outer<cx&&cx+outer>cx&&cy-outer<cy&&cy+outer>cy)||!Number.isFinite(cx+outer)||!Number.isFinite(cy+outer))throw new RangeError('Unrepresentable radial layout');
   if(!Array.isArray(spec.data))throw new TypeError('Expected radial data array');
-  const ids=new Set<string>(),data: {id:string;label:string;color:string;value:number}[]=[];
+  const hidden=resolveHiddenIds(spec.hiddenIds,spec.data);
+  const ids=new Set<string>(),data: {id:string;label:string;color:string;value:number;visible:boolean}[]=[];
   let max=0,lastPositive=-1;
   for(const [index,d] of spec.data.entries()){
     const id=nonempty(d.id),label=d.label??id,color=nonempty(d.color??theme.palette[index%theme.palette.length]!);
@@ -43,16 +45,17 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     ids.add(id);
     if(typeof label!=='string')throw new TypeError('Radial label must be a string');
     if(!Number.isFinite(d.value)||d.value<0)throw new RangeError('Radial value must be finite and nonnegative');
-    if(d.value>0){max=Math.max(max,d.value);lastPositive=index;}
-    data.push({id,label,color,value:d.value===0?0:d.value});
+    const visible=!hidden.has(id);
+    if(visible&&d.value>0){max=Math.max(max,d.value);lastPositive=index;}
+    data.push({id,label,color,value:d.value===0?0:d.value,visible});
   }
   const totalSum=accumulator();let total=0;
-  if(max>0)for(const d of data)if(d.value>0)total=totalSum.add(d.value/max);
+  if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
   const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
   let previous=0;
   for(const [index,d] of data.entries()){
     let end=previous;
-    if(d.value>0){
+    if(d.visible&&d.value>0){
       const fraction=running.add(d.value/max)/total;
       end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,fraction*TAU));
     }
@@ -61,9 +64,9 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     // retain the source value but do not claim a drawable arc.
     const sweep=startAngle+end>start&&start+span>start?span:0;
     slices.push(Object.freeze({...d,startAngle:start,sweep}));
-    if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,d,index));}
+    if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,{id:d.id,label:d.label,color:d.color,value:d.value},index));}
     previous=end;
   }
-  const legend=Object.freeze(slices.map(s=>Object.freeze({id:s.id,label:s.label,kind:spec.kind,color:s.color})));
+  const legend=Object.freeze(slices.map(s=>Object.freeze({id:s.id,label:s.label,kind:spec.kind,color:s.color,visible:s.visible})));
   return Object.freeze({coordinateSystem:'radial',legend,width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks),...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
 }

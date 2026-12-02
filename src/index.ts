@@ -18,3 +18,5 @@ export type { HitIndex, HitTarget, HitResult, HitSource, HitGeometry } from './h
 
 export {zoomViewport,panViewport} from './viewport.js';
 export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation} from './viewport.js';
+
+export {setItemVisibility} from './visibility.js';

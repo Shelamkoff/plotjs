@@ -69,3 +69,10 @@ attachViewportNavigation(pickable,canvas,{onChange:({viewport})=>pickable.update
 observeChartSize(pickable,root,size=>pickable.update({...cart,...size}));
 // @ts-expect-error a numeric viewport requires two numbers
 buildScene({...cart,xAxis:{viewport:[1,'a']}});
+
+
+import {setItemVisibility} from 'plotjs';
+const hiddenCart:ChartSpec=setItemVisibility(cart,'a',false);
+mountLegend(pickable,root,{onToggle:request=>pickable.update(setItemVisibility(hiddenCart,request.id,request.visible))});
+// @ts-expect-error visibility is a boolean, not a string
+setItemVisibility(cart,'a','hidden');

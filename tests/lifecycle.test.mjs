@@ -4,7 +4,7 @@ import {createChartEngine,createRadialChartEngine,ChartEventError} from '../dist
 const spec={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'line',label:'Signal',style:{stroke:'red'},data:[{x:1,y:2}]}]};
 const noop={render(){},destroy(){}};
 test('frame is lightweight, cached, immutable and includes resolved legend',()=>{
- const c=createChartEngine(spec,noop);const frame=c.getFrame();assert.equal(c.getFrame(),frame);assert.equal(frame.hitTesting,true);assert.equal(frame.width,400);assert.equal(frame.marks,undefined);assert.deepEqual(frame.legend,[{id:'a',label:'Signal',kind:'line',color:'red'}]);assert.ok(Object.isFrozen(frame.legend[0]));
+ const c=createChartEngine(spec,noop);const frame=c.getFrame();assert.equal(c.getFrame(),frame);assert.equal(frame.hitTesting,true);assert.equal(frame.width,400);assert.equal(frame.marks,undefined);assert.deepEqual(frame.legend,[{id:'a',label:'Signal',kind:'line',color:'red',visible:true}]);assert.ok(Object.isFrozen(frame.legend[0]));
  c.update({...spec,width:500});assert.equal(c.getFrame().width,500);assert.equal(frame.width,400);c.destroy();assert.throws(()=>c.getFrame());
 });
 test('typed lifecycle subscriptions are independent and observe committed frames',()=>{

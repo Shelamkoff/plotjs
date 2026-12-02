@@ -187,14 +187,14 @@ const unsubscribe = binding.on('select', event => console.log(event.hit));
 chart.on('update', event => console.log(event.frame.width));
 ```
 
-Chart updates hide the previous tooltip; destroying the chart removes all mounted nodes and DOM subscriptions. `binding.destroy()` detaches only the overlay and pointer binding. For a completely custom UI, use `attachInteractions(chart, target)` instead; its events expose positions, original hits and the immutable frame. `getFrame()` is lightweight and does not copy geometry. Lifecycle listener failures produce `ChartEventError` after the transition has committed, distinct from a render failure. Legend entries use `SeriesSpec.label` (default series ID) and resolved series style. The legend is read-only. Customize the overlay and legend with CSS variables; see [the lifecycle and overlay contract](docs/overlay-contract.md) for all limitations and event semantics. Keyboard interaction is not yet implemented.
+Chart updates hide the previous tooltip; destroying the chart removes all mounted nodes and DOM subscriptions. `binding.destroy()` detaches only the overlay and pointer binding. For a completely custom UI, use `attachInteractions(chart, target)` instead; its events expose positions, original hits and the immutable frame. `getFrame()` is lightweight and does not copy geometry. Lifecycle listener failures produce `ChartEventError` after the transition has committed, distinct from a render failure. Legend entries use `SeriesSpec.label` (default series ID) and resolved series style. The legend is read-only by default and supports an optional controlled toggle callback. Customize the overlay and legend with CSS variables; see [the lifecycle and overlay contract](docs/overlay-contract.md) for all limitations and event semantics. Keyboard navigation of chart data is not yet implemented; interactive legend buttons are keyboard accessible.
 
 Run `npm run benchmark:hit` to measure hit-enabled scene creation, index construction and warmed CPU-only queries separately. See [verification](docs/verification.md) for the actual measurements and limitations.
 
 
 ## Viewports, zoom, pan and responsive size
 
-A strict `domain` contains every input value and measured baseline/stack endpoint. An optional `viewport` selects a visible subinterval without removing data or changing stack accumulation. It is supported on all Cartesian axes, including named value axes. Category viewports use fractional index coordinates; time viewports use integral UTC milliseconds. With an explicit viewport the range spans the plot edge-to-edge. The renderers clip crossing geometry; the public visible scales remain strict, but builders may extrapolate within the full domain. See [the viewport contract](docs/viewport-contract.md).
+A strict `domain` contains every visible input value and measured visible baseline/stack endpoint. An optional `viewport` selects a visible subinterval without removing data or changing stack accumulation. It is supported on all Cartesian axes, including named value axes. Category viewports use fractional index coordinates; time viewports use integral UTC milliseconds. With an explicit viewport the range spans the plot edge-to-edge. The renderers clip crossing geometry; the public visible scales remain strict, but builders may extrapolate within the full domain. See [the viewport contract](docs/viewport-contract.md).
 
 ```ts
 import { createChart } from 'plotjs/canvas';
@@ -226,3 +226,23 @@ const sizing = observeChartSize(chart, wrapper, size => {
 The DOM controller emits controlled logical-X requests, including horizontal charts; it does not own the specification or call `update` itself. Wheel input is anchored in transformed axis coordinates and cancels default scrolling only when a new range is requested. Primary-pointer dragging captures the pointer and pans within the full domain. Use CSS `touch-action` appropriate for your layout; browser gesture cancellation and normal click events are not overridden globally. External updates cancel an active drag; synchronous updates in the request callback preserve it. Radial charts support `observeChartSize`, not Cartesian navigation. Set `pan: false` or `wheel: false` as needed.
 
 For custom controls, use `chart.getFrame().navigation` (Cartesian only), `zoomViewport(axis, factor, anchor)` and `panViewport(axis, delta)`. Both helpers return immutable domain pairs, bounded to the full domain. For responsive sizing, zero-size and duplicate observations are ignored. CSS sizes remain owned by the application; do not observe a box whose size depends on the intrinsic chart size. Each applied request currently builds a complete scene. No incremental geometry, event coalescing, pinch-to-zoom, or automatic label layout is implied.
+
+
+## Controlled series and slice visibility
+
+Both chart families accept `hiddenIds: readonly string[]`. IDs must be unique and refer to existing items. Hidden entries remain in the legend in their original order with their original palette color. Cartesian charts exclude hidden series from automatic domains, padding, bar groups, stack totals, rendering and hit testing; explicit domains remain fixed. Radial charts exclude hidden slices from the total and geometry, but retain their original values, indices and zero-sweep slice metadata. All-hidden charts render an empty plot. An incompatible viewport is rejected rather than silently moved; clear or replace the viewport in the same update when necessary.
+
+```ts
+import { setItemVisibility } from 'plotjs';
+import { mountLegend } from 'plotjs/interaction';
+
+mountLegend(chart, legendRoot, {
+  onToggle: ({ id, visible }) => {
+    const next = setItemVisibility(spec, id, visible);
+    chart.update(next);
+    spec = next;
+  },
+});
+```
+
+The helper is a pure configuration transformation; no hidden mutable chart state is introduced. Use `frame.legend[i].visible` for custom legends. Native buttons expose `aria-pressed`, retain focus when the same item remains available and emit requests without changing the model on their own. `--plotjs-legend-hidden-opacity` controls the appearance of hidden entries. Handle committed `ChartEventError` separately from failed updates as documented in the lifecycle contract.

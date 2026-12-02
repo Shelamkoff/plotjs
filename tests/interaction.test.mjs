@@ -10,11 +10,12 @@ class Target extends EventTarget {
  fire(type,fields={}){const e=new Event(type);Object.assign(e,fields);this.dispatchEvent(e);}
 }
 class Node {
- constructor(doc){this.ownerDocument=doc;this.children=[];this.style={};this.hidden=false;this.textContent='';}
+ constructor(doc){this.ownerDocument=doc;this.children=[];this.style={};this.hidden=false;this.textContent='';this.attrs=new Map();this.onclick=null;}
+ focus(){this.ownerDocument.activeElement=this;}
  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
  replaceChildren(...nodes){this.children=[];for(const node of nodes)this.append(...(node.isFragment?node.children:[node]));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=undefined;}
- setAttribute(){}
+ setAttribute(name,value){this.attrs.set(name,value);}
 }
 function rootFixture(){const doc={createElement(){return new Node(doc)},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}};return new Node(doc);}
 test('Canvas logical pointer mapping accounts for CSS padding, borders and scale',()=>{
@@ -83,4 +84,18 @@ test('destroy removes DOM listeners and overlay even when a leave listener throw
  const c=chart(),target=new Target(),root=rootFixture();const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p});const s=c.getScene();target.fire('pointermove',{clientX:s.xScale.map(1),clientY:s.yScale.map(2)});
  binding.on('leave',()=>{throw Error('leave failure')});let destroyed=0;binding.on('destroy',()=>destroyed++);
  assert.throws(()=>c.destroy(),/listeners failed/);assert.equal(destroyed,1);assert.equal(root.children.length,0);binding.destroy();
+});
+
+
+test('controlled legend toggles through native buttons and preserves focus and stable color',()=>{
+ const c=chart(),root=rootFixture(),requests=[];const binding=mountLegend(c,root,{onToggle:request=>requests.push(request)});
+ const button=root.children[0].children[0].children[0];assert.equal(button.type,'button');assert.equal(button.attrs.get('aria-pressed'),'true');button.focus();
+ button.onclick();assert.deepEqual(requests,[{id:'a',visible:false}]);assert.equal(c.getFrame().legend[0].visible,true);
+ c.update({...spec,hiddenIds:['a']});const replacement=root.children[0].children[0].children[0];assert.equal(button.onclick,null);assert.equal(root.ownerDocument.activeElement,replacement);assert.equal(replacement.attrs.get('aria-pressed'),'false');replacement.onclick();assert.deepEqual(requests[1],{id:'a',visible:true});
+ binding.destroy();assert.equal(replacement.onclick,null);assert.equal(root.children.length,0);c.destroy();
+});
+test('controlled legend supports synchronous update and detaches callbacks on chart destruction',()=>{
+ const c=chart(),root=rootFixture();let calls=0;mountLegend(c,root,{onToggle:({id,visible})=>{assert.equal(id,'a');calls++;c.update({...spec,hiddenIds:visible?[]:[id]});}});
+ const first=root.children[0].children[0].children[0];const stale=first.onclick;first.onclick();assert.equal(c.getFrame().legend[0].visible,false);stale();assert.equal(calls,1);
+ const second=root.children[0].children[0].children[0];c.destroy();assert.equal(second.onclick,null);assert.equal(root.children.length,0);
 });

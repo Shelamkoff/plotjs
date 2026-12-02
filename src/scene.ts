@@ -10,6 +10,7 @@ import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisView, CartesianNavigation } from './viewport.js';
+import {resolveHiddenIds} from './visibility.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -28,9 +29,9 @@ export interface ValueAxis {
   readonly ticks: readonly Tick[];
 }
 export type Orientation = 'vertical' | 'horizontal';
-export interface ChartSpec { readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
+export interface ChartSpec { readonly hiddenIds?: readonly string[]; readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
-export interface LegendItem {readonly id:string;readonly label:string;readonly kind:string;readonly color:string}
+export interface LegendItem {readonly id:string;readonly label:string;readonly kind:string;readonly color:string;readonly visible:boolean}
 export interface SceneBase { readonly legend:readonly LegendItem[]; readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
 export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly navigation:CartesianNavigation; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
 
@@ -158,14 +159,17 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
   const plans=planValueAxes(spec);
   const plot=valueAxisLayout(spec,plans,horizontal);validateSeries(spec.series,registry);
   const theme=resolveTheme(spec.theme);
+  const hidden=resolveHiddenIds(spec.hiddenIds,spec.series);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
-  const definitions=spec.series.map((series,index)=>{
+  const allDefinitions=spec.series.map((series,index)=>{
     const plan=plans.get(valueAxisId(series));
     if(!plan)throw new TypeError('Unknown value axis: '+valueAxisId(series));
-    plan.series.push(series);
+    if(!hidden.has(series.id))plan.series.push(series);
     return {series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style),plan};
   });
-  const legend=Object.freeze(definitions.map(({series,style})=>Object.freeze({id:series.id,label:series.label??series.id,kind:series.kind,color:series.kind==='line'||series.kind==='step-line'?style.stroke:style.fill})));
+  const legend=Object.freeze(allDefinitions.map(({series,style})=>Object.freeze({id:series.id,label:series.label??series.id,kind:series.kind,color:series.kind==='line'||series.kind==='step-line'?style.stroke:style.fill,visible:!hidden.has(series.id)})));
+  const definitions=hidden.size===0?allDefinitions:allDefinitions.filter(({series})=>!hidden.has(series.id));
+  const visibleSeries=hidden.size===0?spec.series:definitions.map(({series})=>series);
   const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear');
   let xPadding=barPlan?.xPadding??0;
   for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
@@ -186,7 +190,7 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
   const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
   if(!(start<end)) throw new RangeError('X padding exhausts plot width');
   const xAxis=spec.xAxis??{};
-  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
+  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x'),[start,end]);
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
   for(const plan of plans.values()) {
