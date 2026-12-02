@@ -1,4 +1,5 @@
-import { buildScene } from './scene.js';
+import { buildCachedScene } from './scene.js';
+import type {CartesianBuild} from './geometry-cache.js';
 import type { ChartSpec, Scene } from './scene.js';
 import { buildRadialScene } from './radial.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
@@ -11,7 +12,8 @@ import type { LegendItem, PlotRect } from './scene.js';
 import type { Theme } from './theme.js';
 import type { CartesianNavigation } from './viewport.js';
 
-/** A trusted synchronous rendering strategy, exclusively owned by an engine. */
+/** A trusted synchronous rendering strategy, exclusively owned by an engine.
+ * Scene buffers are read-only to the renderer, even after render() returns. */
 export interface Renderer<S extends RenderScene=Scene> {
   render(scene: S): void;
   destroy(): void;
@@ -43,22 +45,22 @@ export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   destroy(): void;
 }
 export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): Chart {
-  return createEngine(spec,renderer,next=>buildScene(next,registry),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
+  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>buildCachedScene(next,registry,previous),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
-  return createEngine(spec,renderer,buildRadialScene,scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
+  return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
-function createEngine<C,S extends RenderScene>(spec:C,renderer:Renderer<S>,build:(spec:C)=>S,snapshot:(scene:S)=>S):Chart<C,S> {
-  let current:S|undefined;
+function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S):Chart<C,S> {
+  let current:B|undefined;
   let busy=false;
   let frame:ChartFrame|undefined;
   const events=new EventHub<ChartEvents>();
   let index:HitIndex|undefined;
-  const active=():S=>{if(!current) throw new Error('Chart has been destroyed');return current;};
+  const active=():S=>{if(!current) throw new Error('Chart has been destroyed');return current.scene;};
   try {
     const initial=build(spec);
-    renderer.render(initial);
-    current=initial;frame=frameOf(initial);
+    renderer.render(initial.scene);
+    current=initial;frame=frameOf(initial.scene);
   } catch (error) {
     try {renderer.destroy();} catch (cleanup) {throw new AggregateError([error,cleanup],'Chart initialization and cleanup failed');}
     throw error;
@@ -78,9 +80,9 @@ function createEngine<C,S extends RenderScene>(spec:C,renderer:Renderer<S>,build
       if(busy) throw new Error('Chart is busy');
       active();busy=true;
       try {
-        const candidate=build(next);
-        renderer.render(candidate);
-        current=candidate;frame=frameOf(candidate);index=undefined;
+        const candidate=build(next,current);
+        renderer.render(candidate.scene);
+        current=candidate;frame=frameOf(candidate.scene);index=undefined;
         const errors=events.emit('update',Object.freeze({type:'update',frame}));
         if(errors.length)throw new ChartEventError('update',errors);
       } finally {busy=false;}

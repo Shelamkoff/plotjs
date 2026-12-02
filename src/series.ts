@@ -238,6 +238,8 @@ const bar: SeriesDefinition = {
 // Composition of built-in bars is a chart-level concern. Do not silently
 // replace an independently registered extension's build implementation.
 const builtInBars = new WeakSet<SeriesDefinition>();
+const builtInDefinitions = new WeakSet<SeriesDefinition>();
+export function isBuiltInSeries(definition:SeriesDefinition):boolean{return builtInDefinitions.has(definition);}
 const builtInSampling = new WeakSet<SeriesDefinition>();
 export function supportsSampling(definition:SeriesDefinition):boolean{return builtInSampling.has(definition);}
 const builtInCulling=new WeakSet<SeriesDefinition>();
@@ -247,6 +249,7 @@ export function isBuiltInBar(definition: SeriesDefinition): boolean {
 }
 export function createRegistry(): SeriesRegistry {
   const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar).register('step-line',stepLine).register('bubble',bubble);
+  for(const kind of ['line','scatter','area','bar','step-line','bubble'])builtInDefinitions.add(registry.get(kind));
   builtInBars.add(registry.get('bar'));
   builtInSampling.add(registry.get('line'));builtInSampling.add(registry.get('area'));
   for(const kind of ['line','area','step-line'])builtInCulling.add(registry.get(kind));

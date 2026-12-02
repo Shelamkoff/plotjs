@@ -1,0 +1,27 @@
+import type {SeriesDefinition,SeriesSpec} from './series.js';
+import type {ResolvedStyle} from './theme.js';
+import type {AxisView} from './viewport.js';
+import type {Scene} from './scene.js';
+
+/** Internal: a range in the committed scene, not an additional geometry copy. */
+export interface GeometryEntry {
+  readonly key:readonly unknown[];
+  readonly markStart:number;readonly markEnd:number;
+  readonly hitStart:number;readonly hitEnd:number;
+}
+export interface CartesianBuild {
+  readonly scene:Scene;
+  readonly geometry:ReadonlyMap<string,GeometryEntry>;
+}
+
+/** Snapshot scalar dependencies rather than retaining mutable option objects. */
+export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:ResolvedStyle,x:AxisView,y:AxisView,horizontal:boolean,hitTesting:boolean):readonly unknown[] {
+  return [series.data,definition,series.kind,series.baseline,series.step,series.sizeDomainMax,series.viewportCulling,
+    series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,
+    style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,
+    x.kind,...x.fullDomain,...x.domain,...x.range,
+    y.kind,...y.fullDomain,...y.domain,...y.range,horizontal,hitTesting];
+}
+export function sameGeometryKey(a:readonly unknown[],b:readonly unknown[]):boolean {
+  return a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
+}
