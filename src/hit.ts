@@ -2,6 +2,7 @@ import {pointAt} from './data.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
+import type {CartesianBuild} from './geometry-cache.js';
 import type { RadialDatum, RenderScene } from './radial.js';
 
 export type HitSource =
@@ -83,8 +84,10 @@ function inside(x:number,y:number,p:PlotRect):boolean{return x>=p.x&&y>=p.y&&x<=
 /** A bounded uniform grid. Index construction and queries never call user code. */
 export function createHitIndex(scene:RenderScene):HitIndex {
   if(scene.hitTargets===undefined)throw new Error('Hit testing is disabled');
-  const targets:readonly HitTarget[]=scene.hitTargets;
-  const plot=scene.plot,right=plot.x+plot.width,bottom=plot.y+plot.height;
+  return indexTargets(scene.hitTargets,scene.plot);
+}
+function indexTargets(targets:readonly HitTarget[],plot:PlotRect):HitIndex {
+  const right=plot.x+plot.width,bottom=plot.y+plot.height;
   const n=Math.max(1,Math.min(128,Math.ceil(Math.sqrt(targets.length/16))));
   const bins: (number[]|undefined)[]=new Array(n*n),spill:number[]=[];
   const cell=(value:number,start:number,span:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
@@ -98,7 +101,7 @@ export function createHitIndex(scene:RenderScene):HitIndex {
   }
   const visited=new Uint32Array(targets.length);let stamp=0;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
-    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid hit query');
+    validateQuery(x,y,tolerance);
     if(!inside(x,y,plot))return undefined;
     if(stamp===0xffffffff){visited.fill(0);stamp=0;}stamp++;
     let best=-1,nearest=tolerance;
@@ -112,5 +115,48 @@ export function createHitIndex(scene:RenderScene):HitIndex {
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)for(const i of bins[row*n+col]??[])consider(i);
     for(const i of spill)consider(i);
     return best<0?undefined:Object.freeze({...targets[best]!,distance:nearest});
+  }});
+}
+
+function validateQuery(x:number,y:number,tolerance:number):void {
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid hit query');
+}
+interface CachedGrid {readonly plot:PlotRect;readonly index:HitIndex}
+export type HitGridCache=WeakMap<readonly unknown[],CachedGrid>;
+const MIN_REUSABLE_TARGETS=128,MAX_REUSABLE_GRIDS=16;
+function samePlot(a:PlotRect,b:PlotRect):boolean {
+  return Object.is(a.x,b.x)&&Object.is(a.y,b.y)&&Object.is(a.width,b.width)&&Object.is(a.height,b.height);
+}
+/** Internal lazy partitioning. Reuse only geometry proven identical by the committed build.
+ * Small or noncacheable ranges share grids; bound query fan-out for many series. */
+export function createCachedHitIndex(build:CartesianBuild,cache:HitGridCache):HitIndex {
+  const {scene,geometry}=build,targets=scene.hitTargets,plot=scene.plot;
+  if(targets===undefined)throw new Error('Hit testing is disabled');
+  const eligible=[];
+  for(const entry of geometry.values())if(entry.hitEnd-entry.hitStart>=MIN_REUSABLE_TARGETS){
+    eligible.push(entry);
+    if(eligible.length>MAX_REUSABLE_GRIDS)return indexTargets(targets,plot);
+  }
+  if(eligible.length===0)return indexTargets(targets,plot);
+  const grids:HitIndex[]=[];let cursor=0;
+  for(const {key,hitStart,hitEnd} of eligible){
+    if(cursor<hitStart)grids.push(indexTargets(targets.slice(cursor,hitStart),plot));
+    let cached=cache.get(key);
+    if(!cached||!samePlot(cached.plot,plot)){
+      // A slice retains only this range, not the previous scene's complete hit array.
+      cached={plot,index:indexTargets(targets.slice(hitStart,hitEnd),plot)};
+      cache.set(key,cached);
+    }
+    grids.push(cached.index);cursor=hitEnd;
+  }
+  if(cursor<targets.length)grids.push(indexTargets(targets.slice(cursor),plot));
+  if(grids.length===1)return grids[0]!;
+  return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
+    validateQuery(x,y,tolerance);
+    if(!inside(x,y,plot))return undefined;
+    let best:HitResult|undefined;
+    // Draw-order partitions preserve the original later-target tie break.
+    for(const grid of grids){const hit=grid.hitTest(x,y,best?.distance??tolerance);if(hit)best=hit;}
+    return best;
   }});
 }

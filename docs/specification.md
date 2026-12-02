@@ -17,3 +17,5 @@ Future decisions to resolve before coding affected slices: direct string categor
 Committed independent native series geometry reuse is implemented for owned immutable columns; see [geometry-cache-contract.md](geometry-cache-contract.md). It is not incremental renderer drawing or streaming append geometry.
 
 Optional latest-complete-spec frame coalescing is implemented; see [frame-updater-contract.md](frame-updater-contract.md). Controlled incremental navigation still commits synchronously.
+
+Lazy partial spatial-index reuse for unchanged large independent columnar series is implemented; see [hit-cache-contract.md](hit-cache-contract.md). The full scene is still rendered on each update.

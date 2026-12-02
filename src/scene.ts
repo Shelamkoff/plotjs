@@ -245,7 +245,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTargets!==undefined):undefined;
     const old=key&&previous?.geometry.get(series.id);
     const markStart=marks.length,hitStart=hitTargets?.length??0;
-    if(key&&old&&sameGeometryKey(key,old.key)) {
+    const reused=key&&old&&sameGeometryKey(key,old.key);
+    if(reused) {
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTargets)for(let i=old.hitStart;i<old.hitEnd;i++)hitTargets.push(previous!.scene.hitTargets![i]!);
     }else{
@@ -256,7 +257,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         marks.push(copy);
       }
     }
-    if(key)geometry.set(series.id,{key,markStart,markEnd:marks.length,hitStart,hitEnd:hitTargets?.length??0});
+    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitTargets?.length??0});
   }
   const scene:Scene=Object.freeze({coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme,...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});
   return {scene,geometry};

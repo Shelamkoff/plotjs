@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.16",
+  "version": "0.1.0-alpha.17",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -40,7 +40,8 @@
     "benchmark:sampling": "npm run build && node benchmarks/sampling.mjs",
     "benchmark:culling": "npm run build && node benchmarks/culling.mjs",
     "benchmark:cache": "npm run build && node benchmarks/columnar-cache.mjs",
-    "benchmark:geometry": "npm run build && node benchmarks/geometry-cache.mjs"
+    "benchmark:geometry": "npm run build && node benchmarks/geometry-cache.mjs",
+    "benchmark:hit-cache": "npm run build && node benchmarks/hit-cache.mjs"
   },
   "engines": {
     "node": ">=22"

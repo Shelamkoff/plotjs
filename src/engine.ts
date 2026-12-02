@@ -5,8 +5,8 @@ import { buildRadialScene } from './radial.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
-import { createHitIndex } from './hit.js';
-import type { HitIndex, HitResult } from './hit.js';
+import { createHitIndex,createCachedHitIndex } from './hit.js';
+import type { HitIndex, HitResult,HitGridCache } from './hit.js';
 import { EventHub } from './events.js';
 import type { LegendItem, PlotRect } from './scene.js';
 import type { Theme } from './theme.js';
@@ -45,12 +45,13 @@ export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   destroy(): void;
 }
 export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): Chart {
-  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>buildCachedScene(next,registry,previous),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
+  const grids:HitGridCache=new WeakMap();
+  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>buildCachedScene(next,registry,previous),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids));
 }
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
-function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S):Chart<C,S> {
+function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene)):Chart<C,S> {
   let current:B|undefined;
   let busy=false;
   let frame:ChartFrame|undefined;
@@ -72,8 +73,8 @@ function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec
     getFrame(){active();return frame!;},
     on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
     hitTest(x,y,tolerance) {
-      const scene=active();
-      index??=createHitIndex(scene);
+      active();
+      index??=makeIndex(current!);
       return index.hitTest(x,y,tolerance);
     },
     update(next) {
