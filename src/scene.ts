@@ -251,10 +251,12 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTargets)for(let i=old.hitStart;i<old.hitEnd;i++)hitTargets.push(previous!.scene.hitTargets![i]!);
     }else{
-      const extended=key&&old&&previous&&!hitTargets&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined
-        ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal):undefined;
-      if(extended)marks.push(extended);
-      else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
+      const extended=key&&old&&previous&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined
+        ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal,series.id):undefined;
+      if(extended){
+        for(const mark of extended.marks)marks.push(mark);
+        if(hitTargets)for(const hit of extended.hits)hitTargets.push(hit);
+      }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Validate the detached buffer rather than a potentially shared input view.
         const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
         if(hitTargets)collectCartesianHits(hitTargets,copy,'pointIndices' in mark?mark.pointIndices:undefined,series);

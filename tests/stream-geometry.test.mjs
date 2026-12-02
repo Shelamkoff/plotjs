@@ -20,7 +20,7 @@ test('append without eviction, both orientations, nonmonotone and duplicate X',(
   }chart.destroy();
  }
 });
-test('fallbacks are equivalent for gaps, sampling, culling, hits, clear, foreign and reverse snapshots',()=>{
+test('mixed modes remain equivalent for gaps, sampling, culling, hits, clear, foreign and reverse snapshots',()=>{
  const a=new RingBuffer(6),b=new RingBuffer(6);a.appendMany([row(1),row(2),row(3)]);b.appendMany([row(5),row(6),row(7)]);const first=a.snapshot(),r=recorder(),chart=createChartEngine(cfg(first),r);
  const check=(data,extra={},series={})=>{const next=cfg(data,extra,series);chart.update(next);assert.deepEqual(chart.getScene(),buildScene(next));};
  a.append(row(4));const second=a.snapshot();check(second);check(first);check(second);check(b.snapshot());check(second);
@@ -65,6 +65,90 @@ test('native logarithmic and time axes project identical retained vertices',()=>
 });
 test('an unrepresentable new viewport projection fails identically and preserves the committed scene',()=>{
  const ring=new RingBuffer(4);ring.appendMany([{x:0,y:1},{x:1e-300,y:2}]);const extra={xAxis:{domain:[0,Number.MAX_VALUE],viewport:[0,1e-300]}};
+ const chart=createChartEngine(cfg(ring.snapshot(),extra),recorder()),before=chart.getScene();ring.append({x:Number.MAX_VALUE,y:3});const next=cfg(ring.snapshot(),extra);
+ assert.throws(()=>buildScene(next),/Unrepresentable viewport projection/);assert.throws(()=>chart.update(next),/Unrepresentable viewport projection/);assert.deepEqual(chart.getScene(),before);chart.destroy();
+});
+
+test('gapped streams reuse whole untouched runs and project only appended rows',()=>{
+ const ring=new RingBuffer(1000),rows=Array.from({length:1000},(_,i)=>({x:i%100,y:i%50===49?null:i%100}));
+ ring.appendMany(rows);const r=recorder(),chart=createChartEngine(cfg(ring.snapshot()),r),old=r.scene;
+ ring.appendMany([{x:1,y:3},{x:2,y:null},{x:3,y:7}]);const next=cfg(ring.snapshot());
+ const incremental=countMaps(()=>chart.update(next)),full=countMaps(()=>buildScene(next));
+ assert.ok(incremental<full/10,`${incremental} vs ${full}`);
+ assert.equal(r.scene.marks[1],old.marks[1]);
+ assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
+});
+test('streamed hit targets retain exact data and current local indices after eviction',()=>{
+ const ring=new RingBuffer(1000);ring.appendMany(Array.from({length:1000},(_,i)=>({x:i%100,y:i%50===49?null:i%100,size:i})));
+ const r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),{hitTesting:true}),r),old=r.scene;
+ ring.appendMany([{x:1,y:2,size:1000},{x:2,y:null},{x:3,y:4}]);const next=cfg(ring.snapshot(),{hitTesting:true});
+ const incremental=countMaps(()=>chart.update(next)),full=countMaps(()=>buildScene(next));
+ assert.ok(incremental<full/10,`${incremental} vs ${full}`);
+ const before=old.hitTargets.find(t=>t.source.pointIndex===20),after=r.scene.hitTargets.find(t=>t.source.pointIndex===17);
+ assert.equal(after.source.point,before.source.point);assert.equal(after.geometry,before.geometry);
+ assert.equal(after.source.pointIndex,17);assert.equal(before.source.pointIndex,20);
+ assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
+});
+test('streamed hit shape changes between singleton dot and polyline, and indices remain exact',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(5);ring.appendMany([{x:1,y:1},{x:2,y:2},{x:3,y:null},{x:4,y:4}]);
+  const options={hitTesting:true,orientation},r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),options),r);
+  for(const p of [{x:5,y:5},{x:6,y:6},{x:7,y:null},{x:8,y:8},{x:9,y:null},{x:10,y:null},{x:11,y:null},{x:12,y:null},{x:13,y:null},{x:14,y:14}]){
+   const old=r.scene;ring.append(p);const next=cfg(ring.snapshot(),options);chart.update(next);
+   assert.deepEqual(chart.getScene(),buildScene(next));
+   for(const hit of old.hitTargets)assert.ok(Object.isFrozen(hit.source));
+  }chart.destroy();
+ }
+});
+test('append without eviction preserves retained hit object identity when shape is unchanged',()=>{
+ const ring=new RingBuffer(12);ring.appendMany([{x:1,y:1},{x:2,y:null},{x:3,y:3},{x:4,y:4}]);
+ const r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),{hitTesting:true}),r),old=r.scene;
+ ring.append({x:5,y:5});const next=cfg(ring.snapshot(),{hitTesting:true});chart.update(next);
+ assert.equal(r.scene.hitTargets[0],old.hitTargets[0]);assert.equal(r.scene.hitTargets[1],old.hitTargets[1]);assert.equal(r.scene.marks[0],old.marks[0]);
+ assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
+});
+test('heavily fragmented snapshots fall back without losing points or gap boundaries',()=>{
+ const ring=new RingBuffer(2048);ring.appendMany(Array.from({length:2048},(_,i)=>({x:i%100,y:i%2?null:i%100})));
+ const r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),{hitTesting:true}),r);
+ ring.appendMany([{x:1,y:2},{x:2,y:null}]);const next=cfg(ring.snapshot(),{hitTesting:true});
+ const full=countMaps(()=>buildScene(next)),incremental=countMaps(()=>chart.update(next));
+ assert.equal(incremental,full);assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
+});
+test('streamed hit queries and geometry agree with fresh builds through 800 fixed-scale updates',()=>{
+ let seed=29853;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ for(const capacity of [2,3,11,101])for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(capacity),options={hitTesting:true,orientation},r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),options),r);
+  for(let trial=0;trial<100;trial++){
+   if(rand()<.03)ring.clear();else ring.appendMany(Array.from({length:1+Math.floor(rand()*Math.min(5,capacity+1))},()=>({x:Math.floor(rand()*10),y:rand()<.3?null:Math.floor(rand()*10),size:rand()<.5?0:3})));
+   const next=cfg(ring.snapshot(),options);chart.update(next);
+   const expected=buildScene(next);assert.deepEqual(chart.getScene(),expected);
+   const fresh=createChartEngine(next,recorder());
+   for(const hit of expected.hitTargets.slice(-3)){
+    const {x,y}=hit.geometry;assert.deepEqual(chart.hitTest(x,y,0),fresh.hitTest(x,y,0));
+   }
+   fresh.destroy();
+  }chart.destroy();
+ }
+});
+test('reusing streamed hits after renderer and listener errors retains correct committed state',()=>{
+ const ring=new RingBuffer(8);ring.appendMany([{x:0,y:1},{x:1,y:null},{x:2,y:3},{x:3,y:4}]);
+ const options={hitTesting:true},r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),options),r),old=chart.getScene();
+ ring.append({x:4,y:5});r.fail=true;assert.throws(()=>chart.update(cfg(ring.snapshot(),options)),/failed render/);assert.deepEqual(chart.getScene(),old);r.fail=false;
+ const unsubscribe=chart.on('update',()=>{throw Error('observer failed');});ring.append({x:5,y:null});const next=cfg(ring.snapshot(),options);
+ assert.throws(()=>chart.update(next),/committed/);assert.deepEqual(chart.getScene(),buildScene(next));unsubscribe();
+ ring.appendMany([{x:6,y:6},{x:7,y:7},{x:8,y:8}]);const latest=cfg(ring.snapshot(),options);chart.update(latest);assert.deepEqual(chart.getScene(),buildScene(latest));chart.destroy();
+});
+test('multiple ring streams and named axes preserve current draw-order tie breaking',()=>{
+ const a=new RingBuffer(4),b=new RingBuffer(4);const rows=[{x:1,y:1},{x:2,y:null},{x:3,y:3},{x:4,y:4}];a.appendMany(rows);b.appendMany(rows);
+ const spec=(reverse=false)=>{const series=[{id:'a',kind:'line',data:a.snapshot(),yAxis:'secondary'},{id:'b',kind:'line',data:b.snapshot(),yAxis:'secondary'}];return {...cfg(a.snapshot(),{hitTesting:true,yAxes:[{id:'secondary',domain:[0,100]}]}),series:reverse?series.reverse():series};};
+ const r=recorder(),chart=createChartEngine(spec(),r);
+ a.append({x:5,y:5});b.append({x:5,y:5});const next=spec(true);chart.update(next);
+ const expected=buildScene(next);assert.deepEqual(chart.getScene(),expected);
+ const hit=expected.hitTargets.at(-1),{x,y}=hit.geometry;
+ assert.equal(chart.hitTest(x,y,0).source.seriesId,'a');chart.destroy();
+});
+test('streamed nonfinite projection with hit testing is rejected without replacing the committed frame',()=>{
+ const ring=new RingBuffer(5);ring.appendMany([{x:0,y:1},{x:1e-300,y:2},{x:0,y:null}]);const extra={hitTesting:true,xAxis:{domain:[0,Number.MAX_VALUE],viewport:[0,1e-300]}};
  const chart=createChartEngine(cfg(ring.snapshot(),extra),recorder()),before=chart.getScene();ring.append({x:Number.MAX_VALUE,y:3});const next=cfg(ring.snapshot(),extra);
  assert.throws(()=>buildScene(next),/Unrepresentable viewport projection/);assert.throws(()=>chart.update(next),/Unrepresentable viewport projection/);assert.deepEqual(chart.getScene(),before);chart.destroy();
 });
