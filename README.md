@@ -47,9 +47,9 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: linear, logarithmic, UTC time and indexed category axes, explicit strict domains, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
+Included: linear, logarithmic, UTC time and indexed category axes, explicit strict domains, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
-Deferred: horizontal/grouped/stacked bars, radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, hit testing, tooltip/legend, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -63,9 +63,29 @@ const bars = {
 };
 ```
 
-Bar series may overlap; this release does not group or stack them. Baselines participate in the Y domain. An optional `measure(series, style)` extension hook supplies additional Y values and symmetric X padding before projection. `createChartEngine(spec, renderer, registry?)` supports a custom synchronous `Renderer` that consumes the same scene; it owns the renderer until destruction. Built-in `createChart` exclusively owns a canvas while active. Calls from callbacks into update or destroy during an update are rejected.
+Bar series may overlap in the default `overlay` layout. `barLayout: 'grouped'` reserves a slot for each bar series; `barLayout: 'stacked'` groups series by optional `stack` ID and accumulates signed values from a zero baseline. Use `orientation: 'horizontal'` to transpose the chart while preserving the logical data coordinates. Baselines participate in the Y domain. An optional `measure(series, style)` extension hook supplies additional Y values and symmetric X padding before projection. `createChartEngine(spec, renderer, registry?)` supports a custom synchronous `Renderer` that consumes the same scene; it owns the renderer until destruction. Built-in `createChart` exclusively owns a canvas while active. Calls from callbacks into update or destroy during an update are rejected.
 
 Run `npm run benchmark` for an explicitly CPU-only benchmark. It excludes data generation, Canvas drawing, input events and browser layout. See [verification](docs/verification.md) for the actual local checks.
+
+## Horizontal, grouped and stacked bars
+
+```ts
+const chart = createChart(canvas, {
+  width: 640,
+  height: 320,
+  orientation: 'horizontal',
+  barLayout: 'stacked',
+  xAxis: { scale: 'category', categories: ['January', 'February'] },
+  theme: { barGap: 6 },
+  series: [
+    { id: 'net', kind: 'bar', stack: 'revenue', data: [{ x: 0, y: 30 }, { x: 1, y: -8 }] },
+    { id: 'tax', kind: 'bar', stack: 'revenue', data: [{ x: 0, y: 10 }, { x: 1, y: -3 }] },
+    { id: 'target', kind: 'bar', stack: 'target', data: [{ x: 0, y: 50 }, { x: 1, y: 20 }] },
+  ],
+});
+```
+
+In horizontal mode the logical `x` still denotes a category or independent coordinate; logical `y` is the value. Scene scales, ticks and marks describe physical screen axes. Bar widths and inter-slot gaps are CSS pixels, not data intervals. Grouped and stacked layouts require unique X values per built-in bar series. Missing points retain the slot, not a synthetic zero. Stacks use separate positive and negative sums, a linear value scale, zero baseline, and equal widths within each stack. An omitted `stack` denotes an anonymous shared stack. Different stacks are placed in adjacent slots. Nonzero increments below binary64 precision may map to invisible segments; overflowing cumulative values are rejected. Adjacent categories may overlap if their fixed-width bars cannot fit. See [the layout contract](docs/bar-layout-contract.md).
 
 ## Axes and SVG
 

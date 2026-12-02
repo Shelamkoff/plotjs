@@ -3,7 +3,7 @@ import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null }
-export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number }
+export interface SeriesSpec { readonly id: string; readonly kind: string; readonly data: readonly DataPoint[]; readonly style?: SeriesStyle; readonly baseline?: number; readonly stack?: string }
 export interface Polyline { readonly type: 'polyline'; readonly coordinates: Float64Array; readonly color: string; readonly lineWidth: number }
 export interface Dots { readonly type: 'dots'; readonly coordinates: Float64Array; readonly color: string; readonly radius: number }
 export interface Polygon { readonly type: 'polygon'; readonly coordinates: Float64Array; readonly color: string }
@@ -69,7 +69,7 @@ const scatter: SeriesDefinition = {
     return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}];
   }
 };
-function baseline(series: SeriesSpec): number {
+export function baseline(series: SeriesSpec): number {
   const value = series.baseline ?? 0;
   if (!Number.isFinite(value)) throw new RangeError('Baseline must be finite');
   return value;
@@ -130,8 +130,16 @@ const bar: SeriesDefinition = {
     return [{type:'rects',coordinates,color:context.style.fill}];
   }
 };
+// Composition of built-in bars is a chart-level concern. Do not silently
+// replace an independently registered extension's build implementation.
+const builtInBars = new WeakSet<SeriesDefinition>();
+export function isBuiltInBar(definition: SeriesDefinition): boolean {
+  return builtInBars.has(definition);
+}
 export function createRegistry(): SeriesRegistry {
-  return new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar);
+  const registry = new SeriesRegistry().register('line',line).register('scatter',scatter).register('area',area).register('bar',bar);
+  builtInBars.add(registry.get('bar'));
+  return registry;
 }
 export function validateMark(mark: Mark): void {
   if (!(mark.coordinates instanceof Float64Array) || mark.coordinates.length%2!==0) throw new TypeError('Invalid coordinate buffer');
@@ -144,7 +152,7 @@ export function validateMark(mark: Mark): void {
     if(mark.coordinates.length<4||mark.coordinates.length%4!==0) throw new RangeError('Invalid rectangle buffer');
     for(let i=0;i<mark.coordinates.length;i+=4) {
       const x=mark.coordinates[i]!,y=mark.coordinates[i+1]!,w=mark.coordinates[i+2]!,h=mark.coordinates[i+3]!;
-      if(w<=0||h<0||!Number.isFinite(x+w)||!Number.isFinite(y+h)) throw new RangeError('Invalid rectangle extent');
+      if(w<0||h<0||(w===0&&h===0)||!Number.isFinite(x+w)||!Number.isFinite(y+h)) throw new RangeError('Invalid rectangle extent');
     }
   }
   else throw new TypeError('Unsupported mark');

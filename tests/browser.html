@@ -20,6 +20,10 @@ try {
  const pixel=canvas.getContext('2d').getImageData(Math.round((xy[0]+xy[2]/2)*2),Math.round((xy[1]+xy[3]/2)*2),1,1).data;
  check(pixel[0]===0&&pixel[1]===255&&pixel[2]===0,'Expected green bar interior');
  try{chart.update({...bars,theme:{background:'definitely-invalid-color'}});throw Error('Expected invalid paint');}catch(e){check(e instanceof TypeError,'Unexpected paint failure');}
+ const composed={...bars,orientation:'horizontal',barLayout:'stacked',series:[{...bars.series[0],id:'first',data:[{x:0,y:-4},{x:1,y:5}]},{...bars.series[0],id:'second',data:[{x:0,y:-2},{x:1,y:3}],style:{fill:'#0000ff',barWidth:20}}]};
+ chart.update(composed);const stack=chart.getScene();check(stack.xScale.domain[0]===-6&&stack.xScale.domain[1]===8,'Stack domain');
+ const blue=stack.marks[1].coordinates;const sample=canvas.getContext('2d').getImageData(Math.round((blue[0]+blue[2]/2)*2),Math.round((blue[1]+blue[3]/2)*2),1,1).data;
+ check(sample[0]===0&&sample[1]===0&&sample[2]===255&&sample[3]===255,'Expected blue horizontal stack interior');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -30,7 +34,10 @@ try {
  check([...svg.querySelectorAll('text')].some(node=>node.textContent===text)&&!svg.querySelector('script'),'SVG label injection');
  check(svg.querySelectorAll('[data-plotjs-role="plot"] rect').length===2,'SVG rectangles');
  const oldGroup=svg.firstChild;try{svgChart.update({...bars,theme:{background:'url(https://example.invalid/a.svg)'}});throw Error('Expected invalid SVG color');}catch(e){check(e instanceof TypeError,'Unexpected SVG paint error');}
- check(svg.firstChild===oldGroup,'Invalid SVG render changed target');svgChart.destroy();
+ check(svg.firstChild===oldGroup,'Invalid SVG render changed target');
+ svgChart.update(composed);const svgRects=[...svg.querySelectorAll('[data-plotjs-role="plot"] rect')];
+ check(svgRects.length===4,'SVG horizontal stack rectangles');
+ check(['x','y','width','height'].every((name,i)=>Number(svgRects[2].getAttribute(name))===blue[i]),'SVG/Canvas stack geometry parity');svgChart.destroy();
  createSvgChart(svg,config).destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}

@@ -4,6 +4,8 @@ import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
 import { createRegistry, SeriesRegistry, validateMark, copyMark } from './series.js';
+import { prepareBars, buildComposedBar } from './bar-layout.js';
+import type { BarLayout } from './bar-layout.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -11,9 +13,10 @@ interface AxisLabels { readonly ticks?: number; readonly format?: (value: number
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
-export interface ChartSpec { readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec }
+export type Orientation = 'vertical' | 'horizontal';
+export interface ChartSpec { readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec }
 export interface Tick { readonly value: number; readonly position: number; readonly label: string }
-export interface Scene { readonly width: number; readonly height: number; readonly plot: PlotRect; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly marks: readonly Mark[]; readonly theme: Theme }
+export interface Scene { readonly orientation: Orientation; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly marks: readonly Mark[]; readonly theme: Theme }
 
 function layout(spec: ChartSpec): PlotRect {
   positive(spec.width);positive(spec.height);
@@ -89,14 +92,26 @@ function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds
   const scale=new LinearScale([-0.5,labels.length-0.5],range);
   return {scale,ticks:axisTicks(scale,spec,indices,v=>labels[v]!)};
 }
+/** Transpose owned logical geometry into physical screen coordinates. */
+function transpose(mark: Mark): void {
+  const c=mark.coordinates;
+  for(let i=0;i<c.length;i+=2) {
+    const first=c[i]!;c[i]=c[i+1]!;c[i+1]=first;
+  }
+}
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
+  const orientation=spec.orientation??'vertical';
+  if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
+  const horizontal=orientation==='horizontal';
   const plot=layout(spec);validateSeries(spec.series,registry);
   const theme=resolveTheme(spec.theme);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
   const definitions=spec.series.map((series,index)=>({series,definition:registry.get(series.kind),style:resolveStyle(theme,index,series.style)}));
-  const extraY:number[]=[];
-  let xPadding=0;
+  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,spec.yAxis?.scale??'linear');
+  const extraY:number[]=[...(barPlan?.yValues??[])];
+  let xPadding=barPlan?.xPadding??0;
   for(const {series,definition,style} of definitions) {
+    if(barPlan?.bars.has(series.id))continue;
     const m=definition.measure?.(series,style);
     if(!m) continue;
     const padding=m.xPadding??0;
@@ -104,18 +119,21 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
     xPadding=Math.max(xPadding,padding);
     for(const v of m.yValues??[]) extraY.push(v);
   }
-  const left=plot.x+xPadding,right=plot.x+plot.width-xPadding;
-  if(!(left<right)) throw new RangeError('X padding exhausts plot width');
+  const start=(horizontal?plot.y:plot.x)+xPadding;
+  const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
+  if(!(start<end)) throw new RangeError('X padding exhausts plot width');
   function* yValues():Iterable<number> {yield* values(spec.series,'y');yield* extraY;}
   const xAxis=spec.xAxis??{},yAxis=spec.yAxis??{};
-  const {scale:xScale,ticks:xTicks}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[left,right]):continuousAxis(xAxis,values(spec.series,'x'),[left,right]);
-  const {scale:yScale,ticks:yTicks}=continuousAxis(yAxis,yValues(),[plot.y+plot.height,plot.y]);
+  const {scale:xScale,ticks:xTicks}=xAxis.scale==='category'?categoryAxis(xAxis,values(spec.series,'x'),[start,end]):continuousAxis(xAxis,values(spec.series,'x'),[start,end]);
+  const {scale:yScale,ticks:yTicks}=continuousAxis(yAxis,yValues(),horizontal?[plot.x,plot.x+plot.width]:[plot.y+plot.height,plot.y]);
   const marks:Mark[]=[];
   for(const {series,definition,style} of definitions) {
-    for(const mark of definition.build(series,Object.freeze({x:xScale,y:yScale,style}))) {
+    const context=Object.freeze({x:xScale,y:yScale,style});
+    const prepared=barPlan?.bars.get(series.id);
+    for(const mark of prepared?buildComposedBar(prepared,context):definition.build(series,context)) {
       // Validate the detached buffer rather than a potentially shared input view.
-      const copy=copyMark(mark);validateMark(copy);marks.push(copy);
+      const copy=copyMark(mark);validateMark(copy);if(horizontal)transpose(copy);marks.push(copy);
     }
   }
-  return Object.freeze({width:spec.width,height:spec.height,plot,xScale,yScale,xTicks,yTicks,marks:Object.freeze(marks),theme});
+  return Object.freeze({orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,marks:Object.freeze(marks),theme});
 }

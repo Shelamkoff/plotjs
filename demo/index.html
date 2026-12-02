@@ -16,7 +16,7 @@ p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100
 <canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas>
 <h2>SVG</h2>
 <svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg>
-<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="log">Log scale</option><option value="time">UTC time</option></select>
+<label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="log">Log scale</option><option value="time">UTC time</option></select>
 <button id="theme">Switch theme</button>
 <p>Initial engine demo. Tooltips, zoom, auto layout and interactive accessibility are not implemented yet.</p>
 <script type="module">
@@ -27,10 +27,13 @@ const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
 const examples={line:series,area:[{id:'area',kind:'area',data:series[0].data,style:{fill:'#2864b660'}}],bar:[{id:'bar',kind:'bar',data:[{x:0,y:18},{x:1,y:-8},{x:2,y:24},{x:3,y:0},{x:4,y:43},{x:5,y:-13},{x:6,y:49}],style:{barWidth:28}}]};
+examples.horizontal=examples.bar;
+examples.grouped=[{...examples.bar[0],style:{barWidth:15}},{id:'comparison',kind:'bar',data:examples.bar[0].data.map(p=>({x:p.x,y:p.y*.65})),style:{barWidth:15}}];
+examples.stacked=[{...examples.grouped[0],stack:'net'},{...examples.grouped[1],stack:'net'},{id:'target',kind:'bar',stack:'target',data:examples.bar[0].data.map(p=>({x:p.x,y:35})),style:{barWidth:15}}];
 examples.log=[{id:'growth',kind:'line',data:[{x:0,y:1},{x:1,y:10},{x:2,y:100},{x:3,y:1000}]}];
 examples.time=[{id:'time',kind:'line',data:series[0].data.map(p=>({x:Date.UTC(2026,0,1+p.x),y:p.y}))}];
 let dark=true;
-const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='log'?{yAxis:{scale:'log'}}:select.value==='bar'?{xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
+const config=()=>({width:720,height:340,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
 const chart=createChart(canvas,config(),{pixelRatio:Math.min(devicePixelRatio||1,2)});
 const vector=createSvgChart(document.querySelector('#vector'),config());
 const update=()=>{const next=config();chart.update(next);vector.update(next);};

@@ -1,0 +1,138 @@
+import { baseline, isBuiltInBar } from './series.js';
+import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
+import { nonempty } from './theme.js';
+import type { ResolvedStyle } from './theme.js';
+
+export type BarLayout = 'overlay' | 'grouped' | 'stacked';
+interface ResolvedSeries {
+  readonly series: SeriesSpec;
+  readonly definition: SeriesDefinition;
+  readonly style: ResolvedStyle;
+}
+interface Accumulator {
+  positive: number;
+  positiveError: number;
+  negative: number;
+  negativeError: number;
+}
+interface Slot {
+  readonly width: number;
+  offset: number;
+  readonly totals: Map<number, Accumulator>;
+}
+interface PreparedBar {
+  readonly slot: Slot;
+  readonly segments: Float64Array; // logical x, start y, end y
+}
+interface BarPlan {
+  readonly bars: ReadonlyMap<string, PreparedBar>;
+  readonly xPadding: number;
+  readonly yValues: readonly number[];
+}
+
+// Kahan accumulation on nonnegative magnitudes, independently by sign.
+// A finite input whose cumulative binary64 sum overflows is rejected.
+function accumulate(total: Accumulator, value: number): readonly [number, number] {
+  const negative = value < 0;
+  const previous = negative ? total.negative : total.positive;
+  if (value === 0) return [previous, previous];
+  const adjusted = Math.abs(value) - (negative ? total.negativeError : total.positiveError);
+  const next = previous + adjusted;
+  if (!Number.isFinite(next)) throw new RangeError('Stack total must be finite (overflow)');
+  const error = (next - previous) - adjusted;
+  if (negative) {
+    total.negative = next; total.negativeError = error;
+    return [previous === 0 ? 0 : -previous, next === 0 ? 0 : -next];
+  }
+  total.positive = next; total.positiveError = error;
+  return [previous, next];
+}
+
+/** Cross-series composition before axis domains are established. Internal. */
+export function prepareBars(
+  definitions: readonly ResolvedSeries[], mode: BarLayout, gap: number, valueScale: string,
+): BarPlan | undefined {
+  if (mode !== 'overlay' && mode !== 'grouped' && mode !== 'stacked') throw new TypeError('Unknown bar layout');
+  const slots = new Map<string | undefined, Slot>();
+  const bars = new Map<string, PreparedBar>();
+  let min = Infinity, max = -Infinity;
+  for (const { series, definition, style } of definitions) {
+    if (series.stack !== undefined && (mode !== 'stacked' || series.kind !== 'bar' || !isBuiltInBar(definition))) {
+      throw new TypeError('Stack is only supported by built-in stacked bars');
+    }
+    if (mode === 'overlay' || series.kind !== 'bar') continue;
+    if (!isBuiltInBar(definition)) throw new TypeError('Bar composition requires the built-in bar definition');
+    const base = baseline(series);
+    if (mode === 'stacked' && (valueScale !== 'linear' || base !== 0)) {
+      throw new RangeError('Stacked bars require a linear value scale and zero baseline');
+    }
+    const key = mode === 'grouped' ? series.id : series.stack === undefined ? undefined : nonempty(series.stack);
+    let slot = slots.get(key);
+    if (slot) {
+      if (slot.width !== style.barWidth) throw new RangeError('All bars in a stack must have the same width');
+    } else {
+      slot = { width: style.barWidth, offset: 0, totals: new Map() };
+      slots.set(key, slot);
+    }
+    const seen = new Set<number>();
+    let count = 0;
+    for (const point of series.data) {
+      if (seen.has(point.x)) throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      seen.add(point.x);
+      if (point.y !== null) count++;
+    }
+    const segments = new Float64Array(count * 3);
+    let index = 0;
+    for (const point of series.data) {
+      if (point.y === null) continue;
+      let from = base, to = point.y;
+      if (mode === 'stacked') {
+        let total = slot.totals.get(point.x);
+        if (!total) {
+          total = { positive: 0, positiveError: 0, negative: 0, negativeError: 0 };
+          slot.totals.set(point.x, total);
+        }
+        [from, to] = accumulate(total, point.y);
+      }
+      segments[index++] = point.x; segments[index++] = from; segments[index++] = to;
+      min = Math.min(min, from, to); max = Math.max(max, from, to);
+    }
+    bars.set(series.id, { slot, segments });
+  }
+  if (bars.size === 0) return undefined;
+  if (min === Infinity) return { bars, xPadding: 0, yValues: [] };
+  // Slot placement is stable across missing observations and series.
+  let span = 0;
+  for (const slot of slots.values()) {
+    if (span !== 0) {
+      const next = span + gap;
+      if (gap > 0 && next <= span) throw new RangeError('Unrepresentable bar gap');
+      span = next;
+    }
+    slot.offset = span;
+    const next = span + slot.width;
+    if (!Number.isFinite(next) || next <= span) throw new RangeError('Unrepresentable bar span');
+    span = next;
+    // The accumulation maps are scratch storage, not retained scene state.
+    slot.totals.clear();
+  }
+  const half = span / 2;
+  for (const slot of slots.values()) slot.offset -= half;
+  return { bars, xPadding: half, yValues: [min, max] };
+}
+
+export function buildComposedBar(bar: PreparedBar, context: SeriesContext): readonly Rects[] {
+  const { segments, slot } = bar;
+  if (segments.length === 0) return [];
+  const coordinates = new Float64Array(segments.length / 3 * 4);
+  for (let i = 0, j = 0; i < segments.length; i += 3) {
+    const x = context.x.map(segments[i]!) + slot.offset;
+    const from = context.y.map(segments[i + 1]!), to = context.y.map(segments[i + 2]!);
+    if (!(x + slot.width > x)) throw new RangeError('Unrepresentable bar width at projected position');
+    coordinates[j++] = x;
+    coordinates[j++] = Math.min(from, to);
+    coordinates[j++] = slot.width;
+    coordinates[j++] = Math.abs(from - to);
+  }
+  return [{ type: 'rects', coordinates, color: context.style.fill }];
+}
