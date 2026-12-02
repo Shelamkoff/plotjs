@@ -80,3 +80,42 @@ test('queued specifications are borrowed until commit, not deep copied or interp
  const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler),next=spec(2);
  u.schedule(next);next.series[0].data[0].y=5;fire();assert.equal(value(chart),5);chart.destroy();
 });
+
+test('lazy factories resolve only the latest payload at frame or flush time',()=>{
+ const {chart,scheduler,fire,queued}=fixture(),u=createFrameUpdater(chart,scheduler);let calls=0,y=3;
+ u.scheduleLazy(()=>{throw Error('superseded factory');});u.scheduleLazy(()=>{calls++;return spec(y);});
+ assert.equal(calls,0);assert.equal(scheduler.requests,1);y=5;fire();assert.equal(calls,1);assert.equal(value(chart),5);
+ u.scheduleLazy(()=>{throw Error('superseded factory');});u.schedule(spec(6));fire();assert.equal(value(chart),6);
+ u.schedule(spec(7));u.scheduleLazy(()=>{calls++;return spec(8);});u.flush();assert.equal(calls,2);assert.equal(queued.size,0);assert.equal(value(chart),8);chart.destroy();
+});
+test('lazy cancellation and destruction do not evaluate pending factories',()=>{
+ const {chart,scheduler,history}=fixture(),u=createFrameUpdater(chart,scheduler);const never=()=>{throw Error('must not evaluate');};
+ u.scheduleLazy(never);u.cancel();history.get(0)();u.scheduleLazy(never);chart.destroy();history.get(1)();
+ assert.throws(()=>u.scheduleLazy(never),/destroyed/);u.cancel();
+});
+test('lazy factory errors leave the chart unchanged and later frames recover',()=>{
+ const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
+ assert.throws(()=>u.scheduleLazy(null),TypeError);
+ u.scheduleLazy(()=>{throw Error('factory failed');});assert.throws(fire,/factory failed/);assert.equal(value(chart),1);
+ u.scheduleLazy(()=>spec(99));assert.throws(()=>u.flush(),/outside fixed domain/);assert.equal(value(chart),1);
+ u.scheduleLazy(()=>spec(4));fire();assert.equal(value(chart),4);chart.destroy();
+});
+test('lazy factories can queue a later frame but not flush recursively',()=>{
+ const {chart,scheduler,fire,queued}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.scheduleLazy(()=>{u.scheduleLazy(()=>spec(8));assert.throws(()=>u.flush(),/busy/);return spec(2);});
+ fire();assert.equal(value(chart),2);assert.equal(queued.size,1);fire();assert.equal(value(chart),8);chart.destroy();
+});
+test('destroying the updater or chart inside a lazy factory discards the result',()=>{
+ for(const destroyChart of [false,true]){
+  const {chart,renderer,scheduler,fire,queued}=fixture(),u=createFrameUpdater(chart,scheduler);
+  u.scheduleLazy(()=>{u.schedule(spec(9));if(destroyChart)chart.destroy();else u.destroy();return spec(2);});
+  fire();assert.equal(renderer.calls,1);assert.equal(queued.size,0);if(!destroyChart){assert.equal(value(chart),1);chart.destroy();}
+ }
+});
+
+test('lazy flush with cancellation failure does not execute the factory',()=>{
+ const {chart,scheduler,history,fire}=fixture(),u=createFrameUpdater(chart,scheduler);let called=0;
+ u.scheduleLazy(()=>{called++;return spec(2);});scheduler.failCancel=true;
+ assert.throws(()=>u.flush(),/cancel failed/);history.get(0)();assert.equal(called,0);assert.equal(value(chart),1);
+ scheduler.failCancel=false;u.scheduleLazy(()=>{called++;return spec(4);});history.get(1)();assert.equal(called,1);assert.equal(value(chart),4);chart.destroy();
+});

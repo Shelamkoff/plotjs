@@ -372,9 +372,23 @@ chart.update(spec);
 
 The fixed-capacity FIFO ring keeps the newest points in insertion order. `append()` is O(1); `appendMany()` is O(batch length) and validates the whole batch atomically, including discarded input rows. The three owned Float64Array columns reserve 24 bytes per slot. `length`, `capacity`, `at(index)` and `clear()` expose the current logical state, not the physical ring storage. Missing Y is `null`, absent size is `undefined`; no caller records are retained.
 
-`snapshot()` publishes a new immutable `ColumnarData` in O(retained length) time and storage, and reuses its identity until the next mutation. Old snapshots and pending frame specs are unaffected by subsequent writes. The mutable ring is deliberately not a `SeriesData`: never pass it directly to the renderer or assume that chart updates follow writes automatically. Publish at the desired update cadence, rather than snapshotting for every incoming point. Snapshot copying, full validation of new chart domains, and changed-series geometry are still required; snapshot indices are local to the retained window. See [the ring buffer contract](docs/ring-buffer-contract.md) and `npm run benchmark:ring` (ingestion versus ingestion with immutable publication, no rendering).
+`snapshot()` publishes a new immutable `ColumnarData` in O(retained length) time and storage, and reuses its identity until the next mutation. Each column is copied directly from the logical ring window into owned snapshot storage, including wraparound; no temporary full-length columns are needed. Old snapshots and pending eager frame specs are unaffected by subsequent writes. The mutable ring is deliberately not a `SeriesData`: never pass it directly to the renderer or assume that chart updates follow writes automatically. Publish at the desired update cadence, rather than snapshotting for every incoming point. Use `scheduleLazy()` to create a snapshot only at the frame boundary. Snapshot copying, full validation of new chart domains, and changed-series geometry are still required; snapshot indices are local to the retained window. See [the ring buffer contract](docs/ring-buffer-contract.md) and `npm run benchmark:ring` (ingestion versus ingestion with immutable publication, no rendering).
 
 
 ## Incremental streaming line projection
 
 A Cartesian engine automatically reuses the already projected suffix of a continuous built-in Line when the next immutable snapshot comes from the same `RingBuffer`, the retained rows overlap, and the geometry dependencies are unchanged. This works for appends and FIFO evictions, including horizontal orientation and nonlinear axes. Both `sampling` and `viewportCulling` must be disabled and hit testing must be off. Gaps, singletons, incompatible ranges or styles, clear, unrelated sources and older snapshots use full projection. The old scene is never mutated. New snapshots and their axis summaries still cost O(n), as does copying the retained coordinates into a new owned geometry buffer; only projection of the retained vertices is avoided. This is not a partial-pixel redraw. See [the streaming geometry contract](docs/stream-geometry-contract.md) and `npm run benchmark:stream`.
+
+
+## Lazy streaming publication
+
+```ts
+const updater = createFrameUpdater(chart);
+// Keep the complete authoritative chart configuration in application state.
+function ingest(batch: SeriesData) {
+  ring.appendMany(batch);
+  updater.scheduleLazy(() => replaceSeriesData(spec, 'signal', ring.snapshot()));
+}
+```
+
+Import `SeriesData` as a type and the functions from `plotjs`. The latest pending factory is invoked exactly once when its frame executes (or on `flush()`), not at scheduling time. Every ingestion batch is applied to the ring; only publication is coalesced. Mixing `schedule(spec)` and `scheduleLazy(factory)` uses the same latest-wins queue. A cancelled or superseded factory never runs. The factory is synchronous and must return a complete valid specification; its exceptions propagate just like failed updates. It may queue a later frame, but recursive `flush()` during a commit is rejected. Destruction cancels pending work and discards a factory result if it destroys its chart or updater before returning. A lazy factory observes application state at execution time; use eager `schedule(spec)` to publish an already captured snapshot instead. The ring still copies and validates one immutable snapshot per changed frame; metadata scans and changed geometry are not eliminated. See [the frame updater contract](docs/frame-updater-contract.md), [the ring buffer contract](docs/ring-buffer-contract.md), and `npm run benchmark:snapshot`.

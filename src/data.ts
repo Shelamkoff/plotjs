@@ -9,6 +9,25 @@ export interface NumericColumns {
   readonly size?:Float64Array;
 }
 
+// A module-private copy descriptor is used only for the ring's borrowed
+// circular storage. No internal path adopts or exposes a caller buffer.
+interface CopyWindow {readonly start:number;readonly length:number}
+const copyWindows=new WeakMap<NumericColumns,CopyWindow>();
+function copyColumn(source:Float64Array,window:CopyWindow|undefined):Float64Array {
+  if(window===undefined)return new Float64Array(source);
+  const {start,length}=window;
+  const out=new Float64Array(length),first=Math.min(length,source.length-start);
+  out.set(source.subarray(start,start+first));
+  if(first<length)out.set(source.subarray(0,length-first),first);
+  return out;
+}
+/** Internal: copy a logical circular window directly into its owned snapshot. */
+export function copyColumnarWindow(columns:NumericColumns,start:number,length:number):ColumnarData {
+  const request:NumericColumns={...columns};
+  copyWindows.set(request,{start,length});
+  try{return new ColumnarData(request);}finally{copyWindows.delete(request);}
+}
+
 /** Owned, read-only binary64 columns. Does not expose the backing buffers. */
 export class ColumnarData implements Iterable<DataPoint> {
   readonly #x:Float64Array;
@@ -20,7 +39,12 @@ export class ColumnarData implements Iterable<DataPoint> {
     if(!(x instanceof Float64Array)||!(y instanceof Float64Array)||(size!==undefined&&!(size instanceof Float64Array)))throw new TypeError('Expected Float64Array columns');
     if(x.length>0xffffffff)throw new RangeError('Column length exceeds source index capacity');
     if(x.length!==y.length||(size!==undefined&&size.length!==x.length))throw new RangeError('Column lengths must match');
-    this.#x=new Float64Array(x);this.#y=new Float64Array(y);this.#size=size===undefined?undefined:new Float64Array(size);
+    const window=copyWindows.get(columns);
+    if(window!==undefined){
+      const {start,length}=window;
+      if(!Number.isSafeInteger(start)||start<0||start>=Math.max(1,x.length)||!Number.isSafeInteger(length)||length<0||length>x.length)throw new RangeError('Invalid circular column window');
+    }
+    this.#x=copyColumn(x,window);this.#y=copyColumn(y,window);this.#size=size===undefined?undefined:copyColumn(size,window);
     if(this.#x.length!==this.#y.length||(this.#size!==undefined&&this.#size.length!==this.#x.length))throw new RangeError('Column lengths must match');
     for(let i=0;i<this.#x.length;i++){
       if(!Number.isFinite(this.#x[i]!)||!finiteOrMissing(this.#y[i]!)||(this.#size!==undefined&&!finiteOrMissing(this.#size[i]!)))throw new RangeError('Invalid numeric column value');

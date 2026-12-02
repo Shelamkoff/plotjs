@@ -141,3 +141,10 @@ replaceSeriesData(cart,'a',streamingRing);
 streamingRing.capacity=200;
 // @ts-expect-error invalid point
 streamingRing.append({x:1,y:'2'});
+
+scheduled.scheduleLazy(()=>retainedSpec);
+radialScheduled.scheduleLazy(()=>radial);
+// @ts-expect-error a lazy Cartesian factory must return a Cartesian spec
+scheduled.scheduleLazy(()=>radial);
+// @ts-expect-error a lazy factory is synchronous
+scheduled.scheduleLazy(async()=>cart);

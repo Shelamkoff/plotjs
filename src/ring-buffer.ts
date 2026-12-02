@@ -1,4 +1,4 @@
-import {ColumnarData} from './data.js';
+import {ColumnarData,copyColumnarWindow} from './data.js';
 import type {SeriesData} from './data.js';
 import type {DataPoint} from './series.js';
 
@@ -105,14 +105,7 @@ export class RingBuffer {
   /** O(length) for a new snapshot; O(1) until the next mutation. */
   snapshot():ColumnarData {
     if(this.#snapshot!==undefined)return this.#snapshot;
-    const length=this.#length,start=this.#physical(0),first=Math.min(length,this.capacity-start);
-    function copy(column:Float64Array):Float64Array {
-      const out=new Float64Array(length);
-      out.set(column.subarray(start,start+first));
-      if(first<length)out.set(column.subarray(0,length-first),first);
-      return out;
-    }
-    this.#snapshot=new ColumnarData({x:copy(this.#x),y:copy(this.#y),size:copy(this.#size)});
+    this.#snapshot=copyColumnarWindow({x:this.#x,y:this.#y,size:this.#size},this.#physical(0),this.#length);
     positions.set(this.#snapshot,{epoch:this.#epoch,end:this.#end});
     return this.#snapshot;
   }

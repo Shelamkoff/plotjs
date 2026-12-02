@@ -59,3 +59,26 @@ test('seeded grouped and stacked series, named axes, viewports and visibility ag
   const full=buildScene(a),column=buildScene(b);assert.deepEqual(column.marks,full.marks);assert.deepEqual(column.hitTargets,full.hitTargets);assert.deepEqual(column.navigation,full.navigation);assert.deepEqual(column.legend,full.legend);
  }
 });
+
+test('internal circular copy handles every wrap boundary and owns only selected rows',async()=>{
+ const {copyColumnarWindow}=await import('../dist/data.js');
+ const points=[{x:-0,y:null},{x:1,y:-0,size:0},{x:2,y:Number.MIN_VALUE,size:Number.MAX_VALUE},{x:3,y:-5}];
+ const source={x:Float64Array.from(points,p=>p.x),y:Float64Array.from(points,p=>p.y??NaN),size:Float64Array.from(points,p=>p.size??NaN)};
+ const snapshots=[];
+ for(let start=0;start<points.length;start++)for(let length=0;length<=points.length;length++){
+  const expected=Array.from({length},(_,i)=>points[(start+i)%points.length]);
+  const data=copyColumnarWindow(source,start,length);assert.deepEqual([...data],expected);snapshots.push([data,expected]);
+ }
+ source.x.fill(99);source.y.fill(99);source.size.fill(99);
+ for(const [data,expected] of snapshots)assert.deepEqual([...data],expected);
+ const empty={x:new Float64Array(),y:new Float64Array()};assert.equal(copyColumnarWindow(empty,0,0).length,0);
+ const noSize={x:Float64Array.of(1,2),y:Float64Array.of(NaN,3)};assert.deepEqual([...copyColumnarWindow(noSize,1,2)],[{x:2,y:3},{x:1,y:null}]);
+ for(const [start,length] of [[-1,1],[2,1],[.5,1],[0,-1],[0,3],[0,1.5],[NaN,0],[0,Infinity]])assert.throws(()=>copyColumnarWindow(noSize,start,length),RangeError);
+ assert.throws(()=>copyColumnarWindow({x:Float64Array.of(1,2),y:Float64Array.of(0)},0,1),RangeError);
+ assert.throws(()=>copyColumnarWindow({x:Float64Array.of(1,2),y:Float64Array.of(0,Infinity)},1,1),RangeError);
+});
+test('ordinary column constructors never inspect private copy descriptors on user records',()=>{
+ const source={x:Float64Array.of(1,2),y:Float64Array.of(3,4)};
+ const proxy=new Proxy(source,{get(target,key){if(typeof key==='symbol')throw Error('unexpected property');return Reflect.get(target,key);}});
+ assert.deepEqual([...new ColumnarData(proxy)],[{x:1,y:3},{x:2,y:4}]);
+});

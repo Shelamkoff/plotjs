@@ -95,3 +95,14 @@ test('committed engine and pending frame see the published snapshot, never later
  assert.deepEqual(chart.getScene(),buildScene(published));
  chart.destroy();
 });
+
+test('lazy frames publish only the final ring window, including writes after scheduling',()=>{
+ const b=ring(3);b.append(row(0));const initial={width:500,height:300,hitTesting:true,series:[{id:'a',kind:'line',data:b.snapshot()}]};
+ const chart=api.createChartEngine(initial,{render(){},destroy(){}});let task,publications=0,expected;
+ const updater=api.createFrameUpdater(chart,{request(fn){task=fn;return 1;},cancel(){task=undefined;}});
+ const publish=()=>{publications++;expected=replaceSeriesData(initial,'a',b.snapshot());return expected;};
+ for(let x=1;x<10;x++){b.append(row(x));updater.scheduleLazy(publish);}
+ b.append(row(10));assert.equal(publications,0);task();assert.equal(publications,1);
+ assert.deepEqual(chart.getScene(),buildScene(expected));assert.deepEqual([...expected.series[0].data],[row(8),row(9),row(10)]);
+ const committed=chart.getScene();b.append(row(11));assert.deepEqual(chart.getScene(),committed);chart.destroy();
+});
