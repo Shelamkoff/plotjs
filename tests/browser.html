@@ -2,7 +2,7 @@
 import {buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mapClientPoint} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -79,6 +79,23 @@ try {
  const projected=vectorActive.getScene().marks[0].coordinates,client=new DOMPoint(projected[0],projected[1]).matrixTransform(svg.getScreenCTM());
  const mapped=mapClientPoint(svg,vectorActive.getFrame(),{x:client.x,y:client.y});
  check(Math.abs(mapped.x-projected[0])<1e-8&&Math.abs(mapped.y-projected[1])<1e-8,'SVG viewBox letterboxing coordinates');vectorActive.destroy();
+ // Native wheel event drives a controlled viewport update; a crossing line
+ // remains in the plot while offscreen geometry is clipped by both adapters.
+ const viewSpec={width:400,height:240,theme:{background:'#ffffff',gridWidth:0,axisWidth:0},series:[{id:'crossing',kind:'line',style:{stroke:'#ff0000',lineWidth:4},data:[{x:0,y:1},{x:10,y:1}]}]};
+ const viewChart=createChart(canvas,viewSpec,{pixelRatio:2});
+ const viewSvg=createSvgChart(svg,viewSpec);
+ const axis=viewChart.getFrame().navigation.x,viewRect=canvas.getBoundingClientRect();
+ const zoomBinding=attachViewportNavigation(viewChart,canvas,{wheelSensitivity:Math.log(2)/100,onChange:request=>{const next={...viewSpec,xAxis:{viewport:request.viewport}};viewChart.update(next);viewSvg.update(next);}});
+ const wheel=new WheelEvent('wheel',{clientX:viewRect.left+(axis.range[0]+axis.range[1])/2,clientY:viewRect.top+120,deltaY:-100,cancelable:true});
+ canvas.dispatchEvent(wheel);
+ const vs=viewChart.getScene(),coords=vs.marks[0].coordinates;
+ check(wheel.defaultPrevented&&Math.abs(vs.xScale.domain[0]-2.5)<1e-10&&Math.abs(vs.xScale.domain[1]-7.5)<1e-10,'Native wheel zoom');
+ check(coords[0]<vs.plot.x&&coords[2]>vs.plot.x+vs.plot.width,'Crossing geometry preserved');
+ const clipCtx=canvas.getContext('2d'),middle=clipCtx.getImageData(Math.round((vs.plot.x+vs.plot.width/2)*2),Math.round(coords[1]*2),1,1).data;
+ const outside=clipCtx.getImageData(Math.round((vs.plot.x-2)*2),Math.round(coords[1]*2),1,1).data;
+ check(middle[0]===255&&middle[1]===0&&middle[2]===0&&outside[0]===255&&outside[1]===255&&outside[2]===255,'Viewport Canvas clipping');
+ check(viewSvg.getScene().marks[0].coordinates.every((v,i)=>v===coords[i])&&svg.querySelector('[data-plotjs-role="plot"]').getAttribute('overflow')==='hidden','Viewport SVG parity');
+ viewChart.destroy();viewSvg.destroy();zoomBinding.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

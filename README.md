@@ -47,9 +47,9 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 ## Included and deferred
 
-Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed layout, axis labels, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
+Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, viewport clipping, WebGL, responsive layout, Canvas CSS-variable bridge, accessibility navigation, interactive legend filtering, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, CPU geometry culling, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, accessibility navigation, interactive legend filtering, streaming, reduction, end-to-end rendering benchmarks, adapters for frameworks. No performance guarantee or browser compatibility claim until measured. Not published to npm.
 
 ## Additional chart types
 
@@ -190,3 +190,39 @@ chart.on('update', event => console.log(event.frame.width));
 Chart updates hide the previous tooltip; destroying the chart removes all mounted nodes and DOM subscriptions. `binding.destroy()` detaches only the overlay and pointer binding. For a completely custom UI, use `attachInteractions(chart, target)` instead; its events expose positions, original hits and the immutable frame. `getFrame()` is lightweight and does not copy geometry. Lifecycle listener failures produce `ChartEventError` after the transition has committed, distinct from a render failure. Legend entries use `SeriesSpec.label` (default series ID) and resolved series style. The legend is read-only. Customize the overlay and legend with CSS variables; see [the lifecycle and overlay contract](docs/overlay-contract.md) for all limitations and event semantics. Keyboard interaction is not yet implemented.
 
 Run `npm run benchmark:hit` to measure hit-enabled scene creation, index construction and warmed CPU-only queries separately. See [verification](docs/verification.md) for the actual measurements and limitations.
+
+
+## Viewports, zoom, pan and responsive size
+
+A strict `domain` contains every input value and measured baseline/stack endpoint. An optional `viewport` selects a visible subinterval without removing data or changing stack accumulation. It is supported on all Cartesian axes, including named value axes. Category viewports use fractional index coordinates; time viewports use integral UTC milliseconds. With an explicit viewport the range spans the plot edge-to-edge. The renderers clip crossing geometry; the public visible scales remain strict, but builders may extrapolate within the full domain. See [the viewport contract](docs/viewport-contract.md).
+
+```ts
+import { createChart } from 'plotjs/canvas';
+import type { ChartSpec } from 'plotjs';
+import { attachViewportNavigation, observeChartSize } from 'plotjs/interaction';
+
+let spec: ChartSpec = {
+  width: 640, height: 320,
+  xAxis: { domain: [0, 1000], viewport: [200, 400] },
+  series: [{ id: 'a', kind: 'line', data: [{ x: 0, y: 1 }, { x: 1000, y: 2 }] }],
+};
+const chart = createChart(canvas, spec);
+const navigation = attachViewportNavigation(chart, canvas, {
+  onChange: ({ viewport }) => {
+    const next = { ...spec, xAxis: { ...spec.xAxis, viewport } };
+    chart.update(next);
+    spec = next;
+  },
+});
+// Observe an independently sized wrapper, not the canvas's intrinsic size.
+const sizing = observeChartSize(chart, wrapper, size => {
+  const next = { ...spec, ...size };
+  chart.update(next);
+  spec = next;
+});
+// chart.destroy() detaches both bindings; or destroy each binding independently.
+```
+
+The DOM controller emits controlled logical-X requests, including horizontal charts; it does not own the specification or call `update` itself. Wheel input is anchored in transformed axis coordinates and cancels default scrolling only when a new range is requested. Primary-pointer dragging captures the pointer and pans within the full domain. Use CSS `touch-action` appropriate for your layout; browser gesture cancellation and normal click events are not overridden globally. External updates cancel an active drag; synchronous updates in the request callback preserve it. Radial charts support `observeChartSize`, not Cartesian navigation. Set `pan: false` or `wheel: false` as needed.
+
+For custom controls, use `chart.getFrame().navigation` (Cartesian only), `zoomViewport(axis, factor, anchor)` and `panViewport(axis, delta)`. Both helpers return immutable domain pairs, bounded to the full domain. For responsive sizing, zero-size and duplicate observations are ignored. CSS sizes remain owned by the application; do not observe a box whose size depends on the intrinsic chart size. Each applied request currently builds a complete scene. No incremental geometry, event coalescing, pinch-to-zoom, or automatic label layout is implied.

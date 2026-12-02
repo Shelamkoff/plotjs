@@ -39,3 +39,30 @@ test('log-space zoom, millisecond rounding and detached immutable frame metadata
  const time=buildScene(config({xAxis:{scale:'time',domain:[0,1]},series:[]})).navigation.x;assert.deepEqual(zoomViewport(time,100),[0,1]);
  const c=createChartEngine(config(),{render(){},destroy(){}});const n=c.getFrame().navigation;assert.ok(Object.isFrozen(n)&&Object.isFrozen(n.x)&&Object.isFrozen(n.x.fullDomain)&&Object.isFrozen(n.yAxes));c.destroy();
 });
+test('deterministic zoom and pan preserve ascending bounds on linear and log scales',()=>{
+ let seed=1234567;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+ for(const kind of ['linear','log']){
+  const full=kind==='log'?[1e-300,1e300]:[-Number.MAX_VALUE,Number.MAX_VALUE];
+  const axis=buildScene(config({series:[],xAxis:{scale:kind,domain:full}})).navigation.x;
+  for(let i=0;i<1000;i++){
+   const factor=1+9*rnd(),anchor=rnd(),window=zoomViewport(axis,factor,anchor),shift=panViewport({...axis,domain:window},(rnd()-.5)*8);
+   for(const [a,b] of [window,shift])assert.ok(Number.isFinite(a)&&Number.isFinite(b)&&a<b&&a>=full[0]&&b<=full[1]);
+  }
+ }
+});
+test('unrepresentable projection is rejected, very narrow normalized windows do not collapse',()=>{
+ const spec=config({series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:Number.MAX_VALUE,y:1}]}],xAxis:{viewport:[0,Number.MIN_VALUE]}});
+ assert.throws(()=>buildScene(spec),/Unrepresentable viewport projection/);
+ const axis={kind:'linear',fullDomain:[-Number.MAX_VALUE,Number.MAX_VALUE],domain:[0,1],range:[0,100]};
+ assert.deepEqual(zoomViewport(axis,2),[0,1]);assert.deepEqual(panViewport(axis,1),[0,1]);
+});
+test('custom builders receive full-domain projection but visible inversion and ticks',async()=>{
+ const {createRegistry}=await import('../dist/index.js');
+ let observed=false;
+ const registry=createRegistry().register('probe',{build(series,c){
+  assert.deepEqual(c.x.domain,[2,8]);assert.equal(c.x.invert(c.x.map(4)),4);assert.deepEqual(c.x.ticks(3),[2,5,8]);
+  assert.ok(c.x.map(0)<c.x.range[0]);assert.throws(()=>c.x.map(-1));assert.throws(()=>c.x.map(NaN));
+  observed=true;return [];
+ }});
+ buildScene(config({series:[{id:'p',kind:'probe',data:[{x:0,y:0},{x:10,y:1}]}],xAxis:{viewport:[2,8]}}),registry);assert.equal(observed,true);
+});

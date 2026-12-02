@@ -1,5 +1,6 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
+import type {SeriesScale} from './series.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
 /** All domains ascend; range follows the physical orientation of the logical axis. */
@@ -47,7 +48,7 @@ function outsideFraction(value:number,a:number,b:number):number {
   return (value/2-a/2)/(b/2-a/2);
 }
 /** Internal series projection; strict public scales remain unchanged. */
-export function projectionScale(scale:NumericScale,view:AxisView):NumericScale {
+export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
   const [a,b]=scale.domain;
   if(a===view.fullDomain[0]&&b===view.fullDomain[1])return scale;
   const [c,d]=scale.range,log=view.kind==='log',span=log?logDelta(a,b):0;
@@ -78,11 +79,15 @@ function interval(axis:AxisView,full:NumericScale,start:number,span:number):Boun
 }
 /** Factor > 1 zooms in; anchor is a fraction of the current transformed window. */
 export function zoomViewport(axis:AxisView,factor:number,anchor=.5):Bounds {
-  if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(anchor)||anchor<0||anchor>1)throw new RangeError('Invalid zoom factor or anchor');
+  return zoomViewportAt(axis,factor,anchor,anchor);
+}
+/** Internal: different source/target anchors compensate for padding changes. */
+export function zoomViewportAt(axis:AxisView,factor:number,anchor:number,targetAnchor:number):Bounds {
+  if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(anchor)||anchor<0||anchor>1||!Number.isFinite(targetAnchor)||targetAnchor<0||targetAnchor>1)throw new RangeError('Invalid zoom factor or anchor');
   const {full,a,b}=normalizedView(axis);
   if(factor===1||!(b>a))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
   const span=(b-a)/factor;
-  return interval(axis,full,a+(b-a)*anchor-span*anchor,span);
+  return interval(axis,full,a+(b-a)*anchor-span*targetAnchor,span);
 }
 /** Delta is measured in current transformed viewport widths. */
 export function panViewport(axis:AxisView,delta:number):Bounds {

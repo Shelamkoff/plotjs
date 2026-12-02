@@ -3,7 +3,7 @@ export type { Bounds, NumericScale } from './scales.js';
 export { lightTheme, darkTheme, resolveTheme } from './theme.js';
 export type { Theme, SeriesStyle, ResolvedStyle } from './theme.js';
 export { createRegistry, SeriesRegistry } from './series.js';
-export type { DataPoint, SeriesSpec, StepMode, Mark, CartesianMark, Circles, Sector, Polyline, Dots, Polygon, Rects, SeriesContext, SeriesDefinition, SeriesMeasurement } from './series.js';
+export type { DataPoint, SeriesSpec, StepMode, Mark, CartesianMark, Circles, Sector, Polyline, Dots, Polygon, Rects, SeriesContext, SeriesScale, SeriesDefinition, SeriesMeasurement } from './series.js';
 export { buildScene } from './scene.js';
 export type { Insets, PlotRect, AxisSpec, LegendItem, NamedValueAxisSpec, ValueAxis, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene } from './scene.js';
 export { createChartEngine, createRadialChartEngine, ChartEventError } from './engine.js';

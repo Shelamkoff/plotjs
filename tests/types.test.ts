@@ -56,3 +56,16 @@ binding.on('select',e=>e.hit?.source);
 binding.on('select',e=>e.reason);
 mountChartOverlay(pickable,canvas,root,{formatTooltip:h=>String(h.distance)});
 mountLegend(pickable,root);
+
+
+import {zoomViewport,panViewport} from 'plotjs';
+import {attachViewportNavigation,observeChartSize} from 'plotjs/interaction';
+const windowSpec: ChartSpec={...cart,xAxis:{viewport:[1,2]},yAxes:[{id:'alt',viewport:[3,4]}]};
+const axisView=buildScene(windowSpec).navigation.x;
+zoomViewport(axisView,2,.25);panViewport(axisView,.5);
+// @ts-expect-error immutable domain pair
+axisView.domain[0]=0;
+attachViewportNavigation(pickable,canvas,{onChange:({viewport})=>pickable.update({...cart,xAxis:{viewport}})});
+observeChartSize(pickable,root,size=>pickable.update({...cart,...size}));
+// @ts-expect-error a numeric viewport requires two numbers
+buildScene({...cart,xAxis:{viewport:[1,'a']}});

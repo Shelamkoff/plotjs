@@ -1,0 +1,88 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createChartEngine,createRadialChartEngine} from '../dist/index.js';
+import {attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+const base={width:400,height:300,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:10,y:10}]}]};
+const renderer={render(){},destroy(){}};
+class Target {
+ listeners=new Map();captured=new Set();localName='canvas';
+ addEventListener(type,fn){const list=this.listeners.get(type)??[];list.push(fn);this.listeners.set(type,list);}
+ removeEventListener(type,fn){this.listeners.set(type,(this.listeners.get(type)??[]).filter(f=>f!==fn));}
+ setPointerCapture(id){this.captured.add(id);}
+ hasPointerCapture(id){return this.captured.has(id);}
+ releasePointerCapture(id){this.captured.delete(id);}
+ fire(type,fields={}){const event={clientX:200,clientY:100,deltaY:-100,deltaMode:0,button:0,pointerId:1,isPrimary:true,defaultPrevented:false,cancelable:true,preventDefault(){this.defaultPrevented=true;},...fields};for(const fn of [...this.listeners.get(type)??[]])fn(event);return event;}
+}
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
+test('wheel zoom is controlled, anchors at logical X, ignores outside and no-op',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target(),requests=[];
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,wheelSensitivity:Math.log(2)/100,onChange:request=>requests.push(request)});
+ const axis=chart.getFrame().navigation.x,x=(axis.range[0]+axis.range[1])/2;
+ assert.equal(target.fire('wheel',{clientX:0}).defaultPrevented,false);
+ assert.equal(target.fire('wheel',{clientX:x,deltaY:100}).defaultPrevented,false);
+ assert.equal(target.fire('wheel',{clientX:x}).defaultPrevented,true);
+ assert.equal(requests.length,1);assert.equal(requests[0].reason,'wheel');assert.deepEqual(requests[0].viewport,[2.5,7.5]);assert.deepEqual(chart.getFrame().navigation.x.domain,[0,10]);
+ binding.destroy();target.fire('wheel',{clientX:x});assert.equal(requests.length,1);chart.destroy();
+});
+test('drag pans incrementally through committed updates, horizontal orientation and capture cleanup',()=>{
+ const spec={...base,orientation:'horizontal',xAxis:{viewport:[2,6]}},chart=createChartEngine(spec,renderer),target=new Target(),requests=[];
+ attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange:r=>{requests.push(r);chart.update({...spec,xAxis:{viewport:r.viewport}});}});
+ const f=chart.getFrame(),axis=f.navigation.x,span=axis.range[1]-axis.range[0],x=f.plot.x+f.plot.width/2,y=(axis.range[0]+axis.range[1])/2;
+ target.fire('pointerdown',{clientX:x,clientY:y});assert.ok(target.captured.has(1));
+ target.fire('pointermove',{clientX:x,clientY:y-span/4,pointerId:2});assert.equal(requests.length,0);
+ target.fire('pointermove',{clientX:x,clientY:y-span/4});assert.equal(requests[0].reason,'pan');close(requests[0].viewport[0],3);close(requests[0].viewport[1],7);
+ target.fire('pointermove',{clientX:x,clientY:y-span/2});close(requests[1].viewport[0],4);close(requests[1].viewport[1],8);
+ target.fire('pointercancel');assert.equal(target.captured.size,0);target.fire('pointermove',{clientY:0});assert.equal(requests.length,2);
+ target.fire('pointerdown',{clientX:x,clientY:y});chart.destroy();assert.equal(target.captured.size,0);assert.ok([...target.listeners.values()].every(a=>a.length===0));
+});
+test('external update cancels drag, stale mapper result is discarded, disabled controls and radial reject',()=>{
+ const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target();let count=0;
+ let reenter=false;const binding=attachViewportNavigation(chart,target,{mapPointer:p=>{if(reenter)chart.update(base);return p;},onChange:()=>count++});
+ target.fire('pointerdown');chart.update({...base,width:410});assert.equal(target.captured.size,0);target.fire('pointermove',{clientX:100});assert.equal(count,0);
+ reenter=true;target.fire('wheel');assert.equal(count,0);binding.destroy();
+ const disabled=attachViewportNavigation(chart,target,{wheel:false,pan:false,onChange:()=>count++});target.fire('wheel');target.fire('pointerdown');assert.equal(count,0);disabled.destroy();
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},wheelSensitivity:0}));chart.destroy();
+ const radial=createRadialChartEngine({width:400,height:300,kind:'pie',data:[]},renderer);assert.throws(()=>attachViewportNavigation(radial,target,{onChange(){}}));radial.destroy();
+});
+test('size observation is controlled, ignores duplicate and zero sizes, disconnects on destruction',()=>{
+ const chart=createChartEngine(base,renderer),target={},sizes=[];let observer;
+ class Observer{constructor(cb){this.cb=cb;observer=this;}observe(e){this.element=e;}disconnect(){this.disconnected=true;}fire(width,height){this.cb([{target:this.element,contentRect:{width,height}}]);}}
+ target.ownerDocument={defaultView:{ResizeObserver:Observer}};
+ const binding=observeChartSize(chart,target,s=>sizes.push(s));observer.fire(0,200);observer.fire(320,200);observer.fire(320,200);observer.fire(320.5,210);observer.fire(Infinity,20);
+ assert.deepEqual(sizes,[{width:320,height:200},{width:320.5,height:210}]);assert.ok(Object.isFrozen(sizes[0]));assert.equal(chart.getFrame().width,400);
+ chart.destroy();assert.equal(observer.disconnected,true);observer.fire(500,500);assert.equal(sizes.length,2);binding.destroy();
+});
+test('size observation setup failure cleans up and missing capability is explicit',()=>{
+ const chart=createChartEngine(base,renderer);let disconnected=0;
+ class Observer{observe(){throw Error('observe failed');}disconnect(){disconnected++;}}
+ assert.throws(()=>observeChartSize(chart,{ownerDocument:{defaultView:{ResizeObserver:Observer}}},()=>{}),/observe failed/);assert.equal(disconnected,1);
+ assert.throws(()=>observeChartSize(chart,{ownerDocument:{defaultView:{}}},()=>{}),/ResizeObserver/);chart.destroy();assert.equal(disconnected,1);
+});
+test('wheel preserves anchor when initial bar padding disappears',()=>{
+ const spec={...base,series:[{id:'a',kind:'bar',style:{barWidth:40},data:[{x:0,y:2},{x:10,y:4}]}]};
+ const chart=createChartEngine(spec,renderer),target=new Target();
+ attachViewportNavigation(chart,target,{mapPointer:p=>p,wheelSensitivity:Math.log(2)/100,onChange:r=>chart.update({...spec,xAxis:{viewport:r.viewport}})});
+ const previous=chart.getScene(),x=previous.xScale.map(2.5),y=previous.plot.y+previous.plot.height/2;
+ target.fire('wheel',{clientX:x,clientY:y});close(chart.getScene().xScale.map(2.5),x);chart.destroy();
+});
+test('capture failure and reentrant mapper/resize cleanup do not retain resources',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target();const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange(){}});
+ target.setPointerCapture=()=>{throw Error('capture failed')};assert.throws(()=>target.fire('pointerdown'),/capture failed/);assert.equal(target.captured.size,0);
+ binding.destroy();assert.ok([...target.listeners.values()].every(a=>a.length===0));
+ let observer;class Observer{constructor(cb){this.cb=cb;observer=this;}observe(e){this.element=e;}disconnect(){this.done=true;}}
+ const element={ownerDocument:{defaultView:{ResizeObserver:Observer}}};let count=0;
+ observeChartSize(chart,element,()=>{count++;chart.destroy();});observer.cb([{target:element,contentRect:{width:500,height:300}}]);observer.cb([{target:element,contentRect:{width:600,height:300}}]);assert.equal(count,1);assert.equal(observer.done,true);
+});
+test('lost capture, nonprimary and disabled wheel controls are isolated',()=>{
+ const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target();let calls=0;
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,wheel:false,onChange(){calls++;}});
+ target.fire('wheel');target.fire('pointerdown',{button:2});target.fire('pointerdown',{isPrimary:false});assert.equal(target.captured.size,0);
+ target.fire('pointerdown');target.fire('lostpointercapture');assert.equal(target.captured.size,0);target.fire('pointermove',{clientX:100});assert.equal(calls,0);
+ binding.destroy();chart.destroy();
+});
+test('navigation cleanup attempts all listeners even if capture release fails',()=>{
+ const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target();
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange(){}});target.fire('pointerdown');
+ target.releasePointerCapture=()=>{throw Error('release failed');};assert.throws(()=>binding.destroy(),/cleanup failed/);
+ assert.ok([...target.listeners.values()].every(a=>a.length===0));binding.destroy();chart.destroy();
+});

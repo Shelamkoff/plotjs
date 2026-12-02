@@ -19,7 +19,12 @@ export interface Circles extends PickMapping { readonly type: 'circles'; readonl
 export interface Sector { readonly type: 'sector'; readonly coordinates: Float64Array; readonly color: string }
 export type CartesianMark = Polyline | Dots | Polygon | Rects | Circles;
 export type Mark = CartesianMark | Sector;
-export interface SeriesContext { readonly x: NumericScale; readonly y: NumericScale; readonly style: ResolvedStyle; readonly hitTesting?: boolean }
+/** Builder projections map the full data domain, including offscreen values.
+ * domain, ticks and invert describe only the visible interval; map may
+ * extrapolate to finite screen coordinates when a viewport is active.
+ * Public scene scales remain strict. */
+export type SeriesScale = Pick<NumericScale, 'domain'|'range'|'ticks'|'invert'> & {map(value:number):number};
+export interface SeriesContext { readonly x: SeriesScale; readonly y: SeriesScale; readonly style: ResolvedStyle; readonly hitTesting?: boolean }
 export interface SeriesMeasurement { readonly yValues?: readonly number[]; readonly xPadding?: number; readonly yPadding?: number }
 export interface SeriesDefinition {
   measure?(series: SeriesSpec, style: ResolvedStyle): SeriesMeasurement;
