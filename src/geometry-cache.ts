@@ -11,7 +11,7 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
-  /** Grid strategy: contour series share line; invariant disks share scatter. */
+  /** Shared packed grid: contour vertices may change singleton shape, disks do not. */
   readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {
