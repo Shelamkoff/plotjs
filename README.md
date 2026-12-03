@@ -166,7 +166,7 @@ if (hit?.source.kind === 'cartesian') {
 }
 ```
 
-A successful update invalidates the lazily built spatial index. A failed update retains the previous index. Standalone `createHitIndex(scene)` works with scenes built with hit testing enabled. Custom series may optionally supply `pointIndices: Uint32Array` aligned to supported mark primitives; `NO_POINT` skips synthetic vertices. See [the picking contract](docs/interaction-contract.md). A bounded grid accelerates typical queries; dense overlaps or very large tolerances can still require linear scanning. This is datum picking, not line-segment or area-fill picking.
+A successful update invalidates the lazily built spatial index. A failed update retains the previous index. Standalone `createHitIndex(scene)` works with scenes built with hit testing enabled. Custom series may optionally supply `pointIndices: Uint32Array` aligned to supported mark primitives; `NO_POINT` skips synthetic vertices. See [the picking contract](docs/interaction-contract.md). A bounded grid accelerates typical queries. Larger ordinary grids store memberships in packed uint32 buffers instead of growable JS bucket arrays, while incremental streaming grids retain their copy-on-write buckets. Sorted buckets are scanned backwards and earlier candidates can be skipped after a zero-distance winner; dense nonzero-distance overlaps or very large tolerances can still require linear scanning. This is datum picking, not line-segment or area-fill picking.
 
 ## Optional pointer interaction, tooltip, crosshair and legend
 

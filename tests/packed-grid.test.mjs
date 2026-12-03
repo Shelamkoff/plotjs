@@ -1,0 +1,118 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {buildScene,buildRadialScene,ColumnarData,createChartEngine,createHitIndex} from '../dist/index.js';
+import {buildPackedGrid,indexTargets} from '../dist/hit.js';
+import {arrayHits} from '../dist/hit-storage.js';
+const plot={x:10,y:20,width:128,height:128};
+function target(i,geometry){return {source:{kind:'cartesian',seriesId:'a',pointIndex:i,point:{x:i,y:0}},geometry};}
+function oracle(targets,p,x,y,tolerance){
+ if(x<p.x||x>p.x+p.width||y<p.y||y>p.y+p.height)return undefined;
+ let best,nearest=tolerance;
+ for(const item of targets){
+  const g=item.geometry;
+  const l=g.kind==='rect'?g.x:g.x-(g.radius??0),r=g.kind==='rect'?g.x+g.width:g.x+(g.radius??0);
+  const t=g.kind==='rect'?g.y:g.y-(g.radius??0),b=g.kind==='rect'?g.y+g.height:g.y+(g.radius??0);
+  if(r<p.x||l>p.x+p.width||b<p.y||t>p.y+p.height)continue;
+  const d=g.kind==='rect'?Math.hypot(x-Math.min(r,Math.max(l,x)),y-Math.min(b,Math.max(t,y))):Math.max(0,Math.hypot(x-g.x,y-g.y)-(g.radius??0));
+  if(d<=nearest){nearest=d;best=item;}
+ }
+ return best?{...best,distance:nearest}:undefined;
+}
+test('packed grid preserves exact clipped memberships, spill, sorted ordinals and highest cell bits',()=>{
+ const data=[
+  target(0,{kind:'point',x:10,y:20}),
+  target(1,{kind:'point',x:138,y:148}),
+  target(2,{kind:'point',x:137.5,y:147.5}),
+  target(3,{kind:'rect',x:10,y:20,width:7.5,height:7.5}),
+  target(4,{kind:'rect',x:10,y:20,width:8,height:7.5}),
+  target(5,{kind:'circle',x:9,y:20,radius:1}),
+  target(6,{kind:'point',x:9,y:20}),
+  target(7,{kind:'circle',x:138,y:148,radius:1}),
+  target(8,{kind:'point',x:139,y:149}),
+ ];
+ let reads=0;const range={...arrayHits(data),geometryAt(i){reads++;return data[i].geometry;}};
+ const {ids,offsets}=buildPackedGrid(range,plot,128);
+ assert.equal(reads,data.length);
+ assert.ok(ids instanceof Uint32Array);assert.ok(offsets instanceof Uint32Array);
+ assert.equal(offsets.length,128*128+2);
+ const cell=(x,y)=>Array.from(ids.subarray(offsets[y*128+x],offsets[y*128+x+1]));
+ assert.deepEqual(cell(0,0),[0,3,5]);
+ assert.deepEqual(cell(7,7),[3]);assert.deepEqual(cell(8,7),[]);
+ assert.deepEqual(cell(127,127),[1,2,7]);
+ assert.deepEqual(cell(126,126),[7]);
+ assert.deepEqual(Array.from(ids.subarray(offsets[128*128])),[4]);
+ assert.equal(buildPackedGrid({...range,length:2**32},plot,128),undefined);
+ assert.equal(buildPackedGrid(range,plot,129),undefined);
+ for(const n of [1,2,16,128]){
+  const packed=buildPackedGrid(arrayHits([]),plot,n);assert.equal(packed.ids.length,0);assert.ok(packed.offsets.every(x=>x===0));
+ }
+});
+test('dense zero-distance overlap needs only the latest candidate in each sorted bucket',()=>{
+ for(const n of [8,4095,4096,50000])for(const shape of ['point','circle','rect','spill']){
+  const g=shape==='point'?{kind:'point',x:74,y:84}:shape==='circle'?{kind:'circle',x:74,y:84,radius:3}:shape==='rect'?{kind:'rect',x:71,y:81,width:6,height:6}:{kind:'circle',x:74,y:84,radius:1000};
+  const items=Array.from({length:n},(_,i)=>target(i,g));let reads=0;
+  const range={...arrayHits(items),geometryAt(i){reads++;return items[i].geometry;}};
+  const index=indexTargets(range,plot);reads=0;
+  for(const tolerance of [0,6,Number.MAX_VALUE]){
+   const result=index.hitTest(74,84,tolerance);assert.equal(result.source.pointIndex,n-1);assert.equal(result.distance,0);
+   assert.equal(reads,1);reads=0;
+  }
+ }
+});
+test('packed mixed geometry agrees exactly with independently clipped brute force at cell and plot boundaries',()=>{
+ let seed=0x5ca1ab1e;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+ const items=Array.from({length:6500},(_,i)=>{
+  const x=plot.x-32+Math.floor(random()*193),y=plot.y-32+Math.floor(random()*193);
+  const g=i%3===0?{kind:'point',x,y}:i%3===1?{kind:'circle',x,y,radius:i%13===0?100:random()*8}:{kind:'rect',x,y,width:random()*25,height:random()*40};
+  return target(i,g);
+ });
+ const index=indexTargets(arrayHits(items),plot);
+ for(let i=0;i<300;i++){
+  const x=plot.x+Math.floor(random()*129),y=plot.y+Math.floor(random()*129),tolerance=[0,0.5,6,32,Number.MAX_VALUE][i%5];
+  assert.deepEqual(index.hitTest(x,y,tolerance),oracle(items,plot,x,y,tolerance));
+ }
+ for(const x of [plot.x-1,plot.x,plot.x+plot.width,plot.x+plot.width+1])for(const y of [plot.y-1,plot.y,plot.y+plot.height,plot.y+plot.height+1])assert.deepEqual(index.hitTest(x,y,Number.MAX_VALUE),oracle(items,plot,x,y,Number.MAX_VALUE));
+ for(const q of [[NaN,0,1],[0,Infinity,1],[0,0,-1],[0,0,Infinity]])assert.throws(()=>index.hitTest(...q),/Invalid hit query/);
+});
+test('reverse scan honors later nonzero ties, across spill and the queried cells',()=>{
+ const items=Array.from({length:5000},(_,i)=>target(i,{kind:'point',x:74+(i%2?1:-1),y:84}));
+ const index=indexTargets(arrayHits(items),plot);
+ assert.equal(index.hitTest(74,84,1).source.pointIndex,4999);assert.equal(index.hitTest(74,84,1).distance,1);
+ assert.equal(index.hitTest(74,84,0.999),undefined);
+ for(const reverse of [false,true]){
+  const items=Array.from({length:5000},(_,i)=>target(i,{kind:'point',x:9,y:20}));
+  const point=target(5000,{kind:'point',x:74,y:84});
+  const disk=target(5001,{kind:'circle',x:74,y:84,radius:1000});
+  items.push(...(reverse?[disk,point]:[point,disk]));
+  assert.deepEqual(indexTargets(arrayHits(items),plot).hitTest(74,84,20),{...(reverse?point:disk),distance:0});
+ }
+});
+test('packed grids preserve lazy native partitions, renderer failures and source order after updates',()=>{
+ const rows=Array.from({length:5200},(_,i)=>({x:i%100,y:(i*17)%100,size:i%11}));
+ const data=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y),size:Float64Array.from(rows,p=>p.size)});
+ const config=(series,extra={})=>({width:800,height:500,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series,...extra});
+ const a={id:'a',kind:'scatter',data},b={id:'b',kind:'bar',data,style:{barWidth:2}};
+ let fail=false;const chart=createChartEngine(config([a,b]),{render(){if(fail)throw Error('failed');},destroy(){}});
+ const queries=[[400,230,6],[100,100,0],[600,300,Number.MAX_VALUE]],compare=(cfg)=>{
+  const fresh=buildScene(cfg);
+  for(const q of queries)assert.deepEqual(chart.hitTest(...q),oracle(fresh.hitTargets,fresh.plot,...q));
+ };
+ compare(config([a,b]));fail=true;
+ assert.throws(()=>chart.update(config([b,a],{orientation:'horizontal'})),/failed/);compare(config([a,b]));
+ fail=false;
+ for(const cfg of [config([b,a]),config([a,b],{orientation:'horizontal'}),config([a,b],{hiddenIds:['a']})]){chart.update(cfg);compare(cfg);}
+ chart.destroy();
+});
+test('packed radial grids preserve angular containment and later slice at an exact boundary',()=>{
+ const data=Array.from({length:4200},(_,i)=>({id:String(i),value:1}));
+ const scene=buildRadialScene({width:600,height:600,kind:'donut',data,hitTesting:true,startAngle:0});
+ const index=createHitIndex(scene),[cx,cy,r,R]=scene.marks[0].coordinates;
+ assert.equal(index.hitTest(cx,cy,0),undefined);
+ const mid=(r+R)/2;
+ for(const i of [0,1,123,2000,4199]){
+  const c=scene.marks[i].coordinates,a=c[4]+c[5]/2;
+  const hit=index.hitTest(cx+mid*Math.cos(a),cy+mid*Math.sin(a),0);
+  assert.equal(hit.source.datumIndex,i);assert.equal(hit.distance,0);
+ }
+ assert.equal(index.hitTest(cx+mid,cy,0).source.datumIndex,4199);
+});
