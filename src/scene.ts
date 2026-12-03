@@ -15,7 +15,7 @@ import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
-import {tryExtendLine,tryExtendScatter} from './stream-geometry.js';
+import {tryExtendLine,tryExtendScatter,tryExtendStepLine} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
@@ -251,7 +251,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
     const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
-    const streamKind=series.kind==='line'||series.kind==='scatter'?series.kind:undefined;
+    // Step Line has the same original-vertex hit shape transitions as Line.
+    const streamKind=series.kind==='scatter'?'scatter':series.kind==='line'||series.kind==='step-line'?'line':undefined;
     const streamSource=streamKind&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
@@ -267,9 +268,14 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
-      const extend=series.kind==='scatter'?tryExtendScatter:series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined?tryExtendLine:undefined;
-      const extended=extend&&key&&old&&previous&&series.data instanceof ColumnarData
-        ?extend(series.data,key,old,previous.scene,context,horizontal):undefined;
+      let extended:readonly Mark[]|undefined;
+      if(key&&old&&previous&&series.data instanceof ColumnarData){
+        if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
+        else if(!series.viewportCulling&&series.sampling===undefined){
+          if(series.kind==='line')extended=tryExtendLine(series.data,key,old,previous.scene,context,horizontal);
+          else if(series.kind==='step-line')extended=tryExtendStepLine(series.data,key,old,previous.scene,context,horizontal,series.step??'after');
+        }
+      }
       const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
       if(extended){
         for(const mark of extended)marks.push(mark);

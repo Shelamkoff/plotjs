@@ -100,6 +100,20 @@ const line: SeriesDefinition = {
     return marks;
   }
 };
+/** Internal shared logical step projection. Append corners and the real
+ * endpoint using exactly the same binary64 arithmetic in fresh and FIFO builds. */
+export function writeStep(coordinates:Float64Array,out:number,mode:StepMode,x0:number,y0:number,x:number,y:number):number {
+  if(mode==='middle'){
+    const mid=x0+(x-x0)/2;
+    coordinates[out++]=mid;coordinates[out++]=y0;
+    coordinates[out++]=mid;coordinates[out++]=y;
+  }else{
+    coordinates[out++]=mode==='after'?x:x0;
+    coordinates[out++]=mode==='after'?y0:y;
+  }
+  coordinates[out++]=x;coordinates[out++]=y;
+  return out;
+}
 const stepLine: SeriesDefinition = {
   build(series,context) {
     const mode=series.step??'after';
@@ -118,16 +132,9 @@ const stepLine: SeriesDefinition = {
       let out=2;
       for(let i=from+1;i<end;i++){
         const x=context.x.map(xAt(series.data,i)),y=context.y.map(yAt(series.data,i)!);
-        if(mode==='middle'){
-          const mid=x0+(x-x0)/2;
-          coordinates[out++]=mid;coordinates[out++]=y0;
-          coordinates[out++]=mid;coordinates[out++]=y;
-        }else{
-          coordinates[out++]=mode==='after'?x:x0;
-          coordinates[out++]=mode==='after'?y0:y;
-        }
-        if(pointIndices)pointIndices[out/2]=i;
-        coordinates[out++]=x;coordinates[out++]=y;x0=x;y0=y;
+        out=writeStep(coordinates,out,mode,x0,y0,x,y);
+        if(pointIndices)pointIndices[out/2-1]=i;
+        x0=x;y0=y;
       }
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...(pointIndices?{pointIndices}:{})});
     };

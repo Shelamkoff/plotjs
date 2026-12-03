@@ -193,3 +193,7 @@
 # CI verification: alpha.30
 
 - 304/304 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47182404681). The initial projection-count fixture exceeded RingBuffer block run limits; corrected fixture tests the optimized path while a separate fragmented case tests fallback. Comparative run 47182478228 checked exact full geometry and an independent scalar query oracle through 1m rows, fixed axes, batches of 100, no-op renderer. Update p50 ms with hit testing alpha.29 -> alpha.30: 100k continuous 7.4504 -> 0.5802; gapped 7.3561 -> 0.5776; 1m continuous 71.8047 -> 5.4760; gapped 74.4981 -> 2.6528. First query p50 at 1m remained 47.8/48.282 ms (continuous/gapped), since the spatial grid still rebuilt. No real drawing or peak-memory guarantee.
+
+# CI verification: alpha.31
+
+- 310/310 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47183681548). Comparative run 47183789053 confirmed full geometry/query oracle parity for up to 1m Scatter points. First-query-after-update p50 ms alpha.30 -> alpha.31: 10k continuous 0.6412 -> 0.2756; 100k continuous 7.3760 -> 0.8088; 100k gapped 7.3421 -> 0.8789; 1m continuous 84.3836 -> 3.6744; 1m gapped 82.1420 -> 4.5406; 1m dense 68.2125 -> 3.4053. Initial query at 1m continuous regressed 101.7678 -> 129.8284 ms; some warm queries, model timings and retained memory also regressed. Measurements exclude actual drawing and are not peak RSS guarantees.

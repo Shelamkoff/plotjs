@@ -3,11 +3,23 @@ import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
-import type {Dots,Polyline,SeriesContext} from './series.js';
+import {writeStep} from './series.js';
+import type {Dots,Polyline,SeriesContext,StepMode} from './series.js';
 type LineMark=Polyline|Dots;
 /** Internal: reuse retained native line runs; no mutation of the committed frame.
  * Undefined means the caller must perform a complete build. */
 export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly LineMark[]|undefined {
+  return extendRuns(data,key,old,previous,context,horizontal);
+}
+/** Step edges only depend on two adjacent projected observations. A retained
+ * run suffix starts at an original vertex, never at an artificial corner. */
+export function tryExtendStepLine(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode:StepMode):readonly LineMark[]|undefined {
+  if(mode!=='before'&&mode!=='after'&&mode!=='middle')throw new TypeError('Unknown step mode');
+  return extendRuns(data,key,old,previous,context,horizontal,mode);
+}
+function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode?:StepMode):readonly LineMark[]|undefined {
+  const stride=mode===undefined?2:mode==='middle'?6:4;
+  const coordinateLength=(length:number)=>2+(length-1)*stride;
   const source=old.key[0];
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
@@ -28,19 +40,46 @@ export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:Geome
       }
       const original=oldRuns[oldRunIndex],mark=previous.marks[old.markStart+oldRunIndex];
       if(!original||original.start>originalStart||original.end<originalStart+retained||
-        (mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==(original.end-original.start)*2)return undefined;
+        (mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==coordinateLength(original.end-original.start)||
+        ((original.end-original.start===1)!==(mark.type==='dots')))return undefined;
       prior=mark;from=originalStart-original.start;
     }
     let mark:LineMark;
-    if(prior&&from===0&&retained===length&&prior.coordinates.length===length*2){
+    if(prior&&from===0&&retained===length&&prior.coordinates.length===coordinateLength(length)){
       mark=prior;
     }else{
-      const coordinates=new Float64Array(length*2);
-      if(prior)coordinates.set(prior.coordinates.subarray(from*2,(from+retained)*2));
-      for(let j=retained;j<length;j++){
-        const i=start+j,x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
-        if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
-        coordinates[j*2]=horizontal?y:x;coordinates[j*2+1]=horizontal?x:y;
+      const coordinates=new Float64Array(coordinateLength(length));
+      if(prior)coordinates.set(prior.coordinates.subarray(from*stride,from*stride+coordinateLength(retained)));
+      if(mode===undefined){
+        for(let j=retained;j<length;j++){
+          const i=start+j,x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+          if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+          coordinates[j*2]=horizontal?y:x;coordinates[j*2+1]=horizontal?x:y;
+        }
+      }else{
+        let first=retained;
+        if(first===0){
+          const x=context.x.map(data.xAt(start)!),y=context.y.map(data.yAt(start)!);
+          if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+          coordinates[0]=horizontal?y:x;coordinates[1]=horizontal?x:y;
+          first=1;
+        }
+        // Recover the logical endpoint from the physical retained vertex.
+        let out=coordinateLength(first),x0=coordinates[out-(horizontal?1:2)]!,y0=coordinates[out-(horizontal?2:1)]!;
+        const tailStart=out;
+        for(let j=first;j<length;j++){
+          const i=start+j,x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+          if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+          out=writeStep(coordinates,out,mode,x0,y0,x,y);
+          x0=x;y0=y;
+        }
+        // Midpoint arithmetic itself can overflow even with finite endpoints.
+        // Validate only new coordinates, and transpose only the new logical tail.
+        for(let i=tailStart;i<out;i+=2){
+          const x=coordinates[i]!,y=coordinates[i+1]!;
+          if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+          if(horizontal){coordinates[i]=y;coordinates[i+1]=x;}
+        }
       }
       mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
     }

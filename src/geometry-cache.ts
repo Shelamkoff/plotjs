@@ -11,6 +11,7 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
+  /** Grid storage strategy: Line and Step Line share the line strategy. */
   readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {
