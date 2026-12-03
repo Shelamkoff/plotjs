@@ -20,6 +20,8 @@ export interface CartesianBuild {
   readonly geometry:ReadonlyMap<string,GeometryEntry>;
   readonly hits?:HitList;
   readonly stacks?:StackCache;
+  /** Current composed column sources only, for lazy FIFO uniqueness proofs. */
+  readonly composedSources?:ReadonlyMap<string,ColumnarData>;
 }
 
 /** Snapshot scalar dependencies rather than retaining mutable option objects. */

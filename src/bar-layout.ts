@@ -1,7 +1,8 @@
 import { baseline, isBuiltInBar, valueAxisId, nonNullIndices } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
-import {ColumnarData,columnarSummary,countNonNull} from './data.js';
+import {ColumnarData,columnarSummary} from './data.js';
+import {composedSummary} from './composed-summary.js';
 import type { ResolvedStyle } from './theme.js';
 import {StackTotals} from './stack-totals.js';
 
@@ -37,34 +38,6 @@ interface StackedColumnBar {
 }
 type PreparedBar=SegmentBar|GroupedColumnBar|StackedColumnBar;
 
-// Only immutable sources qualify. Retain one flag/count per source, not a
-// Set of every X. Strict monotone columns require no uniqueness allocation.
-interface ComposedSummary {readonly duplicate:boolean;readonly count:number}
-const composedSummaries=new WeakMap<ColumnarData,ComposedSummary>();
-function composedSummary(data:ColumnarData):ComposedSummary {
-  const cached=composedSummaries.get(data);if(cached)return cached;
-  let increasing=true,decreasing=true,duplicate=false;
-  if(data.length>1){
-    let previous=data.xAt(0)!;
-    for(let i=1;i<data.length;i++){
-      const x=data.xAt(i)!;
-      if(x===previous){duplicate=true;break;}
-      if(x<previous)increasing=false;else decreasing=false;
-      if(!increasing&&!decreasing)break;
-      previous=x;
-    }
-  }
-  if(!duplicate&&!increasing&&!decreasing){
-    const seen=new Set<number>();
-    for(let i=0;i<data.length;i++){
-      const x=data.xAt(i)!;
-      if(seen.has(x)){duplicate=true;break;}
-      seen.add(x);
-    }
-  }
-  const summary=Object.freeze({duplicate,count:duplicate?0:countNonNull(data)});
-  composedSummaries.set(data,summary);return summary;
-}
 interface StackMember {
   readonly id:string;
   readonly data:ColumnarData;
@@ -122,6 +95,7 @@ interface BarPlan {
   readonly xPadding: number;
   readonly yValues: ReadonlyMap<string, readonly number[]>;
   readonly stacks?:StackCache;
+  readonly composedSources?:ReadonlyMap<string,ColumnarData>;
 }
 
 function includeExtent(extents:Map<string,[number,number]>,axis:string,from:number,to:number):void {
@@ -134,9 +108,11 @@ function includeExtent(extents:Map<string,[number,number]>,axis:string,from:numb
 export function prepareBars(
   definitions: readonly ResolvedSeries[], mode: BarLayout, gap: number, valueScale: (axis: string) => string,
   previousStacks?:StackCache,
+  previousSources?:ReadonlyMap<string,ColumnarData>,
 ): BarPlan | undefined {
   if (mode !== 'overlay' && mode !== 'grouped' && mode !== 'stacked') throw new TypeError('Unknown bar layout');
   const reuse=mode==='stacked'&&previousStacks!==undefined?planStackCache(definitions,previousStacks):undefined;
+  const sources=previousSources===undefined?undefined:new Map<string,ColumnarData>();
   const slots: Slot[] = [];
   const stacksByAxis = new Map<string, Map<string | undefined, Slot>>();
   const bars = new Map<string, PreparedBar>();
@@ -163,8 +139,9 @@ export function prepareBars(
     }
     const data=series.data;
     if(mode==='grouped'&&data instanceof ColumnarData){
-      const {duplicate,count}=composedSummary(data);
+      const {duplicate,count}=composedSummary(data,previousSources?.get(series.id));
       if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      sources?.set(series.id,data);
       if(count){
         const y=columnarSummary(data).y!;
         // The old segment loop used Math.min/max (including both zero signs).
@@ -180,8 +157,9 @@ export function prepareBars(
     if(data instanceof ColumnarData){
       // Only stacked columns reach here. Keep exact source row order and
       // retain just cumulative Y endpoints, not a duplicate copy of X.
-      const {duplicate,count}=composedSummary(data);
+      const {duplicate,count}=composedSummary(data,previousSources?.get(series.id));
       if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      sources?.set(series.id,data);
       const memberPlan=reuse?.members.get(series.id);
       let member=memberPlan?.previous;
       if(!member){
@@ -225,7 +203,8 @@ export function prepareBars(
     bars.set(series.id,{kind:'segments',slot,segments});
   }
   if (bars.size === 0) return undefined;
-  if (extents.size === 0) return { bars, xPadding: 0, yValues: extents, ...(reuse?{stacks:reuse.next}:{}) };
+  const retained={...(reuse?{stacks:reuse.next}:{}),...(sources?.size?{composedSources:sources}:{})};
+  if (extents.size === 0) return { bars, xPadding: 0, yValues: extents, ...retained };
   // Slot placement is stable across missing observations and series.
   let span = 0;
   for (const slot of slots) {
@@ -243,7 +222,7 @@ export function prepareBars(
   }
   const half = span / 2;
   for (const slot of slots) slot.offset -= half;
-  return { bars, xPadding: half, yValues: extents, ...(reuse?{stacks:reuse.next}:{}) };
+  return { bars, xPadding: half, yValues: extents, ...retained };
 }
 
 /** Shared exact composed rectangle arithmetic, including width validation.

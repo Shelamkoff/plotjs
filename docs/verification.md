@@ -245,3 +245,7 @@
 # CI verification: alpha.43
 
 - 391/391 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47223392281). Comparative run 47223448409 confirmed exact geometry, independent legacy Kahan endpoint and scalar query parity through three series of 1m rows each. Resize model-update p50 ms alpha.42 -> alpha.43: aligned 3250.6442 -> 1294.5470; disjoint 3354.2049 -> 1910.6011; mixed 2443.6172 -> 1421.2154. Prepared segment bytes 71257752 -> 47505168 (one-third reduction); aligned retained ArrayBuffers 254.64 -> 243.31 MiB. Some first hit-query timings increased. Actual drawing and peak RSS not measured.
+
+# CI verification: alpha.44
+
+- 399/399 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47224657988). Six of eight new acceptance tests failed against alpha.43 as intended. Comparative run 47224834798 confirmed exact geometry, independent Kahan endpoints and scalar query parity through three series of 1m rows each. Model-update p50 ms alpha.43 -> alpha.44: reuse 1527.0342 -> 0.2981; resize 1492.8679 -> 554.9780; replace 1671.0161 -> 1007.5933. Unchanged first-query p50 525.9325 -> 1.2843 ms. Unchanged composition append calls 2969073 -> 0; retained ArrayBuffers 243.40 -> 281.28 MiB in hit-enabled reuse. Endpoint caching deliberately retains extra memory. Actual raster drawing and peak RSS not measured.

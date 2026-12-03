@@ -201,7 +201,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const legend=Object.freeze(allDefinitions.map(({series,style})=>Object.freeze({id:series.id,label:series.label??series.id,kind:series.kind,color:series.kind==='line'||series.kind==='step-line'?style.stroke:style.fill,visible:!hidden.has(series.id)})));
   const definitions=hidden.size===0?allDefinitions:allDefinitions.filter(({series})=>!hidden.has(series.id));
   const visibleSeries=hidden.size===0?spec.series:definitions.map(({series})=>series);
-  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear',cache?previous?.stacks??new Map():undefined);
+  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear',cache?previous?.stacks??new Map():undefined,cache?previous?.composedSources??new Map():undefined);
   let xPadding=barPlan?.xPadding??0;
   for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
   for(const {series,definition,style,plan} of definitions) {
@@ -334,5 +334,5 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};
   if(directHits)Object.defineProperty(scene,'hitTargets',{enumerable:true,value:Object.freeze(directHits)});
   else if(hits)Object.defineProperty(scene,'hitTargets',{enumerable:true,get:()=>hits.materialize()});
-  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{}),...(barPlan?.stacks?{stacks:barPlan.stacks}:{})};
+  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{}),...(barPlan?.stacks?{stacks:barPlan.stacks}:{}),...(barPlan?.composedSources?{composedSources:barPlan.composedSources}:{})};
 }
