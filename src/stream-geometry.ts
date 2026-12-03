@@ -3,9 +3,10 @@ import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
-import {writeStep} from './series.js';
-import type {Dots,Polyline,SeriesContext,StepMode} from './series.js';
+import {areaPolygon,writeStep} from './series.js';
+import type {Dots,Polyline,Polygon,SeriesContext,StepMode} from './series.js';
 type LineMark=Polyline|Dots;
+type RunMark=LineMark|Polygon;
 /** Internal: reuse retained native line runs; no mutation of the committed frame.
  * Undefined means the caller must perform a complete build. */
 export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly LineMark[]|undefined {
@@ -17,7 +18,14 @@ export function tryExtendStepLine(data:ColumnarData,key:readonly unknown[],old:G
   if(mode!=='before'&&mode!=='after'&&mode!=='middle')throw new TypeError('Unknown step mode');
   return extendRuns(data,key,old,previous,context,horizontal,mode);
 }
-function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode?:StepMode):readonly LineMark[]|undefined {
+/** Area retains both marks of an unchanged run. On a changed run, close
+ * the updated contour against the same physical baseline. */
+export function tryExtendArea(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,base:number):readonly RunMark[]|undefined {
+  return extendRuns(data,key,old,previous,context,horizontal,undefined,base);
+}
+function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode?:StepMode):readonly LineMark[]|undefined;
+function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode:undefined,areaBaseline:number):readonly RunMark[]|undefined;
+function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,mode?:StepMode,areaBaseline?:number):readonly RunMark[]|undefined {
   const stride=mode===undefined?2:mode==='middle'?6:4;
   const coordinateLength=(length:number)=>2+(length-1)*stride;
   const source=old.key[0];
@@ -25,27 +33,42 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
   const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
-  if(!oldRuns||!runs||old.markEnd-old.markStart!==oldRuns.length)return undefined;
-  const {offset,count}=overlap,marks:LineMark[]=[];
-  let oldRunIndex=0;
+  if(!oldRuns||!runs)return undefined;
+  const area=areaBaseline!==undefined;
+  const expectedMarkCount=area?oldRuns.reduce((n,run)=>n+(run.end-run.start===1?1:2),0):oldRuns.length;
+  if(old.markEnd-old.markStart!==expectedMarkCount)return undefined;
+  // Match the native Area builder: map the baseline only for nonempty runs.
+  const projectedBase=areaBaseline!==undefined&&runs.length?context.y.map(areaBaseline):0;
+  const {offset,count}=overlap,marks:RunMark[]=[];
+  let oldRunIndex=0,oldMarkIndex=old.markStart;
   for(const run of runs){
     const {start,end}=run,length=end-start,retained=Math.max(0,Math.min(end,count)-start);
-    let prior:LineMark|undefined,from=0;
+    if(area&&!run.ascending)throw new RangeError('Area requires nondecreasing X order within a segment');
+    let prior:LineMark|undefined,priorFill:Polygon|undefined,from=0;
     if(retained>0){
       // Both summaries describe the same immutable rows in the overlapping
       // interval. Advancing monotonically is linear in the number of runs.
       const originalStart=start+offset;
       while(oldRunIndex<oldRuns.length&&oldRuns[oldRunIndex]!.end<=originalStart){
-        oldRunIndex++;
+        const run=oldRuns[oldRunIndex++]!;
+        oldMarkIndex+=area&&run.end-run.start>1?2:1;
       }
-      const original=oldRuns[oldRunIndex],mark=previous.marks[old.markStart+oldRunIndex];
-      if(!original||original.start>originalStart||original.end<originalStart+retained||
-        (mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==coordinateLength(original.end-original.start)||
+      const original=oldRuns[oldRunIndex];
+      if(!original||original.start>originalStart||original.end<originalStart+retained)return undefined;
+      const filled=area&&original.end-original.start>1;
+      const mark=previous.marks[oldMarkIndex+(filled?1:0)];
+      if((mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==coordinateLength(original.end-original.start)||
         ((original.end-original.start===1)!==(mark.type==='dots')))return undefined;
+      if(filled){
+        const fill=previous.marks[oldMarkIndex];
+        if(fill?.type!=='polygon'||fill.coordinates.length!==mark.coordinates.length+4)return undefined;
+        priorFill=fill;
+      }
       prior=mark;from=originalStart-original.start;
     }
     let mark:LineMark;
     if(prior&&from===0&&retained===length&&prior.coordinates.length===coordinateLength(length)){
+      if(priorFill)marks.push(priorFill);
       mark=prior;
     }else{
       const coordinates=new Float64Array(coordinateLength(length));
@@ -80,6 +103,10 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
           if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
           if(horizontal){coordinates[i]=y;coordinates[i+1]=x;}
         }
+      }
+      if(area&&length>1){
+        if(!Number.isFinite(projectedBase))throw new RangeError('Nonfinite coordinate');
+        marks.push(Object.freeze({type:'polygon',coordinates:areaPolygon(coordinates,projectedBase,horizontal),color:context.style.fill}));
       }
       mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
     }

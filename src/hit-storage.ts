@@ -68,18 +68,23 @@ function mapHitRange(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32A
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
   }};
 }
-/** Packed unsampled native line/step-line hits: one record per run.
- * For a step line, real source vertex j is at j*verticesPerStep; the
- * intermediate corners are deliberately absent from the hit range. */
-export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[],verticesPerStep:1|2|3=1):HitRange {
+/** Packed unsampled native line/step-line/area hits: one record per run.
+ * Intermediate step vertices and area polygons never enter the hit range. */
+export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[],verticesPerStep:1|2|3=1,area=false):HitRange {
   const ends:number[]=[],segments:{start:number;mark:Extract<Mark,{type:'polyline'|'dots'}>}[]=[];
-  let length=0;
-  if(runs.length!==marks.length)throw new Error('Invalid native line run count');
-  for(let i=0;i<runs.length;i++){
-    const run=runs[i]!,mark=marks[i]!,count=run.end-run.start;
-    if((mark.type!=='dots'&&mark.type!=='polyline')||count<=0||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||((count===1)!==(mark.type==='dots')))throw new Error('Invalid native line run');
+  let length=0,markIndex=0;
+  if(!area&&runs.length!==marks.length)throw new Error('Invalid native line run count');
+  for(const run of runs){
+    const count=run.end-run.start;
+    if(area&&count>1){
+      const polygon=marks[markIndex++];
+      if(polygon?.type!=='polygon'||polygon.coordinates.length!==count*2+4)throw new Error('Invalid native area polygon');
+    }
+    const mark=marks[markIndex++];
+    if((mark?.type!=='dots'&&mark?.type!=='polyline')||count<=0||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||((count===1)!==(mark.type==='dots')))throw new Error('Invalid native line run');
     segments.push({start:run.start,mark});length+=count;ends.push(length);
   }
+  if(markIndex!==marks.length)throw new Error('Invalid native line run count');
   let last=0;
   function locate(i:number):number {
     if(i>=(ends[last-1]??0)&&i<ends[last]!)return last;

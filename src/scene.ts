@@ -5,7 +5,7 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
@@ -15,7 +15,7 @@ import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
-import {tryExtendLine,tryExtendScatter,tryExtendStepLine} from './stream-geometry.js';
+import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
@@ -250,9 +250,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
-    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
-    // Step Line has the same original-vertex hit shape transitions as Line.
-    const streamKind=series.kind==='scatter'?'scatter':series.kind==='line'||series.kind==='step-line'?'line':undefined;
+    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    // Step Line and Area share Line's original-vertex hit shape transitions.
+    const streamKind=series.kind==='scatter'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
     const streamSource=streamKind&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
@@ -274,6 +274,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         else if(!series.viewportCulling&&series.sampling===undefined){
           if(series.kind==='line')extended=tryExtendLine(series.data,key,old,previous.scene,context,horizontal);
           else if(series.kind==='step-line')extended=tryExtendStepLine(series.data,key,old,previous.scene,context,horizontal,series.step??'after');
+          else if(series.kind==='area')extended=tryExtendArea(series.data,key,old,previous.scene,context,horizontal,baseline(series));
         }
       }
       const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
@@ -292,7 +293,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         }
         marks.push(copy);
       }
-      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1)):
+      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area')):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}

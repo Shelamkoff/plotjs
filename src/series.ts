@@ -253,6 +253,17 @@ function baselineMeasure(series: SeriesSpec): SeriesMeasurement {
   const base = baseline(series);
   return { yValues: hasY(series.data) ? [base] : [] };
 }
+/** Internal: close an owned area contour against the projected baseline.
+ * Works in logical (fresh builder) or already transposed physical coordinates. */
+export function areaPolygon(coordinates:Float64Array,base:number,horizontal=false):Float64Array {
+  const polygon=new Float64Array(coordinates.length+4);
+  const domain=horizontal?1:0,value=horizontal?0:1;
+  polygon[domain]=coordinates[domain]!;polygon[value]=base;
+  polygon.set(coordinates,2);
+  polygon[polygon.length-2+domain]=coordinates[coordinates.length-2+domain]!;
+  polygon[polygon.length-2+value]=base;
+  return polygon;
+}
 const area: SeriesDefinition = {
   measure: baselineMeasure,
   build(series, context) {
@@ -267,11 +278,7 @@ const area: SeriesDefinition = {
         marks.push({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end,indices)});
         return;
       }
-      const polygon = new Float64Array(coordinates.length+4);
-      polygon[0] = coordinates[0]!; polygon[1] = base;
-      polygon.set(coordinates,2);
-      polygon[polygon.length-2] = coordinates[coordinates.length-2]!;
-      polygon[polygon.length-1] = base;
+      const polygon=areaPolygon(coordinates,base);
       marks.push({type:'polygon',coordinates:polygon,color:context.style.fill});
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...pickIndices(context,from,end,indices)});
     };

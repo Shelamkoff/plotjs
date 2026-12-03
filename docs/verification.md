@@ -201,3 +201,7 @@
 # CI verification: alpha.32
 
 - 317/317 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47185711461). Three of seven new acceptance tests fail against alpha.31 as intended; all seven pass on alpha.32. Comparative run 47185862576 checked full geometry and scalar hit oracle through 1m rows, fixed axes, batches of 100, no-op renderer. Update p50 ms alpha.31 -> alpha.32: 100k before 11.0289 -> 1.5389, after 10.9058 -> 1.4429, middle 12.2558 -> 2.2038; 1m before 101.9215 -> 14.9535, after 107.9035 -> 14.3943, middle 129.5740 -> 21.0097; 1m gapped middle 123.3924 -> 1.0699. First query p50 in the last case 59.8634 -> 1.0997 ms. Fresh 100k Step Line with hits regressed 10.913 -> 11.384 ms in this run. Some snapshot timings and retained JS heap increased. No real drawing or peak-memory guarantee.
+
+# CI verification: alpha.33
+
+- 324/324 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47188345092). Five of seven new acceptance tests fail against alpha.32 as intended. Comparative run 47188517509 confirmed geometry and scalar query parity through 1m Bubble rows. Model-update p50 ms alpha.32 -> alpha.33: reuse 100k 1.0156 -> 0.0455, 1m 9.2738 -> 0.2195; resize 100k 14.8242 -> 12.9857, 1m 139.7831 -> 125.6458; new source 100k 16.1010 -> 15.1045, 1m 156.8475 -> 146.1429. Some query timings increased; new source validation and changed geometry remain linear. No real drawing or peak-memory guarantee.
