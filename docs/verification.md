@@ -225,3 +225,7 @@
 # CI verification: alpha.38
 
 - 355/355 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47201556569). Comparative run 47201652279 confirmed exact full geometry and scalar query parity through 1m Bubble rows. Full geometry rebuild p50 ms alpha.37 -> alpha.38: 1m dense 161.7419 -> 154.8429; sparse 9.3469 -> 8.2717; underflow 30.1306 -> 27.1258. Observed Uint32Array constructor allocation bytes during untimed rebuild: dense 3971692 -> 140632; sparse 141028 -> 396; underflow 4099396 -> 141028. These are index-related allocations, not all process memory or peak usage. Full positive-size coordinate allocation may still precede underflow trimming. Some hit-query timings increased; no actual drawing claim.
+
+# CI verification: alpha.39
+
+- 361/361 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47207559519). Comparative run 47207611718 checked all five streaming kinds and exact membership/query parity through 1m rows. First-query-after-update p50 ms alpha.38 -> alpha.39 at 1m with gaps: Line 1.5532 -> 1.2780; Step Line 1.1745 -> 1.2816; Area 1.3949 -> 0.8252; Scatter 4.2030 -> 3.4837; Bubble 2.1529 -> 2.0715. Dense coincident Line zero-distance first query 200.0651 -> 0.8862 ms, warm p50 144.3121 -> 0.0038. Retained JS heap + ArrayBuffers at 1m gapped Line 78.23 -> 73.11 MiB, Step Line 107.88 -> 103.55, Area 93.69 -> 88.61. Some cold builds, first/warm queries and small cases regressed. Actual raster drawing and peak RSS not measured.

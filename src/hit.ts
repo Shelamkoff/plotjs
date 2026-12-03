@@ -4,6 +4,8 @@ import type {HitRange} from './hit-storage.js';
 import type {ColumnarData} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
+import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
+import type {DuplicateRuns} from './hit-runs.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
@@ -91,12 +93,14 @@ export function createHitIndex(scene:RenderScene):HitIndex {
   if(scene.hitTargets===undefined)throw new Error('Hit testing is disabled');
   return indexTargets(arrayHits(scene.hitTargets),scene.plot);
 }
-function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number):{bins:(number[]|undefined)[];spill:number[]} {
+function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{bins:(number[]|undefined)[];spill:number[]} {
   const right=plot.x+plot.width,bottom=plot.y+plot.height;
   const bins: (number[]|undefined)[]=new Array(n*n),spill:number[]=[];
   const cell=(value:number,start:number,span:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
   for(let i=0;i<targets.length;i++){
-    const [x0,y0,x1,y1]=bounds(targets.geometryAt(i));
+    const g=targets.geometryAt(i);
+    duplicates?.add(i,g);
+    const [x0,y0,x1,y1]=bounds(g);
     if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)continue;
     const l=cell(Math.max(x0,plot.x),plot.x,plot.width),r=cell(Math.min(x1,right),plot.x,plot.width);
     const t=cell(Math.max(y0,plot.y),plot.y,plot.height),b=cell(Math.min(y1,bottom),plot.y,plot.height);
@@ -123,13 +127,15 @@ function coverage(g:HitGeometry,plot:PlotRect,n:number,right:number,bottom:numbe
 }
 /** Count memberships and record clipped coverage exactly once per target.
  * Both contiguous and independently owned grids use the same clipping proof. */
-function measureGrid(targets:HitRange,plot:PlotRect,n:number):{codes:Uint32Array;counts:Uint32Array;total:number}|undefined {
+function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{codes:Uint32Array;counts:Uint32Array;total:number}|undefined {
   if(targets.length>UINT32_MAX||n<1||n>128||!Number.isInteger(n))return undefined;
   const cells=n*n,right=plot.x+plot.width,bottom=plot.y+plot.height;
   const codes=new Uint32Array(targets.length),counts=new Uint32Array(cells+1);
   let total=0;
   for(let i=0;i<targets.length;i++){
-    const code=coverage(targets.geometryAt(i),plot,n,right,bottom);codes[i]=code;
+    const g=targets.geometryAt(i);
+    duplicates?.add(i,g);
+    const code=coverage(g,plot,n,right,bottom);codes[i]=code;
     if(code===0)continue;
     if(code===1){counts[cells]=counts[cells]!+1;total++;}
     else{
@@ -143,8 +149,8 @@ function measureGrid(targets:HitRange,plot:PlotRect,n:number):{codes:Uint32Array
   return {codes,counts,total};
 }
 /** Internal immutable-by-ownership packed grid; undefined is the capacity fallback. */
-export function buildPackedGrid(targets:HitRange,plot:PlotRect,n:number):PackedGrid|undefined {
-  const measured=measureGrid(targets,plot,n);
+export function buildPackedGrid(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):PackedGrid|undefined {
+  const measured=measureGrid(targets,plot,n,duplicates);
   if(!measured)return undefined;
   const {codes,counts,total}=measured,cells=n*n;
   const offsets=new Uint32Array(cells+2);
@@ -166,8 +172,12 @@ export function buildPackedGrid(targets:HitRange,plot:PlotRect,n:number):PackedG
 }
 export function indexTargets(targets:HitRange,plot:PlotRect):HitIndex {
   const right=plot.x+plot.width,bottom=plot.y+plot.height,n=gridResolution(targets.length),cells=n*n;
-  const packed=targets.length>=PACKED_GRID_MIN?buildPackedGrid(targets,plot,n):undefined;
-  const ordinary=packed?undefined:buildGridBuckets(targets,plot,n);
+  let duplicates=targets.length>=MIN_DUPLICATE_RUN?new DuplicateRunBuilder():undefined;
+  const packed=targets.length>=PACKED_GRID_MIN?buildPackedGrid(targets,plot,n,duplicates):undefined;
+  // A capacity fallback must discard the unfinished packed measurement.
+  if(!packed&&targets.length>=PACKED_GRID_MIN)duplicates=new DuplicateRunBuilder();
+  const ordinary=packed?undefined:buildGridBuckets(targets,plot,n,duplicates);
+  const equalRuns=duplicates?.finish(targets.length).ranges??[];
   const cell=(value:number,start:number,span:number):number=>cellIndex(value,start,span,n);
   let visited:Uint32Array|undefined,stamp=0;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
@@ -195,12 +205,14 @@ export function indexTargets(targets:HitRange,plot:PlotRect):HitIndex {
         for(let j=packed.offsets[id+1]!-1;j>=start;j--){
           const i=packed.ids[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
+          if(equalRuns.length)j-=duplicateSkip(equalRuns,i);
         }
       }else{
         const bucket=id===cells?ordinary!.spill:ordinary!.bins[id];
         if(bucket)for(let j=bucket.length-1;j>=0;j--){
           const i=bucket[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
+          if(equalRuns.length)j-=duplicateSkip(equalRuns,i);
         }
       }
     }
@@ -228,6 +240,7 @@ interface StreamGrid {
   readonly targets:HitRange;
   readonly bins:readonly (Uint32Array|undefined)[];
   readonly spill:Uint32Array;
+  readonly duplicates:DuplicateRuns;
 }
 interface CachedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid}
 export type HitGridCache=WeakMap<readonly unknown[],CachedGrid>;
@@ -245,8 +258,8 @@ function visitCoverage(code:number,n:number,visit:(id:number)=>void):void {
 }
 /** Internal direct construction: no contiguous membership buffer to split.
  * Every nonempty bucket owns independent exact-size storage. */
-export function buildStreamBuckets(targets:HitRange,plot:PlotRect,n:number):{bins:(Uint32Array|undefined)[];spill:Uint32Array}|undefined {
-  const measured=measureGrid(targets,plot,n);
+export function buildStreamBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{bins:(Uint32Array|undefined)[];spill:Uint32Array}|undefined {
+  const measured=measureGrid(targets,plot,n,duplicates);
   if(!measured)return undefined;
   const {codes,counts}=measured,cells=n*n;
   const bins:(Uint32Array|undefined)[]=new Array(cells);
@@ -314,7 +327,7 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       base=old.base+removed;n=old.n;
     }else old=undefined;
   }else old=undefined;
-  let bins:(Uint32Array|undefined)[],spill:Uint32Array;
+  let bins:(Uint32Array|undefined)[],spill:Uint32Array,duplicates:DuplicateRunBuilder;
   if(old){
     const edits=new Map<number,BucketEdit>(),right=plot.x+plot.width,bottom=plot.y+plot.height;
     const code=(g:HitGeometry)=>coverage(g,plot,n,right,bottom);
@@ -324,12 +337,15 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       return edit;
     }
     for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,id=>{editFor(id);});
+    let firstChanged=false,lastChanged=false;
     if(kind==='line'){
       // Interior retained geometry is unchanged. The two boundary rows may
       // switch between singleton disk and polyline point.
       function boundary(i:number):void {
         const before=old!.targets.geometryAt(removed+i),after=targets.geometryAt(i);
         if(before.kind===after.kind)return;
+        if(i===0)firstChanged=true;
+        if(i===retained-1)lastChanged=true;
         const a=code(before),b=code(after);
         if(a===b)return;
         const former=new Set<number>(),ordinal=base+i;
@@ -341,25 +357,29 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       }
       boundary(0);if(retained>1)boundary(retained-1);
     }
-    for(let i=retained;i<targets.length;i++)visitCoverage(code(targets.geometryAt(i)),n,id=>{
-      (editFor(id).tail??=[]).push(base+i);
-    });
+    duplicates=resumeDuplicateRuns(old.duplicates,base,retained,firstChanged,lastChanged,targets.geometryAt(retained-1));
+    for(let i=retained;i<targets.length;i++){
+      const g=targets.geometryAt(i),ordinal=base+i;
+      duplicates.add(ordinal,g);
+      visitCoverage(code(g),n,id=>{(editFor(id).tail??=[]).push(ordinal);});
+    }
     bins=old.bins.slice();spill=old.spill;
     for(const [id,edit] of edits){
       const previous=id===-1?spill:bins[id],bucket=replaceBucket(previous,base,edit);
       if(id===-1)spill=bucket??new Uint32Array(0);else bins[id]=bucket;
     }
   }else{
-    const built=buildStreamBuckets(targets,plot,n);
+    duplicates=new DuplicateRunBuilder();
+    const built=buildStreamBuckets(targets,plot,n,duplicates);
     if(!built)return {plot,index:indexTargets(targets,plot)};
     ({bins,spill}=built);
   }
-  const stream:StreamGrid={kind,source,targets,base,n,bins,spill};
+  const stream:StreamGrid={kind,source,targets,base,n,bins,spill,duplicates:duplicates.finish(base+targets.length)};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.
 function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
-  const {base,n,bins,spill,targets}=stream;
+  const {base,n,bins,spill,targets}=stream,equalRuns=stream.duplicates.ranges;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!inside(x,y,plot))return undefined;
     const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
@@ -384,6 +404,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
         const id=bucket[j]!;
         if(nearest===0&&id-base<=best)break;
         consider(id,mayRepeat);
+        if(equalRuns.length)j-=duplicateSkip(equalRuns,id);
       }
     }
     scan(spill,false);
