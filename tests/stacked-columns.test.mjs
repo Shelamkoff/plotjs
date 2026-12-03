@@ -77,12 +77,12 @@ test('immutable stacks retain only endpoint pairs and share uniqueness metadata 
  assert.equal(reads(()=>plan(input)),count*3);
  const chart=createChartEngine(spec(input),recorder()),expected=buildScene(rowSpec(spec(input)));assert.deepEqual(chart.getScene(),expected);chart.destroy();
 });
-test('stacked native run spans avoid pick mappings without enabling independent geometry cache',()=>{
+test('stacked native run spans avoid pick mappings and never carry independent FIFO seeds',()=>{
  const rows=Array.from({length:3000},(_,i)=>({x:i,y:i%97===96?null:i%21-10,size:i})),data=columns(rows),registry=createRegistry();
  for(const orientation of ['vertical','horizontal']){
   const cfg=spec([series('a',data),series('b',data)],{orientation});
   const {value:b,sizes}=trace('Uint32Array',()=>buildCachedScene(cfg,registry));
-  assert.equal(sizes.length,0);assert.equal(b.geometry.size,0);
+  assert.equal(sizes.length,0);assert.equal(b.geometry.size,2);assert.ok([...b.geometry.values()].every(e=>e.streamSource===undefined));
   assert.deepEqual(b.scene,buildScene(rowSpec(cfg)));
   const resized=trace('Uint32Array',()=>buildCachedScene({...cfg,width:900},registry,b));
   assert.equal(resized.sizes.length,0);assert.deepEqual(resized.value.scene,buildScene(rowSpec({...cfg,width:900})));

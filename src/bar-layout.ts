@@ -33,6 +33,7 @@ interface StackedColumnBar {
   readonly slot:Slot;
   readonly data:ColumnarData;
   readonly endpoints:Float64Array; // from, to for each nonmissing row
+  readonly cacheable:boolean;
 }
 type PreparedBar=SegmentBar|GroupedColumnBar|StackedColumnBar;
 
@@ -64,10 +65,63 @@ function composedSummary(data:ColumnarData):ComposedSummary {
   const summary=Object.freeze({duplicate,count:duplicate?0:countNonNull(data)});
   composedSummaries.set(data,summary);return summary;
 }
+interface StackMember {
+  readonly id:string;
+  readonly data:ColumnarData;
+  readonly endpoints:Float64Array;
+  readonly extent:readonly [number,number]|undefined;
+}
+interface StackComposition {
+  readonly axis:string;
+  readonly name:string|undefined;
+  readonly members:readonly StackMember[];
+}
+/** Internal, owned only by the committed Cartesian build. Keys are the
+ * first member's unique series ID, not user-defined concatenated strings. */
+export type StackCache=ReadonlyMap<string,StackComposition>;
+interface StackMemberPlan {
+  readonly previous:StackMember|undefined;
+  readonly members:StackMember[];
+}
+const STACK_CACHE_BYTES=64*1024*1024;
+/** Match complete visible ordered stacks without validating ahead of the
+ * ordinary series loop. A mutable member excludes its entire stack.
+ * Budget using source lengths (upper bound on endpoint bytes), so no
+ * uniqueness or value scan can move an error earlier in the sequence. */
+function planStackCache(definitions:readonly ResolvedSeries[],previous:StackCache):{next:StackCache;members:Map<string,StackMemberPlan>} {
+  const groups=new Map<string,Map<string|undefined,SeriesSpec[]>>();
+  for(const {series,definition} of definitions){
+    if(series.kind!=='bar'||!isBuiltInBar(definition))continue;
+    const axis=series.yAxis===undefined?'primary':series.yAxis;
+    let names=groups.get(axis);if(!names){names=new Map();groups.set(axis,names);}
+    let group=names.get(series.stack);if(!group){group=[];names.set(series.stack,group);}
+    group.push(series);
+  }
+  const next=new Map<string,StackComposition>(),members=new Map<string,StackMemberPlan>();
+  let available=STACK_CACHE_BYTES;
+  for(const [axis,names] of groups)for(const [name,group] of names){
+    let bytes=0,immutable=true;
+    for(const s of group){
+      if(!(s.data instanceof ColumnarData)){immutable=false;break;}
+      bytes+=s.data.length*16;
+      if(bytes>available){immutable=false;break;}
+    }
+    if(!immutable)continue;
+    available-=bytes;
+    const first=group[0]!.id,old=previous.get(first);
+    const reuse=old!==undefined&&old.axis===axis&&old.name===name&&old.members.length===group.length&&
+      group.every((s,i)=>s.id===old.members[i]!.id&&s.data===old.members[i]!.data);
+    const list:StackMember[]=[];
+    next.set(first,{axis,name,members:list});
+    for(let i=0;i<group.length;i++)members.set(group[i]!.id,{previous:reuse?old.members[i]:undefined,members:list});
+  }
+  return {next,members};
+}
 interface BarPlan {
   readonly bars: ReadonlyMap<string, PreparedBar>;
   readonly xPadding: number;
   readonly yValues: ReadonlyMap<string, readonly number[]>;
+  readonly stacks?:StackCache;
 }
 
 function includeExtent(extents:Map<string,[number,number]>,axis:string,from:number,to:number):void {
@@ -79,8 +133,10 @@ function includeExtent(extents:Map<string,[number,number]>,axis:string,from:numb
 /** Cross-series composition before axis domains are established. Internal. */
 export function prepareBars(
   definitions: readonly ResolvedSeries[], mode: BarLayout, gap: number, valueScale: (axis: string) => string,
+  previousStacks?:StackCache,
 ): BarPlan | undefined {
   if (mode !== 'overlay' && mode !== 'grouped' && mode !== 'stacked') throw new TypeError('Unknown bar layout');
+  const reuse=mode==='stacked'&&previousStacks!==undefined?planStackCache(definitions,previousStacks):undefined;
   const slots: Slot[] = [];
   const stacksByAxis = new Map<string, Map<string | undefined, Slot>>();
   const bars = new Map<string, PreparedBar>();
@@ -102,7 +158,7 @@ export function prepareBars(
     if (slot) {
       if (slot.width !== style.barWidth) throw new RangeError('All bars in a stack must have the same width');
     } else {
-      slot = { width: style.barWidth, offset: 0, ...(mode==='stacked'?{totals:new StackTotals()}:{}) };
+      slot = { width: style.barWidth, offset: 0, ...(mode==='stacked'&&!reuse?.members.get(series.id)?.previous?{totals:new StackTotals()}:{}) };
       axisSlots.set(key, slot); slots.push(slot);
     }
     const data=series.data;
@@ -126,16 +182,24 @@ export function prepareBars(
       // retain just cumulative Y endpoints, not a duplicate copy of X.
       const {duplicate,count}=composedSummary(data);
       if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
-      const endpoints=new Float64Array(count*2),totals=slot.totals!;
-      let out=0;
-      for(let i=0;i<data.length;i++){
-        const y=data.yAt(i)!;
-        if(y===null)continue;
-        totals.append(data.xAt(i)!,y,endpoints,out);
-        includeExtent(extents,axis,endpoints[out]!,endpoints[out+1]!);
-        out+=2;
+      const memberPlan=reuse?.members.get(series.id);
+      let member=memberPlan?.previous;
+      if(!member){
+        const endpoints=new Float64Array(count*2),totals=slot.totals!;
+        let out=0,min=Infinity,max=-Infinity;
+        for(let i=0;i<data.length;i++){
+          const y=data.yAt(i)!;
+          if(y===null)continue;
+          totals.append(data.xAt(i)!,y,endpoints,out);
+          min=Math.min(min,endpoints[out]!,endpoints[out+1]!);
+          max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
+          out+=2;
+        }
+        member={id:series.id,data,endpoints,extent:count?Object.freeze([min,max] as const):undefined};
       }
-      bars.set(series.id,{kind:'stacked-columns',slot,data,endpoints});
+      if(member.extent)includeExtent(extents,axis,...member.extent);
+      memberPlan?.members.push(member);
+      bars.set(series.id,{kind:'stacked-columns',slot,data,endpoints:member.endpoints,cacheable:memberPlan!==undefined});
       continue;
     }
     // Preserve mutable row preparation and validation order. These inputs
@@ -161,7 +225,7 @@ export function prepareBars(
     bars.set(series.id,{kind:'segments',slot,segments});
   }
   if (bars.size === 0) return undefined;
-  if (extents.size === 0) return { bars, xPadding: 0, yValues: extents };
+  if (extents.size === 0) return { bars, xPadding: 0, yValues: extents, ...(reuse?{stacks:reuse.next}:{}) };
   // Slot placement is stable across missing observations and series.
   let span = 0;
   for (const slot of slots) {
@@ -179,7 +243,7 @@ export function prepareBars(
   }
   const half = span / 2;
   for (const slot of slots) slot.offset -= half;
-  return { bars, xPadding: half, yValues: extents };
+  return { bars, xPadding: half, yValues: extents, ...(reuse?{stacks:reuse.next}:{}) };
 }
 
 /** Shared exact composed rectangle arithmetic, including width validation.

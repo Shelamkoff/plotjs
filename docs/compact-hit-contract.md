@@ -17,3 +17,5 @@ Alpha.41 adds native independent overlay Bar to the dense run-span hit represent
 Alpha.42 uses dense run-span hit storage for eligible native grouped immutable bars as well as overlay bars. Fragmented grouped columns retain explicit mappings. Stacked and mutable grouped paths are unchanged.
 
 Alpha.43 also supports dense run-span hit storage for immutable native stacked Bar with bounded non-null runs. The prepared cumulative endpoints preserve exactly one rectangle per nonmissing row. This is compact provenance only: stacked geometry and grids are still rebuilt because cross-series dependencies are not independently cached.
+
+Alpha.44 can reuse compact hit ranges and ordinary partition grids of cacheable stacked columns when the committed cumulative endpoint buffer and all geometry-key dependencies are unchanged. Stacked series still cannot carry independent FIFO grids.

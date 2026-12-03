@@ -241,3 +241,7 @@
 # CI verification: alpha.42
 
 - 384/384 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47222307377). Initial fixture used different widths in the same stack; corrected without production changes. Four of seven new acceptance tests failed against alpha.41 as intended. Comparative run 47222362003 confirmed exact full geometry and scalar query parity through two series of 1m rows each. Model-update p50 ms alpha.41 -> alpha.42 at 1m per series: reuse 1272.3868 -> 0.6690, resize 1274.7900 -> 268.4094, replace 1226.5783 -> 167.2693, FIFO 1294.8595 -> 25.8393. FIFO first query 381.6835 -> 4.5060 ms. Retained ArrayBuffer readings fell on reuse/resize/replace, but rose from 212.27 to 250.26 MiB on FIFO; needs separate lifetime investigation, not proof of a leak. Actual raster drawing and peak RSS not measured.
+
+# CI verification: alpha.43
+
+- 391/391 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47223392281). Comparative run 47223448409 confirmed exact geometry, independent legacy Kahan endpoint and scalar query parity through three series of 1m rows each. Resize model-update p50 ms alpha.42 -> alpha.43: aligned 3250.6442 -> 1294.5470; disjoint 3354.2049 -> 1910.6011; mixed 2443.6172 -> 1421.2154. Prepared segment bytes 71257752 -> 47505168 (one-third reduction); aligned retained ArrayBuffers 254.64 -> 243.31 MiB. Some first hit-query timings increased. Actual drawing and peak RSS not measured.

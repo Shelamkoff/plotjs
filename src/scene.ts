@@ -201,7 +201,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const legend=Object.freeze(allDefinitions.map(({series,style})=>Object.freeze({id:series.id,label:series.label??series.id,kind:series.kind,color:series.kind==='line'||series.kind==='step-line'?style.stroke:style.fill,visible:!hidden.has(series.id)})));
   const definitions=hidden.size===0?allDefinitions:allDefinitions.filter(({series})=>!hidden.has(series.id));
   const visibleSeries=hidden.size===0?spec.series:definitions.map(({series})=>series);
-  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear');
+  const barPlan=prepareBars(definitions,spec.barLayout??'overlay',theme.barGap,id=>plans.get(id)!.spec.scale??'linear',cache?previous?.stacks??new Map():undefined);
   let xPadding=barPlan?.xPadding??0;
   for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
   for(const {series,definition,style,plan} of definitions) {
@@ -257,17 +257,18 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     // Automatic Bubble normalization is data-dependent even when axes and
     // maximum pixel padding do not change. Include the effective domain.
     const bubbleDomain=cache&&native&&series.kind==='bubble'&&series.data instanceof ColumnarData?bubbleExtent(series).domain:undefined;
-    // Grouped columns are independent after slot placement: include the
-    // resolved offset in the key (undefined distinguishes overlay from +0).
+    // A grouped mark depends on its resolved slot. A stacked mark also
+    // depends on the exact immutable cumulative endpoint buffer.
     const grouped=prepared?.kind==='grouped-columns'?prepared:undefined;
-    const key=cache&&(!prepared||grouped)&&series.data instanceof ColumnarData&&native
-      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain,grouped?.slot.offset):undefined;
+    const stacked=prepared?.kind==='stacked-columns'?prepared:undefined;
+    const key=cache&&(!prepared||grouped||stacked?.cacheable)&&series.data instanceof ColumnarData&&native
+      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain,(grouped??stacked)?.slot.offset,stacked?.endpoints):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
     const runSource=(key||prepared?.kind==='stacked-columns')&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter'||series.kind==='bar')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
     // Step Line and Area share Line's original-vertex hit shape transitions.
     const streamKind=series.kind==='scatter'||series.kind==='bubble'||series.kind==='bar'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
     const streamCandidate=series.kind==='bubble'?compactSource:runSource;
-    const streamSource=key&&streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
+    const streamSource=key&&!stacked&&streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
     // retaining a separate compact descriptor for potentially every source row.
@@ -283,7 +284,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
       let extended:readonly Mark[]|undefined,extendedHits:HitRange|undefined;
-      if(key&&old&&previous&&series.data instanceof ColumnarData){
+      if(key&&old&&previous&&!stacked&&series.data instanceof ColumnarData){
         if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
         else if(series.kind==='bar')extended=tryExtendBar(series.data,key,old,previous.scene,context,horizontal,grouped?.baseline??baseline(series),grouped?.slot.offset);
         else if(series.kind==='bubble'&&bubbleDomain!==undefined){
@@ -333,5 +334,5 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};
   if(directHits)Object.defineProperty(scene,'hitTargets',{enumerable:true,value:Object.freeze(directHits)});
   else if(hits)Object.defineProperty(scene,'hitTargets',{enumerable:true,get:()=>hits.materialize()});
-  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{})};
+  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{}),...(barPlan?.stacks?{stacks:barPlan.stacks}:{})};
 }
