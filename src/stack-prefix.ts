@@ -27,6 +27,16 @@ function findValue(source:OrderedSource,x:number):number|null {
  * All lookup metadata and totals are candidate-local scratch storage. */
 export function restoreStackPrefix(totals:StackTotals,prefix:readonly ColumnarData[],suffixRows:number):((x:number)=>void)|undefined {
   if(suffixRows===0)return undefined;
+  // All nonempty members have proven identical ordered X columns.
+  // Restore their exact state by ordinal; no X lookups are needed.
+  if(totals.aligned){
+    const scratch=new Float64Array(2);
+    for(const data of prefix)for(let i=0;i<data.length;i++){
+      const y=data.yAt(i)!;
+      if(y!==null)totals.append(undefined,y,scratch,0,i);
+    }
+    return undefined;
+  }
   let rows=0,searchCost=0,ordered=true;
   const sources:OrderedSource[]=[];
   for(const data of prefix){

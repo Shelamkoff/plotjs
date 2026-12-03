@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.46",
+  "version": "0.1.0-alpha.47",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -66,7 +66,8 @@
     "benchmark:stacked-bar": "npm run build && node --expose-gc benchmarks/stacked-bar.mjs",
     "benchmark:stack-cache": "npm run build && node --expose-gc benchmarks/stack-cache.mjs",
     "benchmark:composed-summary": "npm run build && node --expose-gc benchmarks/composed-summary.mjs",
-    "benchmark:stack-prefix": "npm run build && node --expose-gc benchmarks/stack-prefix.mjs"
+    "benchmark:stack-prefix": "npm run build && node --expose-gc benchmarks/stack-prefix.mjs",
+    "benchmark:stack-alignment": "npm run build && node --expose-gc benchmarks/stack-alignment.mjs"
   },
   "engines": {
     "node": ">=22"
