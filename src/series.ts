@@ -141,19 +141,51 @@ const stepLine: SeriesDefinition = {
     visitRuns(series.data,false,flush);return marks;
   }
 };
+interface BubbleSizeSummary {
+  readonly max:number;
+  readonly count:number;
+  readonly invalid:boolean;
+}
+const bubbleSizes=new WeakMap<ColumnarData,BubbleSizeSummary>();
+function validBubbleSize(size:number|undefined):size is number {
+  return typeof size==='number'&&Number.isFinite(size)&&size>=0;
+}
+function columnarBubbleSizes(data:ColumnarData):BubbleSizeSummary {
+  const cached=bubbleSizes.get(data);
+  if(cached!==undefined)return cached;
+  let max=0,count=0,invalid=false;
+  // Stop at the first invalid observation. The maximum of the valid prefix
+  // preserves error precedence when an explicit size limit is exceeded earlier.
+  for(let i=0;i<data.length;i++){
+    if(data.yAt(i)===null)continue;
+    const size=data.sizeAt(i);
+    if(!validBubbleSize(size)){invalid=true;break;}
+    if(size>0){max=Math.max(max,size);count++;}
+  }
+  const result=Object.freeze({max,count,invalid});
+  bubbleSizes.set(data,result);
+  return result;
+}
 function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
-  let max=0,count=0;
   const explicit=series.sizeDomainMax;
   if(explicit!==undefined)positive(explicit);
-  function add(size:number|undefined):void {
-    if(typeof size!=='number'||!Number.isFinite(size)||size<0)throw new RangeError('Bubble size must be finite and nonnegative');
+  const data=series.data;
+  if(data instanceof ColumnarData){
+    const {max,count,invalid}=columnarBubbleSizes(data);
+    if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');
+    if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');
+    return {max,domain:explicit??max,count};
+  }
+  // Mutable row arrays must be read and validated on every use, even if the
+  // outer array is frozen. Keep the existing per-observation error order.
+  let max=0,count=0;
+  for(const p of data){
+    if(p.y===null)continue;
+    const size=p.size;
+    if(!validBubbleSize(size))throw new RangeError('Bubble size must be finite and nonnegative');
     if(explicit!==undefined&&size>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');
     if(size>0){max=Math.max(max,size);count++;}
   }
-  const data=series.data;
-  if(data instanceof ColumnarData){
-    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)add(data.sizeAt(i));
-  }else for(const p of data)if(p.y!==null)add(p.size);
   return {max,domain:explicit??max,count};
 }
 function bubbleRadius(size:number,domain:number,radius:number):number {
@@ -171,8 +203,10 @@ const bubble:SeriesDefinition={
     const coordinates=new Float64Array(count*3);
     let i=0;
     const pointIndices=context.hitTesting?new Uint32Array(count):undefined;
+    const rootDomain=Math.sqrt(domain),maxRadius=context.style.radius;
     function append(index:number,x:number,y:number,size:number):void {
-      const radius=bubbleRadius(size,domain,context.style.radius);
+      // Preserve the exact operation order, including underflow behavior.
+      const radius=maxRadius*(Math.sqrt(size)/rootDomain);
       if(radius===0)return;
       if(pointIndices)pointIndices[i/3]=index;
       coordinates[i++]=context.x.map(x);coordinates[i++]=context.y.map(y);coordinates[i++]=radius;

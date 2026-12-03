@@ -6,3 +6,5 @@
 - Replacement accepts either storage form; row arrays are copied shallowly as before, immutable columnar data is reused. Append preserves row storage when both inputs are arrays. When either input is columnar, it produces a columnar result from retained rows only; finite-value validation happens during construction and absent values use NaN. No-op and bounds semantics follow the existing update contract. Columnar data is not a ring buffer and full scene updates still rebuild geometry.
 
 - Repeated scene builds reuse data-dependent extrema, integral validity and bounded gap/ordering metadata for the same immutable instance. See [the cache contract](columnar-cache-contract.md). No mutable row cache or retained geometry is implied.
+
+- Native Bubble uses separate, lazily computed weakly keyed size-validation metadata for owned immutable columns. It stores a constant-size summary per accessed source, not a row or radius buffer. Non-Bubble series do not pay this scan; mutable rows always retain fresh validation. See [the Bubble size contract](bubble-cache-contract.md).

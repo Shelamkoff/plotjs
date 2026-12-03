@@ -197,3 +197,7 @@
 # CI verification: alpha.31
 
 - 310/310 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47183681548). Comparative run 47183789053 confirmed full geometry/query oracle parity for up to 1m Scatter points. First-query-after-update p50 ms alpha.30 -> alpha.31: 10k continuous 0.6412 -> 0.2756; 100k continuous 7.3760 -> 0.8088; 100k gapped 7.3421 -> 0.8789; 1m continuous 84.3836 -> 3.6744; 1m gapped 82.1420 -> 4.5406; 1m dense 68.2125 -> 3.4053. Initial query at 1m continuous regressed 101.7678 -> 129.8284 ms; some warm queries, model timings and retained memory also regressed. Measurements exclude actual drawing and are not peak RSS guarantees.
+
+# CI verification: alpha.32
+
+- 317/317 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47185711461). Three of seven new acceptance tests fail against alpha.31 as intended; all seven pass on alpha.32. Comparative run 47185862576 checked full geometry and scalar hit oracle through 1m rows, fixed axes, batches of 100, no-op renderer. Update p50 ms alpha.31 -> alpha.32: 100k before 11.0289 -> 1.5389, after 10.9058 -> 1.4429, middle 12.2558 -> 2.2038; 1m before 101.9215 -> 14.9535, after 107.9035 -> 14.3943, middle 129.5740 -> 21.0097; 1m gapped middle 123.3924 -> 1.0699. First query p50 in the last case 59.8634 -> 1.0997 ms. Fresh 100k Step Line with hits regressed 10.913 -> 11.384 ms in this run. Some snapshot timings and retained JS heap increased. No real drawing or peak-memory guarantee.

@@ -119,7 +119,7 @@ const bubble = {
 };
 ```
 
-Bubble area is proportional to size. Zero size is invisible; non-null Y values require a finite nonnegative size. `style.radius` is the maximum radius in CSS pixels. To compare sizes across series, set the same `sizeDomainMax` and `style.radius` on each; otherwise each series uses its own maximum. A size greater than the explicit domain maximum is rejected.
+Bubble area is proportional to size. Zero size is invisible; non-null Y values require a finite nonnegative size. `style.radius` is the maximum radius in CSS pixels. To compare sizes across series, set the same `sizeDomainMax` and `style.radius` on each; otherwise each series uses its own maximum. A size greater than the explicit domain maximum is rejected. Native Bubble lazily caches size-validation metadata (maximum, positive count and first-invalid-prefix state) by immutable `ColumnarData` identity. Repeated layout measurements and geometry rebuilds reuse it; changes to `sizeDomainMax` are still validated each time. Mutable row arrays are never cached. No per-point size buffer is retained by this cache. See [the Bubble size contract](docs/bubble-cache-contract.md) and `npm run benchmark:bubble-cache -- 100000 reuse`.
 
 ```ts
 import { createRadialChart } from 'plotjs/canvas'; // or plotjs/svg
