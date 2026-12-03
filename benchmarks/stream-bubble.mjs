@@ -24,7 +24,11 @@ for(let t=0;t<warmup+iterations;t++){
   const start=performance.now();chart.hitTest(...query);if(t>=warmup)warm.push(performance.now()-start);
  }
 }
-globalThis.gc?.();globalThis.gc?.();const memory=process.memoryUsage();
+// Let frame-local variables and pending ArrayBuffer reclamation settle
+// across task boundaries. This is retained process memory, not peak RSS.
+for(let i=0;i<5;i++){await new Promise(resolve=>setImmediate(resolve));globalThis.gc?.();}
+await new Promise(resolve=>setImmediate(resolve));
+const memory=process.memoryUsage();
 const fresh=buildScene({...spec(data),hitTesting:false});assert.deepEqual(committed.marks,fresh.marks);
 if(hitTesting){
  const mark=fresh.marks[0],c=mark.coordinates;let nearest=q[2],best=-1,out=0;

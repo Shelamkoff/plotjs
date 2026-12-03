@@ -2,6 +2,8 @@ import type {ColumnarData} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
+import type {Circles} from './series.js';
+import {RowMask} from './row-mask.js';
 
 /** Internal indexed hit view. Only at() needs to construct public records. */
 export interface HitRange {
@@ -67,6 +69,34 @@ function mapHitRange(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32A
     const pointIndex=rows[i]!;
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
   }};
+}
+/** Native Bubble has one dense circle per selected source row. The row
+ * mask uses bounded rank/select metadata and holds no previous frame. */
+export class BubbleHitRange implements HitRange {
+  readonly length:number;
+  readonly #coordinates:Float64Array;
+  constructor(private readonly data:ColumnarData,private readonly seriesId:string,mark:Circles,readonly mask:RowMask){
+    if(mask.sourceLength!==data.length||mark.coordinates.length!==mask.count*3)throw new Error('Invalid native bubble mask');
+    this.length=mask.count;this.#coordinates=mark.coordinates;
+  }
+  rowAt(i:number):number{return this.mask.rowAt(i);}
+  geometryAt(i:number):HitGeometry {
+    const c=this.#coordinates,j=i*3;
+    return {kind:'circle',x:c[j]!,y:c[j+1]!,radius:c[j+2]!};
+  }
+  at(i:number):HitTarget {
+    const pointIndex=this.rowAt(i);
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId:this.seriesId,pointIndex,point:Object.freeze(this.data.at(pointIndex)!)}),geometry:Object.freeze(this.geometryAt(i))});
+  }
+}
+export function bubbleHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32Array|undefined):HitRange|undefined {
+  if(mapping===undefined)return undefined;
+  if(mark.type!=='circles'||!(mapping instanceof Uint32Array)||mapping.length!==mark.coordinates.length/3)throw new TypeError('Invalid pointIndices');
+  const mask=RowMask.fromRows(data.length,mapping,index=>{
+    const y=data.yAt(index);
+    if(y===null||y===undefined)throw new RangeError('Pick mapping must reference a non-null point');
+  });
+  return mask.count?new BubbleHitRange(data,seriesId,mark,mask):undefined;
 }
 /** Packed unsampled native line/step-line/area hits: one record per run.
  * Intermediate step vertices and area polygons never enter the hit range. */

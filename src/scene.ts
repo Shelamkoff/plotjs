@@ -10,7 +10,7 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,bubbleHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -272,12 +272,12 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
-      let extended:readonly Mark[]|undefined,extendedMapping:Uint32Array|undefined;
+      let extended:readonly Mark[]|undefined,extendedHits:HitRange|undefined;
       if(key&&old&&previous&&series.data instanceof ColumnarData){
         if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
         else if(series.kind==='bubble'&&bubbleDomain!==undefined){
-          const result=tryExtendBubble(series.data,key,old,previous.scene,context,horizontal,bubbleDomain,hitTesting?previous.hits?.slice(old.hitStart,old.hitEnd):undefined);
-          if(result){extended=[result.mark];extendedMapping=result.pointIndices;}
+          const result=tryExtendBubble(series.data,key,old,previous.scene,context,horizontal,bubbleDomain,hitTesting?previous.hits?.slice(old.hitStart,old.hitEnd):undefined,series.id);
+          if(result){extended=[result.mark];extendedHits=result.hits;}
         }else if(!series.viewportCulling&&series.sampling===undefined){
           if(series.kind==='line')extended=tryExtendLine(series.data,key,old,previous.scene,context,horizontal);
           else if(series.kind==='step-line')extended=tryExtendStepLine(series.data,key,old,previous.scene,context,horizontal,series.step??'after');
@@ -287,10 +287,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
       if(extended){
         for(const mark of extended)marks.push(mark);
-        if(extendedMapping&&mappedSource){
-          const mapped=ownedMappedHits(mappedSource,series.id,extended[0]!,extendedMapping);
-          if(mapped)mappedRanges.push(mapped);
-        }
+        if(extendedHits)mappedRanges.push(extendedHits);
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Native definitions allocate fresh buffers for every build. Extensions
         // may return borrowed/shared storage: retain defensive copy-before-validation.
@@ -298,7 +295,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         if(hitTesting&&runs===undefined){
           const mapping='pointIndices' in mark?mark.pointIndices:undefined;
           if(mappedSource){
-            const mapped=ownedMappedHits(mappedSource,series.id,copy,mapping);
+            const mapped=series.kind==='bubble'?bubbleHits(mappedSource,series.id,copy,mapping):ownedMappedHits(mappedSource,series.id,copy,mapping);
             if(mapped)mappedRanges.push(mapped);
           }else collectCartesianHits(targets,copy,mapping,series);
         }
