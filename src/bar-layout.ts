@@ -1,6 +1,7 @@
 import { baseline, isBuiltInBar, valueAxisId, nonNullIndices } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
+import {ColumnarData} from './data.js';
 import type { ResolvedStyle } from './theme.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
@@ -77,31 +78,40 @@ export function prepareBars(
       slot = { width: style.barWidth, offset: 0, totals: new Map() };
       axisSlots.set(key, slot); slots.push(slot);
     }
-    const seen = new Set<number>();
+    const seen = new Set<number>(),data=series.data;
     let count = 0;
-    for (const point of series.data) {
-      if (seen.has(point.x)) throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
-      seen.add(point.x);
-      if (point.y !== null) count++;
+    function check(x:number,y:number|null):void {
+      if (seen.has(x)) throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      seen.add(x);
+      if (y !== null) count++;
     }
+    if(data instanceof ColumnarData){
+      for(let i=0;i<data.length;i++)check(data.xAt(i)!,data.yAt(i)!);
+    }else for(const point of data)check(point.x,point.y);
     const segments = new Float64Array(count * 3);
     let index = 0;
-    for (const point of series.data) {
-      if (point.y === null) continue;
-      let from = base, to = point.y;
+    const totals=slot.totals;
+    function append(x:number,y:number):void {
+      let from = base, to = y;
       if (mode === 'stacked') {
-        let total = slot.totals.get(point.x);
+        let total = totals.get(x);
         if (!total) {
           total = { positive: 0, positiveError: 0, negative: 0, negativeError: 0 };
-          slot.totals.set(point.x, total);
+          totals.set(x, total);
         }
-        [from, to] = accumulate(total, point.y);
+        [from, to] = accumulate(total, y);
       }
-      segments[index++] = point.x; segments[index++] = from; segments[index++] = to;
+      segments[index++] = x; segments[index++] = from; segments[index++] = to;
       const bounds = extents.get(axis);
       if (bounds) { bounds[0] = Math.min(bounds[0], from, to); bounds[1] = Math.max(bounds[1], from, to); }
       else extents.set(axis, [Math.min(from, to), Math.max(from, to)]);
     }
+    if(data instanceof ColumnarData){
+      for(let i=0;i<data.length;i++){
+        const y=data.yAt(i)!;
+        if(y!==null)append(data.xAt(i)!,y);
+      }
+    }else for(const point of data)if(point.y!==null)append(point.x,point.y);
     bars.set(series.id, { slot, segments });
   }
   if (bars.size === 0) return undefined;
@@ -139,5 +149,5 @@ export function buildComposedBar(bar: PreparedBar, context: SeriesContext, serie
     coordinates[j++] = slot.width;
     coordinates[j++] = Math.abs(from - to);
   }
-  return [{ type: 'rects', coordinates, color: context.style.fill, ...nonNullIndices(series,context) }];
+  return [{ type: 'rects', coordinates, color: context.style.fill, ...nonNullIndices(series,context,segments.length/3) }];
 }

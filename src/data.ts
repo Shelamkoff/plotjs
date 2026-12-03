@@ -151,6 +151,16 @@ export function columnarSummary(data:ColumnarData):ColumnarSummary {
   const summary=scanSummary(0,data.length,i=>data.xAt(i)!,i=>data.yAt(i)!);
   summaries.set(data,summary);return summary;
 }
+/** Internal count. Reuse bounded gap metadata when available, otherwise scan scalar Y values. */
+export function countNonNull(data:SeriesData):number {
+  let count=0;
+  if(data instanceof ColumnarData){
+    const runs=columnarSummary(data).runs;
+    if(runs!==undefined){for(const run of runs)count+=run.end-run.start;}
+    else for(let i=0;i<data.length;i++){if(data.yAt(i)!==null)count++;}
+  }else for(const point of data){if(point.y!==null)count++;}
+  return count;
+}
 /** Internal run traversal; mutable row arrays deliberately retain scan semantics. */
 export function visitRuns(data:SeriesData,requireAscending:boolean,visit:(start:number,end:number,ascending?:boolean)=>void):void {
   const runs=data instanceof ColumnarData?columnarSummary(data).runs:undefined;

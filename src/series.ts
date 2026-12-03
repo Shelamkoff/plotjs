@@ -1,7 +1,7 @@
 import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
-import {pointAt,xAt,yAt,hasY,visitRuns} from './data.js';
+import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns} from './data.js';
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
@@ -62,10 +62,17 @@ function rangeIndices(start:number,end:number):Uint32Array {
 function pickIndices(context:SeriesContext,start:number,end:number,indices?:Uint32Array):PickMapping {
   return context.hitTesting?{pointIndices:indices??rangeIndices(start,end)}:{};
 }
-export function nonNullIndices(series:SeriesSpec,context:SeriesContext):PickMapping {
+export function nonNullIndices(series:SeriesSpec,context:SeriesContext,count?:number):PickMapping {
   if(!context.hitTesting)return {};
+  const data=series.data;
+  if(data instanceof ColumnarData){
+    const indices=new Uint32Array(count??countNonNull(data));
+    let out=0;
+    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)indices[out++]=i;
+    return {pointIndices:indices};
+  }
   const indices:number[]=[];
-  for(let i=0;i<series.data.length;i++)if(yAt(series.data,i)!==null)indices.push(i);
+  for(let i=0;i<data.length;i++)if(yAt(data,i)!==null)indices.push(i);
   return {pointIndices:Uint32Array.from(indices)};
 }
 function project(data: SeriesData, start: number, end: number, context: SeriesContext, indices?:Uint32Array): Float64Array {
@@ -102,8 +109,7 @@ const stepLine: SeriesDefinition = {
       const [from,end]=series.viewportCulling?trimSegment(series.data,start,runEnd,context,ascending):[start,runEnd];
       const count=end-from;
       if(count===0)return;
-      const first=pointAt(series.data,from)!;
-      let x0=context.x.map(first.x),y0=context.y.map(first.y!);
+      let x0=context.x.map(xAt(series.data,from)),y0=context.y.map(yAt(series.data,from)!);
       if(count===1){marks.push({type:'dots',coordinates:new Float64Array([x0,y0]),color:context.style.fill,radius:context.style.radius,...pickIndices(context,from,end)});return;}
       const coordinates=new Float64Array(2+(count-1)*(mode==='middle'?6:4));
       coordinates[0]=x0;coordinates[1]=y0;
@@ -111,7 +117,7 @@ const stepLine: SeriesDefinition = {
       if(pointIndices)pointIndices[0]=from;
       let out=2;
       for(let i=from+1;i<end;i++){
-        const p=pointAt(series.data,i)!,x=context.x.map(p.x),y=context.y.map(p.y!);
+        const x=context.x.map(xAt(series.data,i)),y=context.y.map(yAt(series.data,i)!);
         if(mode==='middle'){
           const mid=x0+(x-x0)/2;
           coordinates[out++]=mid;coordinates[out++]=y0;
@@ -132,13 +138,15 @@ function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number}
   let max=0,count=0;
   const explicit=series.sizeDomainMax;
   if(explicit!==undefined)positive(explicit);
-  for(const p of series.data){
-    if(p.y===null)continue;
-    const size=p.size;
+  function add(size:number|undefined):void {
     if(typeof size!=='number'||!Number.isFinite(size)||size<0)throw new RangeError('Bubble size must be finite and nonnegative');
     if(explicit!==undefined&&size>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');
     if(size>0){max=Math.max(max,size);count++;}
   }
+  const data=series.data;
+  if(data instanceof ColumnarData){
+    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)add(data.sizeAt(i));
+  }else for(const p of data)if(p.y!==null)add(p.size);
   return {max,domain:explicit??max,count};
 }
 function bubbleRadius(size:number,domain:number,radius:number):number {
@@ -156,26 +164,43 @@ const bubble:SeriesDefinition={
     const coordinates=new Float64Array(count*3);
     let i=0;
     const pointIndices=context.hitTesting?new Uint32Array(count):undefined;
-    for(let index=0;index<series.data.length;index++){
-      const p=pointAt(series.data,index)!;
-      if(p.y===null||p.size===0)continue;
-      const radius=bubbleRadius(p.size!,domain,context.style.radius);
-      if(radius===0)continue;
+    function append(index:number,x:number,y:number,size:number):void {
+      const radius=bubbleRadius(size,domain,context.style.radius);
+      if(radius===0)return;
       if(pointIndices)pointIndices[i/3]=index;
-      coordinates[i++]=context.x.map(p.x);coordinates[i++]=context.y.map(p.y);coordinates[i++]=radius;
+      coordinates[i++]=context.x.map(x);coordinates[i++]=context.y.map(y);coordinates[i++]=radius;
     }
-    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:pointIndices.slice(0,i/3)}:{})}]:[];
+    const data=series.data;
+    if(data instanceof ColumnarData){
+      for(let index=0;index<data.length;index++){
+        const y=data.yAt(index)!;
+        if(y===null)continue;
+        const size=data.sizeAt(index)!;
+        if(size!==0)append(index,data.xAt(index)!,y,size);
+      }
+    }else for(let index=0;index<data.length;index++){
+      const p=pointAt(data,index)!;
+      if(p.y!==null&&p.size!==0)append(index,p.x,p.y,p.size!);
+    }
+    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:i/3===pointIndices.length?pointIndices:pointIndices.slice(0,i/3)}:{})}]:[];
   }
 };
 const scatter: SeriesDefinition = {
   build(series,context) {
-    let count=0;
-    for(const p of series.data) if(p.y!==null) count++;
+    const data=series.data,count=countNonNull(data);
     if(count===0) return [];
     const coordinates = new Float64Array(count*2);
+    const indices=data instanceof ColumnarData&&context.hitTesting?new Uint32Array(count):undefined;
     let index=0;
-    for(const p of series.data) if(p.y!==null) {coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
-    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...nonNullIndices(series,context)}];
+    if(data instanceof ColumnarData){
+      for(let row=0;row<data.length;row++){
+        const y=data.yAt(row)!;
+        if(y===null)continue;
+        if(indices)indices[index/2]=row;
+        coordinates[index++]=context.x.map(data.xAt(row)!);coordinates[index++]=context.y.map(y);
+      }
+    }else for(const p of data) if(p.y!==null) {coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
+    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...(indices?{pointIndices:indices}:nonNullIndices(series,context))}];
   }
 };
 export function baseline(series: SeriesSpec): number {
@@ -219,20 +244,28 @@ const bar: SeriesDefinition = {
     return {...m,xPadding: m.yValues!.length ? style.barWidth/2 : 0};
   },
   build(series,context) {
-    let count=0;
-    for (const p of series.data) if (p.y!==null) count++;
+    const data=series.data,count=countNonNull(data);
     if (!count) return [];
     const base=context.y.map(baseline(series)), width=context.style.barWidth;
     const coordinates=new Float64Array(count*4);
+    const indices=data instanceof ColumnarData&&context.hitTesting?new Uint32Array(count):undefined;
     let i=0;
-    for (const p of series.data) if (p.y!==null) {
-      const y=context.y.map(p.y);
-      coordinates[i++]=context.x.map(p.x)-width/2;
+    function append(x:number,value:number):void {
+      const y=context.y.map(value);
+      coordinates[i++]=context.x.map(x)-width/2;
       coordinates[i++]=Math.min(y,base);
       coordinates[i++]=width;
       coordinates[i++]=Math.abs(y-base);
     }
-    return [{type:'rects',coordinates,color:context.style.fill,...nonNullIndices(series,context)}];
+    if(data instanceof ColumnarData){
+      for(let row=0;row<data.length;row++){
+        const y=data.yAt(row)!;
+        if(y===null)continue;
+        if(indices)indices[i/4]=row;
+        append(data.xAt(row)!,y);
+      }
+    }else for(const p of data)if(p.y!==null)append(p.x,p.y);
+    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:nonNullIndices(series,context))}];
   }
 };
 // Composition of built-in bars is a chart-level concern. Do not silently
