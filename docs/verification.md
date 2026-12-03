@@ -257,3 +257,7 @@
 # CI verification: alpha.46
 
 - 416/416 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47227615154). Seven of eight new acceptance tests failed against alpha.45 as intended. Comparative run 47227743071 confirmed exact geometry, independent Kahan endpoints and scalar query parity through 1m rows per prefix member. At 1m: small-tail model-update p50 857.2539 -> 0.8811 ms and additions 1979481 -> 295; full-size tail 1278.3977 -> 883.9557 ms; unordered prefix 868.6925 -> 496.0068 ms; truncate 773.3652 -> 0.2841 ms and additions 1979382 -> 0. First-member replacement regressed 1278.2852 -> 1325.0233 ms. Numeric buffer retention was unchanged in these cases. No drawing or peak RSS measurement.
+
+# CI verification: alpha.47
+
+- 423/423 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47228722664). Comparative run 47228822529 confirmed independent Kahan and geometry parity through three series of 1m rows each. Repeated preparation p50 ms alpha.46 -> alpha.47: aligned 1068.4997 -> 84.8839, shared 1118.6751 -> 86.2444; numeric Map gets and scalar X reads 2969073 -> 0. Shifted 1039.5162 -> 1092.9299, disjoint 1695.5080 -> 1861.6770, late mismatch 1198.9051 -> 1314.3825 regressed. Actual raster drawing and peak RSS not measured.
