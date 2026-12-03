@@ -307,7 +307,7 @@ function firstRetained(bucket:Uint32Array,base:number):number {
   while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(bucket[mid]!<base)lo=mid+1;else hi=mid;}
   return lo;
 }
-/** Native scatter disks retain their shape under a fixed geometry key.
+/** Native scatter and bubble disks retain their shape under a fixed geometry key.
  * FIFO deletion always removes a bucket prefix, and additions are ordered.
  * Each bucket owns its exact-size storage; no subview of a prior grid escapes. */
 function indexScatterStream(source:ColumnarData,targets:HitRange,plot:PlotRect,old?:ScatterStreamGrid):CachedGrid {

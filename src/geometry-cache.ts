@@ -11,7 +11,7 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
-  /** Grid storage strategy: Line, Step Line and Area share the line strategy. */
+  /** Grid strategy: contour series share line; invariant disks share scatter. */
   readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {
@@ -21,12 +21,12 @@ export interface CartesianBuild {
 }
 
 /** Snapshot scalar dependencies rather than retaining mutable option objects. */
-export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:ResolvedStyle,x:AxisView,y:AxisView,horizontal:boolean,hitTesting:boolean):readonly unknown[] {
+export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:ResolvedStyle,x:AxisView,y:AxisView,horizontal:boolean,hitTesting:boolean,bubbleDomain?:number):readonly unknown[] {
   return [series.data,definition,series.kind,series.baseline,series.step,series.sizeDomainMax,series.viewportCulling,
     series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,
     style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,
     x.kind,...x.fullDomain,...x.domain,...x.range,
-    y.kind,...y.fullDomain,...y.domain,...y.range,horizontal,hitTesting];
+    y.kind,...y.fullDomain,...y.domain,...y.range,horizontal,hitTesting,bubbleDomain];
 }
 export function sameGeometryKey(a:readonly unknown[],b:readonly unknown[]):boolean {
   return a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
