@@ -1,0 +1,108 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,RingBuffer,createRegistry,createChartEngine,buildScene,createHitIndex,SeriesRegistry,LinearScale} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
+import {BubbleHitRange} from '../dist/hit-storage.js';
+import {RowMask,collectRowSelection,compactRowSelection} from '../dist/row-mask.js';
+const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
+const cfg=(data,extra={},series={})=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind:'bubble',data,sizeDomainMax:30,...series}],...extra});
+const renderer=()=>({scene:undefined,fail:false,render(scene){if(this.fail)throw Error('device');this.scene=scene;},destroy(){}});
+function trace(fn){
+ const original=globalThis.Uint32Array,allocations=[];
+ globalThis.Uint32Array=new Proxy(original,{construct(target,args){const result=Reflect.construct(target,args,target);allocations.push(result.length);return result;}});
+ try{return {value:fn(),allocations};}finally{globalThis.Uint32Array=original;}
+}
+function check(selection,rows,length){
+ assert.equal(selection.sourceLength,length);assert.equal(selection.count,rows.length);
+ const words=Math.ceil(length/32),bitmapBytes=4*(words+Math.ceil(words/8)+1);
+ assert.equal(selection.byteLength,Math.min(rows.length*4,bitmapBytes));
+ for(let i=0;i<rows.length;i++)assert.equal(selection.rowAt(i),rows[i]);
+ for(let i=rows.length-1;i>=0;i--)assert.equal(selection.rowAt(i),rows[i]);
+ let count=0;for(let i=0;i<=length;i++){assert.equal(selection.rank(i),count);if(rows[count]===i)count++;}
+}
+function rangeOf(build){const range=build.hits.slice(0,build.hits.length);assert.ok(range instanceof BubbleHitRange);return range;}
+test('dense native cached Bubble builds selection directly without a full per-point uint32 allocation',()=>{
+ const n=100000,rows=Array.from({length:n},(_,i)=>({x:i%100,y:i%97===96?null:i%100,size:i%31})),data=columns(rows);
+ const registry=createRegistry();
+ for(const orientation of ['vertical','horizontal']){
+  const spec=cfg(data,{orientation}),{value:build,allocations}=trace(()=>buildCachedScene(spec,registry));
+  assert.ok(allocations.length>0&&allocations.every(size=>size<=Math.ceil(n/32)+1),JSON.stringify(allocations));
+  const range=rangeOf(build),expected=rows.flatMap((p,i)=>p.y===null||p.size===0?[]:[i]);
+  assert.ok(range.mask instanceof RowMask);check(range.mask,expected,n);
+  assert.deepEqual(build.scene,buildScene(spec));assert.deepEqual(build.scene,buildScene(cfg(rows,{orientation})));
+  assert.ok(build.scene.marks.every(mark=>!('pointIndices' in mark)));
+  const resized=trace(()=>buildCachedScene({...spec,width:900},registry,build));
+  assert.ok(resized.allocations.every(size=>size<=Math.ceil(n/32)+1));assert.deepEqual(resized.value.scene,buildScene({...spec,width:900}));
+ }
+});
+test('sparse and underflow selections choose minimum storage and preserve original rows',()=>{
+ const n=100000;
+ for(const underflow of [false,true]){
+  const rows=Array.from({length:n},(_,i)=>({x:i%100,y:i%97===96?null:i%100,size:i%10000===0?Number.MAX_VALUE:underflow?Number.MIN_VALUE:0})),data=columns(rows);
+  const spec=cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}),result=trace(()=>buildCachedScene(spec,createRegistry()));
+  const range=rangeOf(result.value),expected=rows.flatMap((p,i)=>p.y!==null&&p.size===Number.MAX_VALUE?[i]:[]);
+  assert.ok(!(range.mask instanceof RowMask));check(range.mask,expected,n);
+  if(!underflow)assert.ok(result.allocations.every(size=>size<=expected.length),JSON.stringify(result.allocations));
+  else assert.ok(result.allocations.every(size=>size<=Math.ceil(n/32)+1),JSON.stringify(result.allocations));
+  assert.deepEqual(result.value.scene,buildScene(spec));
+ }
+ for(const rows of [[],[{x:1,y:null,size:-1}],[{x:1,y:1,size:-0}],[{x:1,y:1,size:Number.MIN_VALUE}]]){
+  const spec=cfg(columns(rows),{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:Number.MIN_VALUE}}),b=buildCachedScene(spec,createRegistry());
+  assert.equal(b.hits.length,0);assert.deepEqual(b.scene,buildScene(spec));
+ }
+});
+test('adaptive ordered selection preserves rank/select across sparse and dense FIFO transitions',()=>{
+ let seed=0x5ca138;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+ for(let trial=0;trial<150;trial++){
+  const n=1+Math.floor(rand()*4000),rows=Array.from({length:n},(_,i)=>i).filter(()=>rand()<(trial%2?.005:.7));
+  const original=collectRowSelection(n,rows.length,add=>rows.forEach(add));check(original,rows,n);
+  const offset=Math.floor(rand()*(n+1)),retained=n-offset,length=retained+Math.floor(rand()*1000),tail=Array.from({length:length-retained},()=>rand()<(trial%2?.8:.005));
+  const next=compactRowSelection(original.advance(offset,retained,length,i=>tail[i-retained]));
+  const expected=rows.filter(i=>i>=offset).map(i=>i-offset).concat(tail.flatMap((v,i)=>v?[retained+i]:[]));
+  check(next,expected,length);check(original,rows,n);
+ }
+ for(const upper of [2,100]){
+  let add;const result=collectRowSelection(1000,upper,sink=>{add=sink;sink(3);});assert.throws(()=>add(4),/closed/);check(result,[3],1000);
+  assert.throws(()=>collectRowSelection(1000,upper,sink=>{sink(4);sink(4);}),/ordered/);
+  assert.throws(()=>collectRowSelection(1000,upper,sink=>sink(NaN)),/ordered/);
+ }
+ assert.throws(()=>collectRowSelection(100,0,add=>add(0)),/capacity/);
+ assert.throws(()=>collectRowSelection(100,101,()=>{}),/capacity/);
+});
+test('ring Bubble changes storage density without stale source indices or geometry',()=>{
+ const n=4096,ring=new RingBuffer(n);
+ ring.appendMany(Array.from({length:n},(_,i)=>({x:i%100,y:i%100,size:i===2000?30:0})));
+ const registry=createRegistry();let b=buildCachedScene(cfg(ring.snapshot()),registry);
+ const first=rangeOf(b);assert.ok(!(first.mask instanceof RowMask));
+ for(let i=0;i<3;i++){
+  ring.appendMany(Array.from({length:200},(_,j)=>({x:j%100,y:j%100,size:30})));
+  const spec=cfg(ring.snapshot());b=buildCachedScene(spec,registry,b);assert.deepEqual(b.scene,buildScene(spec));
+ }
+ assert.ok(rangeOf(b).mask instanceof RowMask);
+ for(let i=0;i<9;i++){
+  ring.appendMany(Array.from({length:500},(_,j)=>({x:j%100,y:j%100,size:j===499?30:0})));
+  const spec=cfg(ring.snapshot());b=buildCachedScene(spec,registry,b);assert.deepEqual(b.scene,buildScene(spec));
+ }
+ assert.ok(!(rangeOf(b).mask instanceof RowMask));assert.equal(first.rowAt(0),2000);
+});
+test('public registry and custom Bubble wrappers retain explicit mapping and defensive ownership',()=>{
+ const rows=[{x:10,y:20,size:30},{x:20,y:null,size:-1},{x:30,y:40,size:0},{x:40,y:50,size:15}],data=columns(rows);
+ const native=createRegistry().get('bubble');let raw;
+ const registry=new SeriesRegistry().register('bubble',{measure:native.measure,build(s,c){raw=native.build(s,c);return raw;}});
+ const spec=cfg(data),r=renderer(),chart=createChartEngine(spec,r,registry);
+ assert.ok(raw[0].pointIndices instanceof Uint32Array);assert.deepEqual([...raw[0].pointIndices],[0,3]);
+ const saved=chart.getScene();raw[0].coordinates.fill(0);raw[0].pointIndices.fill(0);
+ assert.deepEqual(chart.getScene(),saved);assert.deepEqual(saved,buildScene(spec));
+ chart.destroy();
+ const explicit=trace(()=>buildScene(spec));assert.ok(explicit.allocations.some(n=>n===2));
+ assert.deepEqual(explicit.value,buildScene(cfg(rows)));
+});
+test('direct selection is transactional for validation, renderer and projection failure',()=>{
+ const ring=new RingBuffer(3000);ring.appendMany(Array.from({length:3000},(_,i)=>({x:i%100,y:i%100,size:i%31})));
+ const r=renderer(),chart=createChartEngine(cfg(ring.snapshot()),r),saved=chart.getScene(),q=[300,200,100],hit=chart.hitTest(...q);
+ ring.append({x:20,y:30,size:31});assert.throws(()=>chart.update(cfg(ring.snapshot())),/exceeds/);
+ const changed=cfg(ring.snapshot(),{width:900},{sizeDomainMax:40});r.fail=true;assert.throws(()=>chart.update(changed),/device/);
+ assert.deepEqual(chart.getScene(),saved);assert.deepEqual(chart.hitTest(...q),hit);r.fail=false;chart.update(changed);assert.deepEqual(chart.getScene(),buildScene(changed));
+ const extreme=columns([{x:0,y:1,size:1},{x:Number.MAX_VALUE,y:2,size:1}]),bad=cfg(extreme,{xAxis:{domain:[0,Number.MAX_VALUE],viewport:[0,1e-300]}},{sizeDomainMax:1});
+ assert.throws(()=>chart.update(bad),/Unrepresentable viewport projection/);assert.deepEqual(chart.getScene(),buildScene(changed));chart.destroy();
+});

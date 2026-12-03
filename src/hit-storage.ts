@@ -3,7 +3,8 @@ import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
 import type {Circles} from './series.js';
-import {RowMask} from './row-mask.js';
+import {compactRowSelection,RowMask} from './row-mask.js';
+import type {RowSelection} from './row-mask.js';
 
 /** Internal indexed hit view. Only at() needs to construct public records. */
 export interface HitRange {
@@ -75,7 +76,7 @@ function mapHitRange(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32A
 export class BubbleHitRange implements HitRange {
   readonly length:number;
   readonly #coordinates:Float64Array;
-  constructor(private readonly data:ColumnarData,private readonly seriesId:string,mark:Circles,readonly mask:RowMask){
+  constructor(private readonly data:ColumnarData,private readonly seriesId:string,mark:Circles,readonly mask:RowSelection){
     if(mask.sourceLength!==data.length||mark.coordinates.length!==mask.count*3)throw new Error('Invalid native bubble mask');
     this.length=mask.count;this.#coordinates=mark.coordinates;
   }
@@ -96,7 +97,7 @@ export function bubbleHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:U
     const y=data.yAt(index);
     if(y===null||y===undefined)throw new RangeError('Pick mapping must reference a non-null point');
   });
-  return mask.count?new BubbleHitRange(data,seriesId,mark,mask):undefined;
+  return mask.count?new BubbleHitRange(data,seriesId,mark,compactRowSelection(mask)):undefined;
 }
 /** Packed unsampled native line/step-line/area hits: one record per run.
  * Intermediate step vertices and area polygons never enter the hit range. */

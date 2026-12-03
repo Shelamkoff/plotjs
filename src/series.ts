@@ -6,6 +6,8 @@ import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
 import {columnarBubbleSizes,validBubbleSize} from './bubble-size.js';
+import {collectRowSelection} from './row-mask.js';
+import type {RowSelection} from './row-mask.js';
 import type {SamplingOptions} from './sampling.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
@@ -169,6 +171,45 @@ export function bubbleExtent(series:SeriesSpec,previous?:ColumnarData):{max:numb
 export function bubbleRadius(size:number,rootDomain:number,radius:number):number {
   return radius*(Math.sqrt(size)/rootDomain);
 }
+/** Shared native projection; an internal row sink replaces the explicit
+ * pick mapping only when the cached scene requests compact provenance. */
+function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,count:number,select?:(row:number)=>void):Circles|undefined {
+  if(!count)return undefined;
+  const coordinates=new Float64Array(count*3);
+  let i=0;
+  const pointIndices=context.hitTesting&&!select?new Uint32Array(count):undefined;
+  const rootDomain=Math.sqrt(domain),maxRadius=context.style.radius;
+  function append(index:number,x:number,y:number,size:number):void {
+    const radius=bubbleRadius(size,rootDomain,maxRadius);
+    if(radius===0)return;
+    if(pointIndices)pointIndices[i/3]=index;
+    select?.(index);
+    coordinates[i++]=context.x.map(x);coordinates[i++]=context.y.map(y);coordinates[i++]=radius;
+  }
+  const data=series.data;
+  if(data instanceof ColumnarData){
+    for(let index=0;index<data.length;index++){
+      const y=data.yAt(index)!;
+      if(y===null)continue;
+      const size=data.sizeAt(index)!;
+      if(size!==0)append(index,data.xAt(index)!,y,size);
+    }
+  }else for(let index=0;index<data.length;index++){
+    const p=pointAt(data,index)!;
+    if(p.y!==null&&p.size!==0)append(index,p.x,p.y,p.size!);
+  }
+  return i?{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:i/3===pointIndices.length?pointIndices:pointIndices.slice(0,i/3)}:{})}:undefined;
+}
+/** Internal cached Bubble path, selected only for genuine native definitions
+ * and immutable columns. Never changes the public registry builder contract. */
+export function buildMaskedBubble(series:SeriesSpec,context:SeriesContext):{mark:Circles;selection:RowSelection}|undefined {
+  if(!(series.data instanceof ColumnarData))throw new TypeError('Expected immutable bubble source');
+  const {domain,count}=bubbleExtent(series);
+  if(!count)return undefined;
+  let mark:Circles|undefined;
+  const selection=collectRowSelection(series.data.length,count,add=>{mark=buildBubbleMark(series,context,domain,count,add);});
+  return mark?{mark,selection}:undefined;
+}
 const bubble:SeriesDefinition={
   measure(series,style){
     const {max,domain,count}=bubbleExtent(series);
@@ -176,32 +217,8 @@ const bubble:SeriesDefinition={
     return {xPadding:padding,yPadding:padding};
   },
   build(series,context){
-    const {domain,count}=bubbleExtent(series);
-    if(!count)return [];
-    const coordinates=new Float64Array(count*3);
-    let i=0;
-    const pointIndices=context.hitTesting?new Uint32Array(count):undefined;
-    const rootDomain=Math.sqrt(domain),maxRadius=context.style.radius;
-    function append(index:number,x:number,y:number,size:number):void {
-      // Preserve the exact operation order, including underflow behavior.
-      const radius=bubbleRadius(size,rootDomain,maxRadius);
-      if(radius===0)return;
-      if(pointIndices)pointIndices[i/3]=index;
-      coordinates[i++]=context.x.map(x);coordinates[i++]=context.y.map(y);coordinates[i++]=radius;
-    }
-    const data=series.data;
-    if(data instanceof ColumnarData){
-      for(let index=0;index<data.length;index++){
-        const y=data.yAt(index)!;
-        if(y===null)continue;
-        const size=data.sizeAt(index)!;
-        if(size!==0)append(index,data.xAt(index)!,y,size);
-      }
-    }else for(let index=0;index<data.length;index++){
-      const p=pointAt(data,index)!;
-      if(p.y!==null&&p.size!==0)append(index,p.x,p.y,p.size!);
-    }
-    return i?[{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:i/3===pointIndices.length?pointIndices:pointIndices.slice(0,i/3)}:{})}]:[];
+    const {domain,count}=bubbleExtent(series),mark=buildBubbleMark(series,context,domain,count);
+    return mark?[mark]:[];
   }
 };
 const scatter: SeriesDefinition = {

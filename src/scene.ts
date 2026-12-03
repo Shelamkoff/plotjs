@@ -5,12 +5,12 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, buildMaskedBubble, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,bubbleHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,BubbleHitRange,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -295,6 +295,17 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       if(extended){
         for(const mark of extended)marks.push(mark);
         if(extendedHits)mappedRanges.push(extendedHits);
+      }else if(mappedSource&&series.kind==='bubble'){
+        // Record ordered row membership during the one native projection.
+        // Registry/custom/standalone builders keep their explicit mappings.
+        const result=buildMaskedBubble(series,context);
+        if(result){
+          const copy=adoptNativeMark(result.mark);validateMark(copy);
+          if(copy.type!=='circles')throw new Error('Invalid native bubble mark');
+          if(horizontal)transpose(copy);
+          marks.push(copy);
+          mappedRanges.push(new BubbleHitRange(mappedSource,series.id,copy,result.selection));
+        }
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Native definitions allocate fresh buffers for every build. Extensions
         // may return borrowed/shared storage: retain defensive copy-before-validation.
@@ -302,7 +313,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         if(hitTesting&&runs===undefined){
           const mapping='pointIndices' in mark?mark.pointIndices:undefined;
           if(mappedSource){
-            const mapped=series.kind==='bubble'?bubbleHits(mappedSource,series.id,copy,mapping):ownedMappedHits(mappedSource,series.id,copy,mapping);
+            const mapped=ownedMappedHits(mappedSource,series.id,copy,mapping);
             if(mapped)mappedRanges.push(mapped);
           }else collectCartesianHits(targets,copy,mapping,series);
         }

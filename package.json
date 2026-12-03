@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.37",
+  "version": "0.1.0-alpha.38",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -57,7 +57,8 @@
     "benchmark:stream-area": "npm run build && node --expose-gc benchmarks/stream-area.mjs",
     "benchmark:stream-bubble": "npm run build && node --expose-gc benchmarks/stream-bubble.mjs",
     "benchmark:bubble-memory": "npm run build && node --expose-gc benchmarks/bubble-memory.mjs",
-    "benchmark:bubble-size-stream": "npm run build && node --expose-gc benchmarks/bubble-size-stream.mjs"
+    "benchmark:bubble-size-stream": "npm run build && node --expose-gc benchmarks/bubble-size-stream.mjs",
+    "benchmark:bubble-build": "npm run build && node --expose-gc benchmarks/bubble-build.mjs"
   },
   "engines": {
     "node": ">=22"

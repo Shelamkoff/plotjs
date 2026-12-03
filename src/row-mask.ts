@@ -1,6 +1,19 @@
 // Internal immutable rank/select bitmap for monotonically ordered source rows.
 // One bit per source row plus one uint32 prefix per 256 rows. No history links.
 const WORDS_PER_BLOCK=8;
+/** Internal ordered membership, independent of geometry and source lifetime. */
+export interface RowSelection {
+  readonly count:number;
+  readonly sourceLength:number;
+  readonly byteLength:number;
+  rank(row:number):number;
+  rowAt(ordinal:number):number;
+  advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowSelection;
+}
+function bitmapBytes(length:number):number {
+  const words=Math.ceil(length/32);
+  return 4*(words+Math.ceil(words/WORDS_PER_BLOCK)+1);
+}
 function popcount(value:number):number {
   let v=value-((value>>>1)&0x55555555);
   v=(v&0x33333333)+((v>>>2)&0x33333333);
@@ -9,7 +22,7 @@ function popcount(value:number):number {
 function lengthCheck(length:number):void {
   if(!Number.isInteger(length)||length<0||length>0xffffffff)throw new RangeError('Invalid row mask length');
 }
-export class RowMask {
+export class RowMask implements RowSelection {
   readonly #words:Uint32Array;
   readonly #prefix:Uint32Array;
   readonly count:number;
@@ -39,6 +52,19 @@ export class RowMask {
       validate?.(row);prior=row;
       const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
     }
+    return new RowMask(length,words);
+  }
+  /** Build directly from a synchronous ordered producer, without a dense
+   * temporary row mapping. The sink is closed before ownership transfers. */
+  static collect(length:number,produce:(add:(row:number)=>void)=>void):RowMask {
+    lengthCheck(length);
+    const words=new Uint32Array(Math.ceil(length/32));
+    let prior=-1,open=true;
+    try{produce(row=>{
+      if(!open)throw new Error('Row selection is closed');
+      if(!Number.isInteger(row)||row<=prior||row>=length)throw new RangeError('Invalid ordered row mapping');
+      prior=row;const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
+    });}finally{open=false;}
     return new RowMask(length,words);
   }
   /** Number of selected rows strictly before row. */
@@ -94,4 +120,59 @@ export class RowMask {
     }
     return new RowMask(length,words);
   }
+}
+
+/** Exact compact storage for sufficiently sparse ordered observations. */
+class SparseRows implements RowSelection {
+  readonly count:number;
+  constructor(readonly sourceLength:number,private readonly rows:Uint32Array){this.count=rows.length;}
+  get byteLength():number{return this.rows.byteLength;}
+  rank(row:number):number {
+    if(!Number.isInteger(row)||row<0||row>this.sourceLength)throw new RangeError('Invalid row rank');
+    let lo=0,hi=this.count;
+    while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(this.rows[mid]!<row)lo=mid+1;else hi=mid;}
+    return lo;
+  }
+  rowAt(ordinal:number):number {
+    if(!Number.isInteger(ordinal)||ordinal<0||ordinal>=this.count)throw new RangeError('Invalid row ordinal');
+    return this.rows[ordinal]!;
+  }
+  advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowSelection {
+    lengthCheck(length);
+    if(!Number.isInteger(offset)||!Number.isInteger(retained)||offset<0||retained<0||offset+retained!==this.sourceLength||retained>length)throw new RangeError('Invalid row mask overlap');
+    const first=this.rank(offset);
+    return collectRowSelection(length,this.count-first+length-retained,add=>{
+      for(let i=first;i<this.count;i++)add(this.rows[i]!-offset);
+      for(let i=retained;i<length;i++)if(visible(i))add(i);
+    });
+  }
+}
+/** Prefer the smaller retained representation. In the dense-to-sparse case,
+ * enumerate set bits only (no source scan); no borrowed bitmap escapes. */
+export function compactRowSelection(selection:RowSelection):RowSelection {
+  if(!(selection instanceof RowMask)||selection.count*4>=selection.byteLength)return selection;
+  const rows=new Uint32Array(selection.count);
+  for(let i=0;i<rows.length;i++)rows[i]=selection.rowAt(i);
+  return new SparseRows(selection.sourceLength,rows);
+}
+/** The positive-size count is an upper bound; radius underflow may lower
+ * actual visibility. Allocate a sparse buffer only when its upper bound
+ * is cheaper than a bitmap, and trim it if necessary. */
+export function collectRowSelection(length:number,upper:number,produce:(add:(row:number)=>void)=>void):RowSelection {
+  lengthCheck(length);
+  if(!Number.isInteger(upper)||upper<0||upper>length)throw new RangeError('Invalid row selection capacity');
+  if(upper*4>=bitmapBytes(length)){
+    const mask=RowMask.collect(length,produce);
+    if(mask.count>upper)throw new RangeError('Invalid row selection capacity');
+    return compactRowSelection(mask);
+  }
+  const rows=new Uint32Array(upper);
+  let count=0,prior=-1,open=true;
+  try{produce(row=>{
+    if(!open)throw new Error('Row selection is closed');
+    if(!Number.isInteger(row)||row<=prior||row>=length)throw new RangeError('Invalid ordered row mapping');
+    if(count===upper)throw new RangeError('Invalid row selection capacity');
+    prior=row;rows[count++]=row;
+  });}finally{open=false;}
+  return new SparseRows(length,count===upper?rows:rows.slice(0,count));
 }

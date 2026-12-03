@@ -7,7 +7,8 @@ import {areaPolygon,bubbleRadius,writeStep} from './series.js';
 import type {Circles,Dots,Polyline,Polygon,SeriesContext,StepMode} from './series.js';
 import {BubbleHitRange} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
-import type {RowMask} from './row-mask.js';
+import {compactRowSelection} from './row-mask.js';
+import type {RowSelection} from './row-mask.js';
 type LineMark=Polyline|Dots;
 type RunMark=LineMark|Polygon;
 /** Internal: reuse retained native line runs; no mutation of the committed frame.
@@ -176,11 +177,11 @@ export function tryExtendBubble(data:ColumnarData,key:readonly unknown[],old:Geo
     const size=source.sizeAt(index)!;
     return size===0?0:bubbleRadius(size,rootDomain,maxRadius);
   }
-  let removed=0,mask:RowMask|undefined;
+  let removed=0,mask:RowSelection|undefined;
   if(context.hitTesting){
     if(!(priorHits instanceof BubbleHitRange)||priorHits.length!==oldCount)return undefined;
     removed=priorHits.mask.rank(overlap.offset);
-    mask=priorHits.mask.advance(overlap.offset,overlap.count,data.length,i=>radiusAt(data,i)>0);
+    mask=compactRowSelection(priorHits.mask.advance(overlap.offset,overlap.count,data.length,i=>radiusAt(data,i)>0));
   }else{
     // No persistent hit mapping is needed when hit testing is disabled.
     for(let i=0;i<overlap.offset;i++)if(radiusAt(source,i)>0)removed++;
