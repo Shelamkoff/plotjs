@@ -3,6 +3,7 @@ import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './serie
 import { nonempty } from './theme.js';
 import {ColumnarData,columnarSummary,countNonNull} from './data.js';
 import type { ResolvedStyle } from './theme.js';
+import {StackTotals} from './stack-totals.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -10,16 +11,10 @@ interface ResolvedSeries {
   readonly definition: SeriesDefinition;
   readonly style: ResolvedStyle;
 }
-interface Accumulator {
-  positive: number;
-  positiveError: number;
-  negative: number;
-  negativeError: number;
-}
 interface Slot {
   readonly width: number;
   offset: number;
-  readonly totals: Map<number, Accumulator>;
+  readonly totals?:StackTotals;
 }
 interface SegmentBar {
   readonly kind:'segments';
@@ -33,14 +28,20 @@ interface GroupedColumnBar {
   readonly baseline:number;
   readonly count:number;
 }
-type PreparedBar=SegmentBar|GroupedColumnBar;
+interface StackedColumnBar {
+  readonly kind:'stacked-columns';
+  readonly slot:Slot;
+  readonly data:ColumnarData;
+  readonly endpoints:Float64Array; // from, to for each nonmissing row
+}
+type PreparedBar=SegmentBar|GroupedColumnBar|StackedColumnBar;
 
 // Only immutable sources qualify. Retain one flag/count per source, not a
 // Set of every X. Strict monotone columns require no uniqueness allocation.
-interface GroupedSummary {readonly duplicate:boolean;readonly count:number}
-const groupedSummaries=new WeakMap<ColumnarData,GroupedSummary>();
-function groupedSummary(data:ColumnarData):GroupedSummary {
-  const cached=groupedSummaries.get(data);if(cached)return cached;
+interface ComposedSummary {readonly duplicate:boolean;readonly count:number}
+const composedSummaries=new WeakMap<ColumnarData,ComposedSummary>();
+function composedSummary(data:ColumnarData):ComposedSummary {
+  const cached=composedSummaries.get(data);if(cached)return cached;
   let increasing=true,decreasing=true,duplicate=false;
   if(data.length>1){
     let previous=data.xAt(0)!;
@@ -61,7 +62,7 @@ function groupedSummary(data:ColumnarData):GroupedSummary {
     }
   }
   const summary=Object.freeze({duplicate,count:duplicate?0:countNonNull(data)});
-  groupedSummaries.set(data,summary);return summary;
+  composedSummaries.set(data,summary);return summary;
 }
 interface BarPlan {
   readonly bars: ReadonlyMap<string, PreparedBar>;
@@ -69,22 +70,10 @@ interface BarPlan {
   readonly yValues: ReadonlyMap<string, readonly number[]>;
 }
 
-// Kahan accumulation on nonnegative magnitudes, independently by sign.
-// A finite input whose cumulative binary64 sum overflows is rejected.
-function accumulate(total: Accumulator, value: number): readonly [number, number] {
-  const negative = value < 0;
-  const previous = negative ? total.negative : total.positive;
-  if (value === 0) return [previous, previous];
-  const adjusted = Math.abs(value) - (negative ? total.negativeError : total.positiveError);
-  const next = previous + adjusted;
-  if (!Number.isFinite(next)) throw new RangeError('Stack total must be finite (overflow)');
-  const error = (next - previous) - adjusted;
-  if (negative) {
-    total.negative = next; total.negativeError = error;
-    return [previous === 0 ? 0 : -previous, next === 0 ? 0 : -next];
-  }
-  total.positive = next; total.positiveError = error;
-  return [previous, next];
+function includeExtent(extents:Map<string,[number,number]>,axis:string,from:number,to:number):void {
+  const bounds=extents.get(axis);
+  if(bounds){bounds[0]=Math.min(bounds[0],from,to);bounds[1]=Math.max(bounds[1],from,to);}
+  else extents.set(axis,[Math.min(from,to),Math.max(from,to)]);
 }
 
 /** Cross-series composition before axis domains are established. Internal. */
@@ -113,12 +102,12 @@ export function prepareBars(
     if (slot) {
       if (slot.width !== style.barWidth) throw new RangeError('All bars in a stack must have the same width');
     } else {
-      slot = { width: style.barWidth, offset: 0, totals: new Map() };
+      slot = { width: style.barWidth, offset: 0, ...(mode==='stacked'?{totals:new StackTotals()}:{}) };
       axisSlots.set(key, slot); slots.push(slot);
     }
     const data=series.data;
     if(mode==='grouped'&&data instanceof ColumnarData){
-      const {duplicate,count}=groupedSummary(data);
+      const {duplicate,count}=composedSummary(data);
       if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
       if(count){
         const y=columnarSummary(data).y!;
@@ -132,41 +121,44 @@ export function prepareBars(
       bars.set(series.id,{kind:'grouped-columns',slot,data,baseline:base,count});
       continue;
     }
-    const seen = new Set<number>();
-    let count = 0;
-    function check(x:number,y:number|null):void {
-      if (seen.has(x)) throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
-      seen.add(x);
-      if (y !== null) count++;
-    }
     if(data instanceof ColumnarData){
-      for(let i=0;i<data.length;i++)check(data.xAt(i)!,data.yAt(i)!);
-    }else for(const point of data)check(point.x,point.y);
-    const segments = new Float64Array(count * 3);
-    let index = 0;
-    const totals=slot.totals;
-    function append(x:number,y:number):void {
-      let from = base, to = y;
-      if (mode === 'stacked') {
-        let total = totals.get(x);
-        if (!total) {
-          total = { positive: 0, positiveError: 0, negative: 0, negativeError: 0 };
-          totals.set(x, total);
-        }
-        [from, to] = accumulate(total, y);
-      }
-      segments[index++] = x; segments[index++] = from; segments[index++] = to;
-      const bounds = extents.get(axis);
-      if (bounds) { bounds[0] = Math.min(bounds[0], from, to); bounds[1] = Math.max(bounds[1], from, to); }
-      else extents.set(axis, [Math.min(from, to), Math.max(from, to)]);
-    }
-    if(data instanceof ColumnarData){
+      // Only stacked columns reach here. Keep exact source row order and
+      // retain just cumulative Y endpoints, not a duplicate copy of X.
+      const {duplicate,count}=composedSummary(data);
+      if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      const endpoints=new Float64Array(count*2),totals=slot.totals!;
+      let out=0;
       for(let i=0;i<data.length;i++){
         const y=data.yAt(i)!;
-        if(y!==null)append(data.xAt(i)!,y);
+        if(y===null)continue;
+        totals.append(data.xAt(i)!,y,endpoints,out);
+        includeExtent(extents,axis,endpoints[out]!,endpoints[out+1]!);
+        out+=2;
       }
-    }else for(const point of data)if(point.y!==null)append(point.x,point.y);
-    bars.set(series.id, { kind:'segments',slot,segments });
+      bars.set(series.id,{kind:'stacked-columns',slot,data,endpoints});
+      continue;
+    }
+    // Preserve mutable row preparation and validation order. These inputs
+    // are not cached or re-read for geometry after the layout pass.
+    const seen=new Set<number>();
+    let count=0;
+    for(const point of data){
+      const x=point.x,y=point.y;
+      if(seen.has(x))throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      seen.add(x);
+      if(y!==null)count++;
+    }
+    const segments=new Float64Array(count*3),totals=slot.totals;
+    let index=0;
+    for(const point of data)if(point.y!==null){
+      const x=point.x,y=point.y;
+      segments[index]=x;
+      if(totals)totals.append(x,y,segments,index+1);
+      else{segments[index+1]=base;segments[index+2]=y;}
+      includeExtent(extents,axis,segments[index+1]!,segments[index+2]!);
+      index+=3;
+    }
+    bars.set(series.id,{kind:'segments',slot,segments});
   }
   if (bars.size === 0) return undefined;
   if (extents.size === 0) return { bars, xPadding: 0, yValues: extents };
@@ -183,7 +175,7 @@ export function prepareBars(
     if (!Number.isFinite(next) || next <= span) throw new RangeError('Unrepresentable bar span');
     span = next;
     // The accumulation maps are scratch storage, not retained scene state.
-    slot.totals.clear();
+    slot.totals?.clear();
   }
   const half = span / 2;
   for (const slot of slots) slot.offset -= half;
@@ -212,6 +204,21 @@ export function buildComposedBar(bar: PreparedBar, context: SeriesContext, serie
       // Preserve the first actual row's x, baseline, y projection order.
       from??=context.y.map(baseline);
       const to=context.y.map(y);
+      writeComposedRect(coordinates,out,x,from,to,slot.width);
+      if(indices)indices[out/4]=i;
+      out+=4;
+    }
+    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})}];
+  }
+  if(bar.kind==='stacked-columns'){
+    const {data,endpoints}=bar,count=endpoints.length/2;
+    if(!count)return [];
+    const coordinates=new Float64Array(count*4),indices=context.hitTesting?new Uint32Array(count):undefined;
+    let out=0,endpoint=0;
+    for(let i=0;i<data.length;i++){
+      if(data.yAt(i)===null)continue;
+      const x=context.x.map(data.xAt(i)!)+slot.offset;
+      const from=context.y.map(endpoints[endpoint++]!),to=context.y.map(endpoints[endpoint++]!);
       writeComposedRect(coordinates,out,x,from,to,slot.width);
       if(indices)indices[out/4]=i;
       out+=4;

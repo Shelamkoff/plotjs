@@ -263,11 +263,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const key=cache&&(!prepared||grouped)&&series.data instanceof ColumnarData&&native
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain,grouped?.slot.offset):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
-    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter'||series.kind==='bar')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    const runSource=(key||prepared?.kind==='stacked-columns')&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter'||series.kind==='bar')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
     // Step Line and Area share Line's original-vertex hit shape transitions.
     const streamKind=series.kind==='scatter'||series.kind==='bubble'||series.kind==='bar'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
     const streamCandidate=series.kind==='bubble'?compactSource:runSource;
-    const streamSource=streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
+    const streamSource=key&&streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
     // retaining a separate compact descriptor for potentially every source row.
