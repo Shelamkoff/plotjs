@@ -249,3 +249,7 @@
 # CI verification: alpha.44
 
 - 399/399 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47224657988). Six of eight new acceptance tests failed against alpha.43 as intended. Comparative run 47224834798 confirmed exact geometry, independent Kahan endpoints and scalar query parity through three series of 1m rows each. Model-update p50 ms alpha.43 -> alpha.44: reuse 1527.0342 -> 0.2981; resize 1492.8679 -> 554.9780; replace 1671.0161 -> 1007.5933. Unchanged first-query p50 525.9325 -> 1.2843 ms. Unchanged composition append calls 2969073 -> 0; retained ArrayBuffers 243.40 -> 281.28 MiB in hit-enabled reuse. Endpoint caching deliberately retains extra memory. Actual raster drawing and peak RSS not measured.
+
+# CI verification: alpha.45
+
+- 408/408 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47225714258). Comparative run 47225852054 confirmed geometry and independent uniqueness/count parity through 1m rows. Grouped preparation p50 ms alpha.44 -> alpha.45 at 1m: ascending 7.4256 -> 0.2277, descending 6.2598 -> 0.2322, fragmented 9.3873 -> 0.0737. Monotone uniqueness reads 1000000 -> 101 per 100-row FIFO update; fragmented count Y reads 1000000 -> 200. Unordered input retains full validation. Stacked accumulation and projection still dominate; some stacked and unordered timings regressed. Actual raster drawing and peak RSS not measured.

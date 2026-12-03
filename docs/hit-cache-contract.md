@@ -20,3 +20,5 @@ Alpha.40: exact duplicate-run query acceleration. During the existing membership
 Alpha.42 makes native grouped immutable bars cacheable only after slot placement. The resolved offset is an additional scalar geometry dependency; stacked bars remain uncached. All other cache and stream compatibility rules still apply.
 
 Alpha.44 extends independent geometry/grid reuse to members of eligible fully immutable stacked compositions. The cumulative endpoint buffer identity and resolved slot offset are additional geometry dependencies; a changed group rebuilds its member endpoints. No stacked FIFO grid seed or independent streaming projection. The latest committed stack cache uses a conservative 64 MiB endpoint budget; mixed mutable and over-budget stacks retain uncached partitions.
+
+Alpha.46 preserves unchanged ordered stack-prefix endpoint identities when later members change or are removed. A prefix mark/grid is reusable only with the same full geometry key, including resolved slot offset and projection; changed suffixes do not receive independent FIFO seeds.

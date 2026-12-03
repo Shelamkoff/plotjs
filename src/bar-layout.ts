@@ -5,6 +5,7 @@ import {ColumnarData,columnarSummary} from './data.js';
 import {composedSummary} from './composed-summary.js';
 import type { ResolvedStyle } from './theme.js';
 import {StackTotals} from './stack-totals.js';
+import {restoreStackPrefix} from './stack-prefix.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -15,7 +16,7 @@ interface ResolvedSeries {
 interface Slot {
   readonly width: number;
   offset: number;
-  readonly totals?:StackTotals;
+  totals?:StackTotals;
 }
 interface SegmentBar {
   readonly kind:'segments';
@@ -55,10 +56,13 @@ export type StackCache=ReadonlyMap<string,StackComposition>;
 interface StackMemberPlan {
   readonly previous:StackMember|undefined;
   readonly members:StackMember[];
+  /** Source-row upper bound, only on the first changed member after a prefix. */
+  readonly resumeRows:number|undefined;
 }
 const STACK_CACHE_BYTES=64*1024*1024;
-/** Match complete visible ordered stacks without validating ahead of the
- * ordinary series loop. A mutable member excludes its entire stack.
+/** Match the unchanged ordered prefix of each visible stack without
+ * validating ahead of the ordinary series loop. A mutable member excludes
+ * its entire stack.
  * Budget using source lengths (upper bound on endpoint bytes), so no
  * uniqueness or value scan can move an error earlier in the sequence. */
 function planStackCache(definitions:readonly ResolvedSeries[],previous:StackCache):{next:StackCache;members:Map<string,StackMemberPlan>} {
@@ -82,11 +86,17 @@ function planStackCache(definitions:readonly ResolvedSeries[],previous:StackCach
     if(!immutable)continue;
     available-=bytes;
     const first=group[0]!.id,old=previous.get(first);
-    const reuse=old!==undefined&&old.axis===axis&&old.name===name&&old.members.length===group.length&&
-      group.every((s,i)=>s.id===old.members[i]!.id&&s.data===old.members[i]!.data);
+    let prefix=0;
+    if(old&&old.axis===axis&&old.name===name){
+      while(prefix<group.length&&prefix<old.members.length&&
+        group[prefix]!.id===old.members[prefix]!.id&&group[prefix]!.data===old.members[prefix]!.data)prefix++;
+    }
     const list:StackMember[]=[];
     next.set(first,{axis,name,members:list});
-    for(let i=0;i<group.length;i++)members.set(group[i]!.id,{previous:reuse?old.members[i]:undefined,members:list});
+    const suffixRows=prefix>0&&prefix<group.length?group.slice(prefix).reduce((sum,s)=>sum+s.data.length,0):undefined;
+    for(let i=0;i<group.length;i++)members.set(group[i]!.id,{
+      previous:i<prefix?old!.members[i]:undefined,members:list,resumeRows:i===prefix?suffixRows:undefined
+    });
   }
   return {next,members};
 }
@@ -117,6 +127,8 @@ export function prepareBars(
   const stacksByAxis = new Map<string, Map<string | undefined, Slot>>();
   const bars = new Map<string, PreparedBar>();
   const extents = new Map<string, [number, number]>();
+  // Candidate-local lookup closures never become part of a committed plan.
+  const prefixSeeds=new Map<Slot,(x:number)=>void>();
   for (const { series, definition, style } of definitions) {
     if (series.stack !== undefined && (mode !== 'stacked' || series.kind !== 'bar' || !isBuiltInBar(definition))) {
       throw new TypeError('Stack is only supported by built-in stacked bars');
@@ -163,12 +175,21 @@ export function prepareBars(
       const memberPlan=reuse?.members.get(series.id);
       let member=memberPlan?.previous;
       if(!member){
-        const endpoints=new Float64Array(count*2),totals=slot.totals!;
+        const endpoints=new Float64Array(count*2),totals=slot.totals??=new StackTotals();
+        if(memberPlan?.resumeRows!==undefined){
+          // Every reused prefix member has already passed this candidate's
+          // ordinary validation. Restore only scratch compensation state.
+          const seed=restoreStackPrefix(totals,memberPlan.members.map(m=>m.data),memberPlan.resumeRows);
+          if(seed)prefixSeeds.set(slot,seed);
+        }
+        const seed=prefixSeeds.get(slot);
         let out=0,min=Infinity,max=-Infinity;
         for(let i=0;i<data.length;i++){
           const y=data.yAt(i)!;
           if(y===null)continue;
-          totals.append(data.xAt(i)!,y,endpoints,out);
+          const x=data.xAt(i)!;
+          seed?.(x);
+          totals.append(x,y,endpoints,out);
           min=Math.min(min,endpoints[out]!,endpoints[out+1]!);
           max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
           out+=2;
