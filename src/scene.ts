@@ -10,12 +10,12 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
-import {tryExtendLine} from './stream-geometry.js';
+import {tryExtendLine,tryExtendScatter} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
@@ -250,8 +250,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
-    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
-    // Incremental stream geometry/grid compatibility remains Line-only.
+    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    // Scatter reuses geometry, but its dense disks retain the packed ordinary
+    // spatial grid. Incremental grid seeding remains Line-only.
     const streamSource=series.kind==='line'&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
@@ -267,8 +268,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
-      const extended=key&&old&&previous&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined
-        ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal):undefined;
+      const extend=series.kind==='scatter'?tryExtendScatter:series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined?tryExtendLine:undefined;
+      const extended=extend&&key&&old&&previous&&series.data instanceof ColumnarData
+        ?extend(series.data,key,old,previous.scene,context,horizontal):undefined;
       const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
       if(extended){
         for(const mark of extended)marks.push(mark);
@@ -285,7 +287,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         }
         marks.push(copy);
       }
-      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1):
+      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1)):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
