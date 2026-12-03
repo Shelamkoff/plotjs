@@ -5,7 +5,7 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
@@ -15,7 +15,7 @@ import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
-import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea} from './stream-geometry.js';
+import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
@@ -247,13 +247,17 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const geometry=new Map<string,GeometryEntry>();
   for(const {series,definition,style,plan} of definitions) {
     const prepared=barPlan?.bars.get(series.id),native=isBuiltInSeries(definition);
+    // Automatic Bubble normalization is data-dependent even when axes and
+    // maximum pixel padding do not change. Include the effective domain.
+    const bubbleDomain=cache&&native&&series.kind==='bubble'&&series.data instanceof ColumnarData?bubbleExtent(series).domain:undefined;
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
-      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
+      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
     const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
     // Step Line and Area share Line's original-vertex hit shape transitions.
-    const streamKind=series.kind==='scatter'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
-    const streamSource=streamKind&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
+    const streamKind=series.kind==='scatter'||series.kind==='bubble'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
+    const streamCandidate=series.kind==='bubble'?compactSource:runSource;
+    const streamSource=streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
     // retaining a separate compact descriptor for potentially every source row.
@@ -268,10 +272,13 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       for(let i=old.markStart;i<old.markEnd;i++)marks.push(previous!.scene.marks[i]!);
       if(hitTesting)range=previous!.hits!.slice(old.hitStart,old.hitEnd);
     }else{
-      let extended:readonly Mark[]|undefined;
+      let extended:readonly Mark[]|undefined,extendedMapping:Uint32Array|undefined;
       if(key&&old&&previous&&series.data instanceof ColumnarData){
         if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
-        else if(!series.viewportCulling&&series.sampling===undefined){
+        else if(series.kind==='bubble'&&bubbleDomain!==undefined){
+          const result=tryExtendBubble(series.data,key,old,previous.scene,context,horizontal,bubbleDomain,hitTesting?previous.hits?.slice(old.hitStart,old.hitEnd):undefined);
+          if(result){extended=[result.mark];extendedMapping=result.pointIndices;}
+        }else if(!series.viewportCulling&&series.sampling===undefined){
           if(series.kind==='line')extended=tryExtendLine(series.data,key,old,previous.scene,context,horizontal);
           else if(series.kind==='step-line')extended=tryExtendStepLine(series.data,key,old,previous.scene,context,horizontal,series.step??'after');
           else if(series.kind==='area')extended=tryExtendArea(series.data,key,old,previous.scene,context,horizontal,baseline(series));
@@ -280,6 +287,10 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
       if(extended){
         for(const mark of extended)marks.push(mark);
+        if(extendedMapping&&mappedSource){
+          const mapped=ownedMappedHits(mappedSource,series.id,extended[0]!,extendedMapping);
+          if(mapped)mappedRanges.push(mapped);
+        }
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Native definitions allocate fresh buffers for every build. Extensions
         // may return borrowed/shared storage: retain defensive copy-before-validation.

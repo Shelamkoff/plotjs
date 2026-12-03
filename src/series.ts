@@ -166,7 +166,8 @@ function columnarBubbleSizes(data:ColumnarData):BubbleSizeSummary {
   bubbleSizes.set(data,result);
   return result;
 }
-function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
+/** Internal: validated size domain, shared with the streaming builder. */
+export function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
   const explicit=series.sizeDomainMax;
   if(explicit!==undefined)positive(explicit);
   const data=series.data;
@@ -188,13 +189,14 @@ function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number}
   }
   return {max,domain:explicit??max,count};
 }
-function bubbleRadius(size:number,domain:number,radius:number):number {
-  return radius*(Math.sqrt(size)/Math.sqrt(domain));
+/** Internal: preserve binary64 evaluation order and underflow semantics. */
+export function bubbleRadius(size:number,rootDomain:number,radius:number):number {
+  return radius*(Math.sqrt(size)/rootDomain);
 }
 const bubble:SeriesDefinition={
   measure(series,style){
     const {max,domain,count}=bubbleExtent(series);
-    const padding=count?bubbleRadius(max,domain,style.radius):0;
+    const padding=count?bubbleRadius(max,Math.sqrt(domain),style.radius):0;
     return {xPadding:padding,yPadding:padding};
   },
   build(series,context){
@@ -206,7 +208,7 @@ const bubble:SeriesDefinition={
     const rootDomain=Math.sqrt(domain),maxRadius=context.style.radius;
     function append(index:number,x:number,y:number,size:number):void {
       // Preserve the exact operation order, including underflow behavior.
-      const radius=maxRadius*(Math.sqrt(size)/rootDomain);
+      const radius=bubbleRadius(size,rootDomain,maxRadius);
       if(radius===0)return;
       if(pointIndices)pointIndices[i/3]=index;
       coordinates[i++]=context.x.map(x);coordinates[i++]=context.y.map(y);coordinates[i++]=radius;

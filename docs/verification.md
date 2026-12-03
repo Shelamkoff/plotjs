@@ -205,3 +205,7 @@
 # CI verification: alpha.33
 
 - 324/324 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47188345092). Five of seven new acceptance tests fail against alpha.32 as intended. Comparative run 47188517509 confirmed geometry and scalar query parity through 1m Bubble rows. Model-update p50 ms alpha.32 -> alpha.33: reuse 100k 1.0156 -> 0.0455, 1m 9.2738 -> 0.2195; resize 100k 14.8242 -> 12.9857, 1m 139.7831 -> 125.6458; new source 100k 16.1010 -> 15.1045, 1m 156.8475 -> 146.1429. Some query timings increased; new source validation and changed geometry remain linear. No real drawing or peak-memory guarantee.
+
+# CI verification: alpha.34
+
+- 332/332 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47193172108). Four of eight new acceptance tests fail against alpha.33 as intended. Comparative run 47193401278 confirmed full geometry/query oracle parity through 1m Area rows. Update p50 ms alpha.33 -> alpha.34 (hits enabled): 100k continuous 15.1243 -> 1.8834; 100k gapped 14.7824 -> 0.3550; 1m continuous 138.8893 -> 11.8048; 1m gapped 130.5413 -> 1.9135. First query p50 at 1m gapped 62.3814 -> 1.1069. Retained JS heap and some snapshot timings increased; no real drawing or peak-memory guarantee.

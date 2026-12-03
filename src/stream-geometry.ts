@@ -3,8 +3,9 @@ import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
-import {areaPolygon,writeStep} from './series.js';
-import type {Dots,Polyline,Polygon,SeriesContext,StepMode} from './series.js';
+import {areaPolygon,bubbleRadius,writeStep} from './series.js';
+import type {Circles,Dots,Polyline,Polygon,SeriesContext,StepMode} from './series.js';
+import type {HitRange} from './hit-storage.js';
 type LineMark=Polyline|Dots;
 type RunMark=LineMark|Polygon;
 /** Internal: reuse retained native line runs; no mutation of the committed frame.
@@ -152,4 +153,58 @@ export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:Ge
     }
   }
   return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
+}
+
+interface ExtendedBubble {
+  readonly mark:Circles;
+  readonly pointIndices?:Uint32Array;
+}
+/** Native bubble hits are ordered and contain exactly the nonzero-radius
+ * observations. The effective size domain is part of the geometry key. */
+export function tryExtendBubble(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,domain:number,priorHits:HitRange|undefined):ExtendedBubble|undefined {
+  const source=old.key[0];
+  if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key)||domain<=0)return undefined;
+  const overlap=snapshotOverlap(source,data);
+  if(!overlap||overlap.offset+data.length-overlap.count>=Math.max(source.length,data.length)/2)return undefined;
+  const mark=previous.marks[old.markStart];
+  if(old.markEnd-old.markStart!==1||mark?.type!=='circles')return undefined;
+  const oldCount=mark.coordinates.length/3,rootDomain=Math.sqrt(domain),maxRadius=context.style.radius;
+  function radiusAt(source:ColumnarData,index:number):number {
+    if(source.yAt(index)===null)return 0;
+    const size=source.sizeAt(index)!;
+    return size===0?0:bubbleRadius(size,rootDomain,maxRadius);
+  }
+  let removed=0;
+  if(context.hitTesting){
+    if(!priorHits||priorHits.length!==oldCount)return undefined;
+    let hi=oldCount;
+    while(removed<hi){const mid=removed+Math.floor((hi-removed)/2);if(priorHits.rowAt(mid)<overlap.offset)removed=mid+1;else hi=mid;}
+  }else{
+    // No persistent hit mapping is needed when hit testing is disabled.
+    for(let i=0;i<overlap.offset;i++)if(radiusAt(source,i)>0)removed++;
+  }
+  const retained=oldCount-removed;
+  if(retained<=0)return undefined;
+  // Exact-size allocation, including cases where positive sizes underflow.
+  let added=0;
+  for(let i=overlap.count;i<data.length;i++)if(radiusAt(data,i)>0)added++;
+  const length=retained+added;
+  const pointIndices=context.hitTesting?new Uint32Array(length):undefined;
+  if(pointIndices){
+    for(let i=0;i<retained;i++)pointIndices[i]=priorHits!.rowAt(removed+i)-overlap.offset;
+  }
+  if(removed===0&&added===0)return {mark,...(pointIndices?{pointIndices}:{})};
+  const coordinates=new Float64Array(length*3);
+  coordinates.set(mark.coordinates.subarray(removed*3));
+  let out=retained*3;
+  for(let i=overlap.count;i<data.length;i++){
+    const radius=radiusAt(data,i);
+    if(radius===0)continue;
+    const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(radius))throw new RangeError('Nonfinite coordinate');
+    if(!Number.isFinite(x-radius)||!Number.isFinite(x+radius)||!Number.isFinite(y-radius)||!Number.isFinite(y+radius))throw new RangeError('Invalid circle extent');
+    if(pointIndices)pointIndices[out/3]=i;
+    coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;coordinates[out++]=radius;
+  }
+  return {mark:Object.freeze({type:'circles',coordinates,color:context.style.fill}),...(pointIndices?{pointIndices}:{})};
 }
