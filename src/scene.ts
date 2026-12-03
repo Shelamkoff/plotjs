@@ -10,7 +10,7 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,mappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -249,8 +249,14 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const prepared=barPlan?.bars.get(series.id);
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
-    const streamSource=key&&hitTesting&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined&&isRingSnapshot(series.data)?series.data:undefined;
-    const runs=streamSource?columnarSummary(streamSource).runs:undefined;
+    const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)?series.data:undefined;
+    const lineSource=key&&compactSource&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    const streamSource=lineSource&&isRingSnapshot(lineSource)?lineSource:undefined;
+    const runs=lineSource?columnarSummary(lineSource).runs:undefined;
+    // Keep an eager fallback for highly fragmented line-like data, rather than
+    // retaining a separate compact descriptor for potentially every source row.
+    const lineLike=series.kind==='line'||series.kind==='area'||series.kind==='step-line';
+    const mappedSource=compactSource&&runs===undefined&&(!lineLike||columnarSummary(compactSource).runs!==undefined)?compactSource:undefined;
     const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTesting&&runs===undefined?{hitTesting:true}:{})});
     const old=key&&previous?.geometry.get(series.id);
     const markStart=marks.length,hitStart=hitCount;
@@ -262,16 +268,23 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     }else{
       const extended=key&&old&&previous&&series.data instanceof ColumnarData&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined
         ?tryExtendLine(series.data,key,old,previous.scene,context,horizontal):undefined;
-      const targets:HitTarget[]=directHits??[];
+      const targets:HitTarget[]=directHits??[],mappedRanges:HitRange[]=[];
       if(extended){
         for(const mark of extended)marks.push(mark);
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
         // Validate the detached buffer rather than a potentially shared input view.
         const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
-        if(hitTesting&&runs===undefined)collectCartesianHits(targets,copy,'pointIndices' in mark?mark.pointIndices:undefined,series);
+        if(hitTesting&&runs===undefined){
+          const mapping='pointIndices' in mark?mark.pointIndices:undefined;
+          if(mappedSource){
+            const mapped=mappedHits(mappedSource,series.id,copy,mapping);
+            if(mapped)mappedRanges.push(mapped);
+          }else collectCartesianHits(targets,copy,mapping,series);
+        }
         marks.push(copy);
       }
-      if(hitTesting&&!directHits)range=streamSource&&runs!==undefined?lineHits(streamSource,series.id,runs,marks.slice(markStart)):arrayHits(targets);
+      if(hitTesting&&!directHits)range=lineSource&&runs!==undefined?lineHits(lineSource,series.id,runs,marks.slice(markStart)):
+        mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
     if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource}:{})});

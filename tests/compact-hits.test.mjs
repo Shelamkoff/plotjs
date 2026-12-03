@@ -63,3 +63,68 @@ test('internal hit slices preserve ordering and row addresses across partially i
  assert.throws(()=>lineHits(data,'a',[],scene.marks),/Invalid native line run count/);
  assert.throws(()=>lineHits(data,'a',[{start:0,end:2},{start:2,end:4}],scene.marks),/Invalid native line run/);
 });
+
+test('native columnar line and area variants materialize no rows until public access or a winning query',()=>{
+ const data=new ColumnarData({x:Float64Array.from({length:100},(_,i)=>i),y:Float64Array.from({length:100},(_,i)=>i%31===30?NaN:i%20),size:Float64Array.from({length:100},(_,i)=>i%2?-0:NaN)});
+ for(const kind of ['line','area'])for(const orientation of ['vertical','horizontal'])for(const options of [{},{sampling:{algorithm:'min-max',maxPointsPerSegment:8}},{sampling:{algorithm:'lttb',maxPointsPerSegment:8},viewportCulling:true}]){
+  const cfg=config(data,{orientation,xAxis:{domain:[0,100],viewport:[15,80]}},{kind,...options});
+  const r=recorder();let chart;
+  assert.equal(countReads(()=>{chart=createChartEngine(cfg,r);chart.getFrame();}),0);
+  const old=r.scene,fresh=buildScene(cfg),expected=createHitIndex(fresh);
+  for(const q of [[100,100,1000],[200,200,6],[350,150,Number.MAX_VALUE]])assert.ok(countReads(()=>assert.deepEqual(chart.hitTest(...q),expected.hitTest(...q)))<=1);
+  let hits;assert.equal(countReads(()=>{hits=old.hitTargets;}),fresh.hitTargets.length);
+  assert.deepEqual(hits,fresh.hitTargets);assert.equal(countReads(()=>assert.equal(old.hitTargets,hits)),0);
+  chart.update({...cfg,width:900});assert.deepEqual(chart.getScene(),buildScene({...cfg,width:900}));assert.deepEqual(old.hitTargets,fresh.hitTargets);chart.destroy();
+ }
+});
+test('all mapped built-ins preserve original row indices, physical geometry and tie order across updates',()=>{
+ const columns=(ys)=>new ColumnarData({x:Float64Array.of(10,20,30,40,50,60,70),y:Float64Array.from(ys),size:Float64Array.of(1,2,0,3,4,0,5)});
+ const data=columns([2,NaN,4,0,6,NaN,8]),next=columns([3,5,NaN,0,7,9,10]);
+ for(const orientation of ['vertical','horizontal'])for(const [kind,options] of [['step-line',{step:'before'}],['step-line',{step:'after'}],['step-line',{step:'middle',viewportCulling:true}],['scatter',{}],['bar',{}],['bubble',{}]]){
+  const cfg=d=>config(d,{orientation,xAxis:{domain:[0,100],viewport:[15,80]}},{kind,...options});
+  const r=recorder(),chart=createChartEngine(cfg(data),r),old=r.scene;
+  const prior=buildScene(cfg(data));
+  chart.update(cfg(next));const fresh=buildScene(cfg(next)),expected=createHitIndex(fresh);
+  for(const target of fresh.hitTargets){
+   const {x,y}=target.geometry;assert.deepEqual(chart.hitTest(x,y,0),expected.hitTest(x,y,0));
+  }
+  assert.deepEqual(chart.getScene(),fresh);assert.deepEqual(old.hitTargets,prior.hitTargets);
+  assert.deepEqual(r.scene.hitTargets.map(t=>t.source.pointIndex),fresh.hitTargets.map(t=>t.source.pointIndex));chart.destroy();
+ }
+});
+test('grouped and stacked immutable bars keep explicit source order without retaining stale composed geometry',()=>{
+ const columns=ys=>new ColumnarData({x:Float64Array.of(10,20,30,40),y:Float64Array.from(ys)});
+ const a={id:'a',kind:'bar',data:columns([3,NaN,4,0])},b={id:'b',kind:'bar',data:columns([4,5,NaN,-1])};
+ for(const barLayout of ['grouped','stacked'])for(const orientation of ['vertical','horizontal']){
+  const cfg=series=>config(a.data,{series,barLayout,orientation,yAxis:{domain:[-10,20]}});
+  const r=recorder(),chart=createChartEngine(cfg([a,b]),r),old=r.scene;
+  const next=cfg([{...b,data:columns([5,2,3,0])},a]);chart.update(next);const fresh=buildScene(next),expected=createHitIndex(fresh);
+  assert.equal(countReads(()=>{for(const t of fresh.hitTargets){const {x,y}=t.geometry;assert.deepEqual(chart.hitTest(x,y,5),expected.hitTest(x,y,5));}})<=fresh.hitTargets.length,true);
+  assert.equal(countReads(()=>assert.deepEqual(r.scene.hitTargets,fresh.hitTargets)),fresh.hitTargets.length);
+  assert.deepEqual(old.hitTargets,buildScene(cfg([a,b])).hitTargets);chart.destroy();
+ }
+});
+test('mapped range copies mappings, drops only sentinel vertices, validates rows and agrees with eager collection',async()=>{
+ const {mappedHits}=await import('../dist/hit-storage.js'),{collectCartesianHits}=await import('../dist/hit.js');
+ const data=new ColumnarData({x:Float64Array.of(1,2,3),y:Float64Array.of(-0,NaN,3),size:Float64Array.of(NaN,1,-0)});
+ const mark={type:'polyline',coordinates:Float64Array.of(0,0,1,1,2,2,3,3,4,4,5,5),color:'red',lineWidth:1};
+ const mapping=Uint32Array.of(0xffffffff,2,0xffffffff,0,2,0xffffffff),expected=[];
+ collectCartesianHits(expected,mark,mapping,{id:'x',kind:'step-line',data});
+ let range;assert.equal(countReads(()=>{range=mappedHits(data,'x',mark,mapping);}),0);
+ mapping.fill(0xffffffff);
+ assert.equal(range.length,3);assert.equal(countReads(()=>{for(let i=0;i<range.length;i++){assert.deepEqual(range.geometryAt(i),expected[i].geometry);assert.equal(range.rowAt(i),expected[i].source.pointIndex);}}),0);
+ assert.deepEqual(Array.from({length:range.length},(_,i)=>range.at(i)),expected);
+ for(const target of Array.from({length:range.length},(_,i)=>range.at(i)))for(const object of [target,target.source,target.source.point,target.geometry])assert.ok(Object.isFrozen(object));
+ assert.equal(mappedHits(data,'x',mark,mapping),undefined);
+ assert.throws(()=>mappedHits(data,'x',mark,Uint32Array.of(0)),/Invalid pointIndices/);
+ for(const bad of [1,3]){const m=new Uint32Array(6).fill(0xffffffff);m[0]=bad;assert.throws(()=>mappedHits(data,'x',mark,m),/non-null point/);}
+});
+test('custom columnar mappings remain eager and detached, including mutable callback mappings',()=>{
+ const data=new ColumnarData({x:Float64Array.of(1,2),y:Float64Array.of(3,4)});
+ const mapping=Uint32Array.of(1),registry=createRegistry().register('custom-column',{build(s,c){return [{type:'dots',coordinates:Float64Array.of(c.x.map(1),c.y.map(3)),pointIndices:mapping,radius:2,color:'red'}];}});
+ const r=recorder(),cfg=config(data,{}, {kind:'custom-column'});let chart;
+ assert.ok(countReads(()=>{chart=createChartEngine(cfg,r,registry);})>=1);
+ const old=r.scene;mapping[0]=0;
+ assert.equal(old.hitTargets[0].source.pointIndex,1);chart.update(cfg);
+ assert.equal(r.scene.hitTargets[0].source.pointIndex,0);assert.equal(old.hitTargets[0].source.pointIndex,1);chart.destroy();
+});

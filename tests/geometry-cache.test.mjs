@@ -8,13 +8,13 @@ const spec=(series,extra={})=>({width:640,height:360,xAxis:{domain:[0,10]},yAxis
 function recorder(){return {scene:undefined,fail:false,render(scene){this.scene=scene;if(this.fail)throw Error('render failed');},destroy(){}};}
 function equivalent(chart,next,registry){assert.deepEqual(chart.getScene(),buildScene(next,registry));}
 
-test('unchanged independent series reuse the committed mark and hit objects',()=>{
+test('unchanged independent series reuse committed marks and hit values',()=>{
  const a=line('a',columns()),b=line('b',columns([4,5,6])),initial=spec([a,b]);
  const renderer=recorder(),chart=createChartEngine(initial,renderer),old=renderer.scene;
  const next=spec([a,{...b,data:columns([5,6,7])}]);
  chart.update(next);const fresh=renderer.scene;
  assert.equal(fresh.marks[0],old.marks[0]);assert.notEqual(fresh.marks[1],old.marks[1]);
- assert.equal(fresh.hitTargets[0],old.hitTargets[0]);assert.notEqual(fresh.hitTargets[3],old.hitTargets[3]);equivalent(chart,next);
+ assert.deepEqual(fresh.hitTargets[0],old.hitTargets[0]);assert.notDeepEqual(fresh.hitTargets[3],old.hitTargets[3]);equivalent(chart,next);
  const snapshot=chart.getScene();snapshot.marks[0].coordinates.fill(0);chart.update(next);
  assert.equal(renderer.scene.marks[0],fresh.marks[0]);equivalent(chart,next);chart.destroy();
 });

@@ -1,6 +1,7 @@
 import type {ColumnarData} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
+import {NO_POINT} from './series.js';
 
 /** Internal indexed hit view. Only at() needs to construct public records. */
 export interface HitRange {
@@ -20,6 +21,43 @@ function upperBound(ends:readonly number[],index:number):number {
   let lo=0,hi=ends.length;
   while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(ends[mid]!<=index)lo=mid+1;else hi=mid;}
   return lo;
+}
+/** Validated built-in pick mappings over owned columns and committed marks.
+ * Store one row index per target and a vertex index only for sparse mappings. */
+export function mappedHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32Array|undefined):HitRange|undefined {
+  if(mapping===undefined)return undefined;
+  if(mark.type==='polygon'||mark.type==='sector')throw new TypeError('Unsupported pick mapping');
+  const stride=mark.type==='rects'?4:mark.type==='circles'?3:2,c=mark.coordinates;
+  if(!(mapping instanceof Uint32Array)||mapping.length!==c.length/stride)throw new TypeError('Invalid pointIndices');
+  const indices=new Uint32Array(mapping);
+  let length=0;
+  for(const index of indices){
+    if(index===NO_POINT)continue;
+    const y=data.yAt(index);
+    if(y===null||y===undefined)throw new RangeError('Pick mapping must reference a non-null point');
+    length++;
+  }
+  if(length===0)return undefined;
+  let rows=indices,vertices:Uint32Array|Float64Array|undefined;
+  if(length!==indices.length){
+    rows=new Uint32Array(length);
+    vertices=indices.length<=0xffffffff?new Uint32Array(length):new Float64Array(length);
+    for(let i=0,j=0;i<indices.length;i++){
+      const index=indices[i]!;
+      if(index===NO_POINT)continue;
+      rows[j]=index;vertices[j++]=i;
+    }
+  }
+  function geometryAt(i:number):HitGeometry {
+    const j=(vertices?vertices[i]!:i)*stride,x=c[j]!,y=c[j+1]!;
+    return mark.type==='rects'?{kind:'rect',x,y,width:c[j+2]!,height:c[j+3]!}:
+      mark.type==='circles'?{kind:'circle',x,y,radius:c[j+2]!}:
+      mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
+  }
+  return {length,rowAt:i=>rows[i]!,geometryAt,at(i){
+    const pointIndex=rows[i]!;
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
+  }};
 }
 /** Packed unsampled native line hits: one record per run, not per vertex. */
 export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
