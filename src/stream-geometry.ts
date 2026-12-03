@@ -48,3 +48,42 @@ export function tryExtendLine(data:ColumnarData,key:readonly unknown[],old:Geome
   }
   return marks;
 }
+
+/** Count visible row ordinals, not logical rows; gaps never occupy a vertex. */
+function runCounts(runs:readonly {readonly start:number;readonly end:number}[],cutoff:number):{total:number;before:number} {
+  let total=0,before=0;
+  for(const {start,end} of runs){
+    total+=end-start;before+=Math.max(0,Math.min(end,cutoff)-start);
+  }
+  return {total,before};
+}
+/** Native scatter has one dense dot buffer in original nonmissing-row order.
+ * Copy the surviving suffix and project only the newly appended nonmissing rows.
+ * The old mark can be reused if only missing rows entered/left the window. */
+export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly Dots[]|undefined {
+  const source=old.key[0];
+  if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
+  const overlap=snapshotOverlap(source,data);
+  if(!overlap)return undefined;
+  const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
+  if(oldRuns===undefined||runs===undefined)return undefined;
+  const prior=runCounts(oldRuns,overlap.offset),current=runCounts(runs,overlap.count);
+  if(old.markEnd-old.markStart!==(prior.total===0?0:1))return undefined;
+  if(prior.total-prior.before!==current.before)return undefined;
+  if(current.total===0)return [];
+  if(current.before===0)return undefined;
+  const mark=previous.marks[old.markStart];
+  if(mark?.type!=='dots'||mark.coordinates.length!==prior.total*2)return undefined;
+  if(prior.before===0&&current.before===current.total&&prior.total===current.total)return [mark];
+  const coordinates=new Float64Array(current.total*2);
+  coordinates.set(mark.coordinates.subarray(prior.before*2));
+  let out=current.before*2;
+  for(const {start,end} of runs){
+    for(let i=Math.max(start,overlap.count);i<end;i++){
+      const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+      if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+      coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;
+    }
+  }
+  return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
+}

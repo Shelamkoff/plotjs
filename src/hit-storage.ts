@@ -92,6 +92,32 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
   }
   return {length,rowAt,geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};
 }
+/** Scatter packs all nonmissing rows into one mark. Row spans rebase source
+ * indices without allocating or rewriting a per-point mapping on each frame. */
+export function scatterHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
+  let length=0;
+  const ends=runs.map(run=>length+=run.end-run.start);
+  if(length===0){
+    if(marks.length!==0)throw new Error('Invalid native scatter run count');
+    return arrayHits([]);
+  }
+  const mark=marks[0];
+  if(marks.length!==1||mark?.type!=='dots'||mark.coordinates.length!==length*2)throw new Error('Invalid native scatter geometry');
+  const coordinates=mark.coordinates,radius=mark.radius;
+  let last=0;
+  function rowAt(i:number):number {
+    if(!(i>=(ends[last-1]??0)&&i<ends[last]!))last=upperBound(ends,i);
+    return runs[last]!.start+i-(ends[last-1]??0);
+  }
+  // Geometry lookup does not need to locate the source run.
+  function geometryAt(i:number):HitGeometry {
+    return {kind:'circle',x:coordinates[i*2]!,y:coordinates[i*2+1]!,radius};
+  }
+  return {length,rowAt,geometryAt,at(i){
+    const pointIndex=rowAt(i);
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
+  }};
+}
 function windowHits(range:HitRange,start:number,end:number):HitRange {
   if(start===0&&end===range.length)return range;
   return {length:end-start,at:i=>range.at(start+i),geometryAt:i=>range.geometryAt(start+i),rowAt:i=>range.rowAt(start+i)};
