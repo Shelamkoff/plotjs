@@ -10,12 +10,12 @@ import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,BubbleHitRange,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
-import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble} from './stream-geometry.js';
+import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble,tryExtendBar} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
@@ -260,9 +260,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
-    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter'||series.kind==='bar')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
     // Step Line and Area share Line's original-vertex hit shape transitions.
-    const streamKind=series.kind==='scatter'||series.kind==='bubble'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
+    const streamKind=series.kind==='scatter'||series.kind==='bubble'||series.kind==='bar'?'scatter':series.kind==='line'||series.kind==='step-line'||series.kind==='area'?'line':undefined;
     const streamCandidate=series.kind==='bubble'?compactSource:runSource;
     const streamSource=streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
@@ -282,6 +282,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       let extended:readonly Mark[]|undefined,extendedHits:HitRange|undefined;
       if(key&&old&&previous&&series.data instanceof ColumnarData){
         if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
+        else if(series.kind==='bar')extended=tryExtendBar(series.data,key,old,previous.scene,context,horizontal,baseline(series));
         else if(series.kind==='bubble'&&bubbleDomain!==undefined){
           const result=tryExtendBubble(series.data,key,old,previous.scene,context,horizontal,bubbleDomain,hitTesting?previous.hits?.slice(old.hitStart,old.hitEnd):undefined,series.id);
           if(result){extended=[result.mark];extendedHits=result.hits;}
@@ -319,7 +320,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         }
         marks.push(copy);
       }
-      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area')):
+      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):series.kind==='bar'?barHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area')):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}

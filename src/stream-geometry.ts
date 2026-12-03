@@ -3,8 +3,8 @@ import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
-import {areaPolygon,bubbleRadius,writeStep} from './series.js';
-import type {Circles,Dots,Polyline,Polygon,SeriesContext,StepMode} from './series.js';
+import {areaPolygon,bubbleRadius,validateMark,writeBarRect,writeStep} from './series.js';
+import type {Circles,Dots,Polyline,Polygon,Rects,SeriesContext,StepMode} from './series.js';
 import {BubbleHitRange} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import {compactRowSelection} from './row-mask.js';
@@ -127,10 +127,18 @@ function runCounts(runs:readonly {readonly start:number;readonly end:number}[],c
   }
   return {total,before};
 }
-/** Native scatter has one dense dot buffer in original nonmissing-row order.
- * Copy the surviving suffix and project only the newly appended nonmissing rows.
- * The old mark can be reused if only missing rows entered/left the window. */
+/** Dense native marks have one primitive per nonmissing observation. */
 export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly Dots[]|undefined {
+  return extendDense(data,key,old,previous,context,horizontal,'dots');
+}
+/** Only independent (overlay) native bars may use this path. A composed
+ * bar's position/extent depends on other series and is not independent. */
+export function tryExtendBar(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,base:number):readonly Rects[]|undefined {
+  return extendDense(data,key,old,previous,context,horizontal,'rects',base);
+}
+function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'dots'):readonly Dots[]|undefined;
+function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'rects',base:number):readonly Rects[]|undefined;
+function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'dots'|'rects',base?:number):readonly (Dots|Rects)[]|undefined {
   const source=old.key[0];
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
@@ -142,20 +150,41 @@ export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:Ge
   if(prior.total-prior.before!==current.before)return undefined;
   if(current.total===0)return [];
   if(current.before===0)return undefined;
-  const mark=previous.marks[old.markStart];
-  if(mark?.type!=='dots'||mark.coordinates.length!==prior.total*2)return undefined;
+  const mark=previous.marks[old.markStart],stride=kind==='dots'?2:4;
+  if(mark?.type!==kind||mark.coordinates.length!==prior.total*stride)return undefined;
   if(prior.before===0&&current.before===current.total&&prior.total===current.total)return [mark];
-  const coordinates=new Float64Array(current.total*2);
-  coordinates.set(mark.coordinates.subarray(prior.before*2));
-  let out=current.before*2;
+  const coordinates=new Float64Array(current.total*stride);
+  coordinates.set(mark.coordinates.subarray(prior.before*stride));
+  let out=current.before*stride;
+  if(kind==='dots'){
+    for(const {start,end} of runs){
+      for(let i=Math.max(start,overlap.count);i<end;i++){
+        const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+        if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
+        coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;
+      }
+    }
+    return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
+  }
+  const projectedBase=context.y.map(base!),width=context.style.barWidth,tail=out;
   for(const {start,end} of runs){
     for(let i=Math.max(start,overlap.count);i<end;i++){
-      const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
-      if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
-      coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;
+      const y=context.y.map(data.yAt(i)!);
+      writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase,width);
+      out+=4;
     }
   }
-  return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
+  // Old physical rectangles are already validated. Check only the new
+  // logical suffix, using the same validation as the fresh native builder.
+  if(tail<out){
+    validateMark({type:'rects',coordinates:coordinates.subarray(tail),color:context.style.fill});
+    if(horizontal)for(let i=tail;i<out;i+=4){
+      const x=coordinates[i]!,w=coordinates[i+2]!;
+      coordinates[i]=coordinates[i+1]!;coordinates[i+1]=x;
+      coordinates[i+2]=coordinates[i+3]!;coordinates[i+3]=w;
+    }
+  }
+  return [Object.freeze({type:'rects',coordinates,color:context.style.fill})];
 }
 
 interface ExtendedBubble {

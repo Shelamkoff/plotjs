@@ -281,6 +281,14 @@ const area: SeriesDefinition = {
     return marks;
   }
 };
+/** Internal: the exact logical rectangle arithmetic shared by fresh and FIFO
+ * overlay bars. Keep zero-height bars and preserve the original operation order. */
+export function writeBarRect(coordinates:Float64Array,out:number,x:number,y:number,base:number,width:number):void {
+  coordinates[out]=x-width/2;
+  coordinates[out+1]=Math.min(y,base);
+  coordinates[out+2]=width;
+  coordinates[out+3]=Math.abs(y-base);
+}
 const bar: SeriesDefinition = {
   measure(series,style) {
     const m=baselineMeasure(series);
@@ -295,10 +303,8 @@ const bar: SeriesDefinition = {
     let i=0;
     function append(x:number,value:number):void {
       const y=context.y.map(value);
-      coordinates[i++]=context.x.map(x)-width/2;
-      coordinates[i++]=Math.min(y,base);
-      coordinates[i++]=width;
-      coordinates[i++]=Math.abs(y-base);
+      writeBarRect(coordinates,i,context.x.map(x),y,base,width);
+      i+=4;
     }
     if(data instanceof ColumnarData){
       for(let row=0;row<data.length;row++){

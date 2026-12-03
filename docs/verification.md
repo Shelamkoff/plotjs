@@ -229,3 +229,7 @@
 # CI verification: alpha.39
 
 - 361/361 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47207559519). Comparative run 47207611718 checked all five streaming kinds and exact membership/query parity through 1m rows. First-query-after-update p50 ms alpha.38 -> alpha.39 at 1m with gaps: Line 1.5532 -> 1.2780; Step Line 1.1745 -> 1.2816; Area 1.3949 -> 0.8252; Scatter 4.2030 -> 3.4837; Bubble 2.1529 -> 2.0715. Dense coincident Line zero-distance first query 200.0651 -> 0.8862 ms, warm p50 144.3121 -> 0.0038. Retained JS heap + ArrayBuffers at 1m gapped Line 78.23 -> 73.11 MiB, Step Line 107.88 -> 103.55, Area 93.69 -> 88.61. Some cold builds, first/warm queries and small cases regressed. Actual raster drawing and peak RSS not measured.
+
+# CI verification: alpha.40
+
+- 369/369 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47217195220). An initial read-count fixture accidentally counted oracle materialization; corrected without production changes. Comparative run 47217248855 confirmed exact scalar query parity through 1m rows. Dense nonzero streaming first-query p50 ms alpha.39 -> alpha.40: Line 121.9667 -> 1.4613, Scatter 412.7468 -> 4.4592, Bubble 386.3974 -> 5.6741. Warm Line 113.5105 -> 0.0034 ms; geometry reads 1000000 -> 1. Noncontiguous alternating Line retains a full scan (warm p50 122.4014 -> 123.3956 ms). Some cold builds and grouped/spread first queries regressed. Actual raster drawing and peak RSS not measured.

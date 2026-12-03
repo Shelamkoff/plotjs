@@ -11,7 +11,7 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
-  /** Shared packed grid: contour vertices may change singleton shape, disks do not. */
+  /** Shared packed grid: contours may change singleton shape; disks and independent bars are invariant. */
   readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {

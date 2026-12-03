@@ -389,11 +389,13 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     let seen:Set<number>|undefined;
     const multipleCells=l!==r||t!==b;
     function consider(ordinal:number,mayRepeat:boolean):void {
+      const dedup=mayRepeat&&multipleCells;
+      if(dedup&&seen?.has(ordinal))return;
       const i=ordinal-base,g=targets.geometryAt(i);
-      // Line singleton dots and scatter disks may occupy multiple buckets.
-      // Deduplicate lazily, never allocate a full-length stamp buffer per frame.
-      if(mayRepeat&&multipleCells&&g.kind==='circle'){
-        seen??=new Set();if(seen.has(ordinal))return;seen.add(ordinal);
+      // Disks and rectangles may occupy multiple buckets. A point cannot.
+      // Deduplicate before repeated geometry reads; no full-length stamp array.
+      if(dedup&&g.kind!=='point'){
+        seen??=new Set();seen.add(ordinal);
       }
       const d=distance(x,y,g);
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}

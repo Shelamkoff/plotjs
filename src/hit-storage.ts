@@ -131,24 +131,32 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
 /** Scatter packs all nonmissing rows into one mark. Row spans rebase source
  * indices without allocating or rewriting a per-point mapping on each frame. */
 export function scatterHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
+  return denseRunHits(data,seriesId,runs,marks,'dots','scatter');
+}
+/** Overlay bars have exactly one rectangle per nonmissing source row,
+ * including zero-height/width bars. No per-primitive pick mapping needed. */
+export function barHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
+  return denseRunHits(data,seriesId,runs,marks,'rects','bar');
+}
+function denseRunHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[],kind:'dots'|'rects',name:string):HitRange {
   let length=0;
   const ends=runs.map(run=>length+=run.end-run.start);
   if(length===0){
-    if(marks.length!==0)throw new Error('Invalid native scatter run count');
+    if(marks.length!==0)throw new Error('Invalid native '+name+' run count');
     return arrayHits([]);
   }
-  const mark=marks[0];
-  if(marks.length!==1||mark?.type!=='dots'||mark.coordinates.length!==length*2)throw new Error('Invalid native scatter geometry');
-  const coordinates=mark.coordinates,radius=mark.radius;
+  const mark=marks[0],stride=kind==='dots'?2:4;
+  if(marks.length!==1||mark?.type!==kind||mark.coordinates.length!==length*stride)throw new Error('Invalid native '+name+' geometry');
+  const coordinates=mark.coordinates;
   let last=0;
   function rowAt(i:number):number {
     if(!(i>=(ends[last-1]??0)&&i<ends[last]!))last=upperBound(ends,i);
     return runs[last]!.start+i-(ends[last-1]??0);
   }
   // Geometry lookup does not need to locate the source run.
-  function geometryAt(i:number):HitGeometry {
-    return {kind:'circle',x:coordinates[i*2]!,y:coordinates[i*2+1]!,radius};
-  }
+  const geometryAt=mark.type==='dots'
+    ?(i:number):HitGeometry=>({kind:'circle',x:coordinates[i*2]!,y:coordinates[i*2+1]!,radius:mark.radius})
+    :(i:number):HitGeometry=>({kind:'rect',x:coordinates[i*4]!,y:coordinates[i*4+1]!,width:coordinates[i*4+2]!,height:coordinates[i*4+3]!});
   return {length,rowAt,geometryAt,at(i){
     const pointIndex=rowAt(i);
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
