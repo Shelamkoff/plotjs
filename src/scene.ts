@@ -206,6 +206,13 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   for(const [id,extra] of barPlan?.yValues??[]) for(const value of extra)plans.get(id)!.extraValues.push(value);
   for(const {series,definition,style,plan} of definitions) {
     if(barPlan?.bars.has(series.id))continue;
+    // Size metadata depends only on immutable Y/size rows, not axes, style or
+    // the effective domain. Prime from the last committed compatible source
+    // before native Bubble measurement; never trust a custom kind by name.
+    if(previous&&series.kind==='bubble'&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)){
+      const source=previous.geometry.get(series.id)?.key[0];
+      if(source instanceof ColumnarData&&source!==series.data)bubbleExtent(series,source);
+    }
     const m=definition.measure?.(series,style);
     if(!m) continue;
     const padding=m.xPadding??0;

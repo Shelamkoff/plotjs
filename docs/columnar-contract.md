@@ -8,3 +8,5 @@
 - Repeated scene builds reuse data-dependent extrema, integral validity and bounded gap/ordering metadata for the same immutable instance. See [the cache contract](columnar-cache-contract.md). No mutable row cache or retained geometry is implied.
 
 - Native Bubble uses separate, lazily computed weakly keyed size-validation metadata for owned immutable columns. It stores a constant-size summary per accessed source, not a row or radius buffer. Non-Bubble series do not pay this scan; mutable rows always retain fresh validation. See [the Bubble size contract](bubble-cache-contract.md).
+
+- Alpha.37 extends Bubble-only size metadata with bounded aligned block summaries for genuine ring snapshots. Compatible engine updates reuse identical surviving block summaries, rescan boundary/tail rows and merge exact valid-prefix maxima/counts. Ordinary immutable sources still store constant-size size metadata, and non-Bubble sources do not trigger this cache.

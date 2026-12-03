@@ -5,6 +5,7 @@ import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns} from './data.j
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
+import {columnarBubbleSizes,validBubbleSize} from './bubble-size.js';
 import type {SamplingOptions} from './sampling.js';
 
 export interface DataPoint { readonly x: number; readonly y: number | null; readonly size?: number }
@@ -141,38 +142,13 @@ const stepLine: SeriesDefinition = {
     visitRuns(series.data,false,flush);return marks;
   }
 };
-interface BubbleSizeSummary {
-  readonly max:number;
-  readonly count:number;
-  readonly invalid:boolean;
-}
-const bubbleSizes=new WeakMap<ColumnarData,BubbleSizeSummary>();
-function validBubbleSize(size:number|undefined):size is number {
-  return typeof size==='number'&&Number.isFinite(size)&&size>=0;
-}
-function columnarBubbleSizes(data:ColumnarData):BubbleSizeSummary {
-  const cached=bubbleSizes.get(data);
-  if(cached!==undefined)return cached;
-  let max=0,count=0,invalid=false;
-  // Stop at the first invalid observation. The maximum of the valid prefix
-  // preserves error precedence when an explicit size limit is exceeded earlier.
-  for(let i=0;i<data.length;i++){
-    if(data.yAt(i)===null)continue;
-    const size=data.sizeAt(i);
-    if(!validBubbleSize(size)){invalid=true;break;}
-    if(size>0){max=Math.max(max,size);count++;}
-  }
-  const result=Object.freeze({max,count,invalid});
-  bubbleSizes.set(data,result);
-  return result;
-}
 /** Internal: validated size domain, shared with the streaming builder. */
-export function bubbleExtent(series:SeriesSpec):{max:number;domain:number;count:number} {
+export function bubbleExtent(series:SeriesSpec,previous?:ColumnarData):{max:number;domain:number;count:number} {
   const explicit=series.sizeDomainMax;
   if(explicit!==undefined)positive(explicit);
   const data=series.data;
   if(data instanceof ColumnarData){
-    const {max,count,invalid}=columnarBubbleSizes(data);
+    const {max,count,invalid}=columnarBubbleSizes(data,previous);
     if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');
     if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');
     return {max,domain:explicit??max,count};
