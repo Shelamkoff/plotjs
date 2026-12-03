@@ -221,3 +221,7 @@
 # CI verification: alpha.37
 
 - 349/349 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47199049349). Two of six new acceptance tests fail against alpha.36 as intended. Comparative run 47199202387 confirmed exact full geometry and scalar hit oracle through 1m Bubble rows. Model-update p50 ms alpha.36 -> alpha.37: 100k continuous 2.4493 -> 1.3167, 100k gapped 2.6074 -> 1.3897; 1m continuous 19.8752 -> 12.2610, 1m gapped 15.7036 -> 6.5458, 1m automatic domain 18.1735 -> 13.8112. Size reads 1m continuous 1000200 -> 1800. Some snapshot and query timings increased; no universal end-to-end speedup, actual drawing or peak RSS claim.
+
+# CI verification: alpha.38
+
+- 355/355 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47201556569). Comparative run 47201652279 confirmed exact full geometry and scalar query parity through 1m Bubble rows. Full geometry rebuild p50 ms alpha.37 -> alpha.38: 1m dense 161.7419 -> 154.8429; sparse 9.3469 -> 8.2717; underflow 30.1306 -> 27.1258. Observed Uint32Array constructor allocation bytes during untimed rebuild: dense 3971692 -> 140632; sparse 141028 -> 396; underflow 4099396 -> 141028. These are index-related allocations, not all process memory or peak usage. Full positive-size coordinate allocation may still precede underflow trimming. Some hit-query timings increased; no actual drawing claim.
