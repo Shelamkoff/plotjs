@@ -43,11 +43,11 @@ test('palette order, visibility and named axes follow the current scene; tie ord
  c.update(next);assert.notEqual(r.scene.marks[0],old.marks[1]);assert.equal(r.scene.marks[1],old.marks[0]);
  const changed=spec([b,a],{yAxes:[{id:'secondary',domain:[0,20]}]});const before=r.scene;c.update(changed);assert.notEqual(r.scene.marks[0],before.marks[0]);assert.equal(r.scene.marks[1],before.marks[1]);equivalent(c,changed);c.destroy();
 });
-test('rows, custom definitions and composed bars rebuild rather than reuse stale geometry',()=>{
+test('rows, custom definitions and stacked bars rebuild; unchanged grouped columns can reuse geometry',()=>{
  const registry=createRegistry();let customBuilds=0;
  registry.register('custom',{build(s,ctx){customBuilds++;return [{type:'dots',coordinates:new Float64Array([ctx.x.map(1),ctx.y.map(customBuilds)]),radius:3,color:'red'}];}});
  const rows=[{x:1,y:2}],data=columns(),a=line('a',Object.freeze(rows)),b=line('b',data,{kind:'custom'}),bar=line('bar',data,{kind:'bar'}),initial=spec([a,b,bar],{barLayout:'grouped'}),r=recorder(),c=createChartEngine(initial,r,registry),old=r.scene;
- rows[0].y=5;c.update(initial);assert.equal(customBuilds,2);assert.notEqual(r.scene.marks[0],old.marks[0]);assert.notEqual(r.scene.marks[1],old.marks[1]);assert.notEqual(r.scene.marks[2],old.marks[2]);assert.equal(r.scene.hitTargets[0].source.point.y,5);c.destroy();
+ rows[0].y=5;c.update(initial);assert.equal(customBuilds,2);assert.notEqual(r.scene.marks[0],old.marks[0]);assert.notEqual(r.scene.marks[1],old.marks[1]);assert.equal(r.scene.marks[2],old.marks[2]);assert.equal(r.scene.hitTargets[0].source.point.y,5);c.destroy();
  const bars=[line('a',columns([1,2,3]),{kind:'bar'}),line('b',columns([2,3,4]),{kind:'bar'})],stacked=spec(bars,{barLayout:'stacked'}),rs=recorder(),cs=createChartEngine(stacked,rs),previous=rs.scene;
  const next=spec([{...bars[0],data:columns([2,3,4])},bars[1]],{barLayout:'stacked'});cs.update(next);assert.notEqual(rs.scene.marks[1],previous.marks[1]);equivalent(cs,next);cs.destroy();
 });

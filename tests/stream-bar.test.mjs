@@ -122,12 +122,12 @@ test('bar projection and caches remain correct on time/log, category and named a
  const ec=createChartEngine(e(),recorder()),old=ec.getScene();extreme.append({x:Number.MAX_VALUE,y:3});
  assert.throws(()=>buildScene(e()),/Unrepresentable viewport projection/);assert.throws(()=>ec.update(e()),/Unrepresentable viewport projection/);assert.deepEqual(ec.getScene(),old);ec.destroy();
 });
-test('grouped and stacked layouts never use overlay geometry or seed, and extension mappings remain defensive',()=>{
+test('grouped and overlay cache keys are distinct, stacked remains uncached, and extension mappings stay defensive',()=>{
  const ring=new RingBuffer(16);ring.appendMany(Array.from({length:16},(_,i)=>({x:i,y:i%10})));
  const data=ring.snapshot(),spec=layout=>config(data,{barLayout:layout},{baseline:0}),f=fixture(spec('overlay'));
  assert.ok(f.built.geometry.has('a'));
  for(const layout of ['grouped','stacked','overlay']){
-  f.update(spec(layout));assert.equal(f.built.geometry.has('a'),layout==='overlay');assert.deepEqual(f.built.scene,buildScene(spec(layout)));compare(f.index(),f.built.scene);
+  const before=f.built.scene.marks[0];f.update(spec(layout));assert.equal(f.built.geometry.has('a'),layout!=='stacked');assert.notEqual(f.built.scene.marks[0],before);assert.deepEqual(f.built.scene,buildScene(spec(layout)));compare(f.index(),f.built.scene);
  }
  const native=createRegistry().get('bar');let raw;
  const registry=new SeriesRegistry().register('bar',{measure:native.measure,build(s,c){raw=native.build(s,c);return raw;}});

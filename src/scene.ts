@@ -257,8 +257,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     // Automatic Bubble normalization is data-dependent even when axes and
     // maximum pixel padding do not change. Include the effective domain.
     const bubbleDomain=cache&&native&&series.kind==='bubble'&&series.data instanceof ColumnarData?bubbleExtent(series).domain:undefined;
-    const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
-      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain):undefined;
+    // Grouped columns are independent after slot placement: include the
+    // resolved offset in the key (undefined distinguishes overlay from +0).
+    const grouped=prepared?.kind==='grouped-columns'?prepared:undefined;
+    const key=cache&&(!prepared||grouped)&&series.data instanceof ColumnarData&&native
+      ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting,bubbleDomain,grouped?.slot.offset):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
     const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='area'||series.kind==='scatter'||series.kind==='bar')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
     // Step Line and Area share Line's original-vertex hit shape transitions.
@@ -282,7 +285,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       let extended:readonly Mark[]|undefined,extendedHits:HitRange|undefined;
       if(key&&old&&previous&&series.data instanceof ColumnarData){
         if(series.kind==='scatter')extended=tryExtendScatter(series.data,key,old,previous.scene,context,horizontal);
-        else if(series.kind==='bar')extended=tryExtendBar(series.data,key,old,previous.scene,context,horizontal,baseline(series));
+        else if(series.kind==='bar')extended=tryExtendBar(series.data,key,old,previous.scene,context,horizontal,grouped?.baseline??baseline(series),grouped?.slot.offset);
         else if(series.kind==='bubble'&&bubbleDomain!==undefined){
           const result=tryExtendBubble(series.data,key,old,previous.scene,context,horizontal,bubbleDomain,hitTesting?previous.hits?.slice(old.hitStart,old.hitEnd):undefined,series.id);
           if(result){extended=[result.mark];extendedHits=result.hits;}

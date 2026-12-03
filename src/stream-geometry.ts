@@ -4,6 +4,7 @@ import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
 import {areaPolygon,bubbleRadius,validateMark,writeBarRect,writeStep} from './series.js';
+import {writeComposedRect} from './bar-layout.js';
 import type {Circles,Dots,Polyline,Polygon,Rects,SeriesContext,StepMode} from './series.js';
 import {BubbleHitRange} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
@@ -131,14 +132,14 @@ function runCounts(runs:readonly {readonly start:number;readonly end:number}[],c
 export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly Dots[]|undefined {
   return extendDense(data,key,old,previous,context,horizontal,'dots');
 }
-/** Only independent (overlay) native bars may use this path. A composed
- * bar's position/extent depends on other series and is not independent. */
-export function tryExtendBar(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,base:number):readonly Rects[]|undefined {
-  return extendDense(data,key,old,previous,context,horizontal,'rects',base);
+/** Overlay and grouped native columns are independent once all scalar
+ * projection and resolved slot dependencies match. Stacks are excluded. */
+export function tryExtendBar(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,base:number,groupedOffset?:number):readonly Rects[]|undefined {
+  return extendDense(data,key,old,previous,context,horizontal,'rects',base,groupedOffset);
 }
 function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'dots'):readonly Dots[]|undefined;
-function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'rects',base:number):readonly Rects[]|undefined;
-function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'dots'|'rects',base?:number):readonly (Dots|Rects)[]|undefined {
+function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'rects',base:number,groupedOffset?:number):readonly Rects[]|undefined;
+function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean,kind:'dots'|'rects',base?:number,groupedOffset?:number):readonly (Dots|Rects)[]|undefined {
   const source=old.key[0];
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
@@ -166,11 +167,18 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
     }
     return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
   }
-  const projectedBase=context.y.map(base!),width=context.style.barWidth,tail=out;
+  let projectedBase=groupedOffset===undefined?context.y.map(base!):undefined;
+  const width=context.style.barWidth,tail=out;
   for(const {start,end} of runs){
     for(let i=Math.max(start,overlap.count);i<end;i++){
-      const y=context.y.map(data.yAt(i)!);
-      writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase,width);
+      if(groupedOffset===undefined){
+        const y=context.y.map(data.yAt(i)!);
+        writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase!,width);
+      }else{
+        const x=context.x.map(data.xAt(i)!)+groupedOffset;
+        projectedBase??=context.y.map(base!);
+        writeComposedRect(coordinates,out,x,projectedBase,context.y.map(data.yAt(i)!),width);
+      }
       out+=4;
     }
   }

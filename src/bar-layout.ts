@@ -1,7 +1,7 @@
 import { baseline, isBuiltInBar, valueAxisId, nonNullIndices } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
-import {ColumnarData} from './data.js';
+import {ColumnarData,columnarSummary,countNonNull} from './data.js';
 import type { ResolvedStyle } from './theme.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
@@ -21,9 +21,47 @@ interface Slot {
   offset: number;
   readonly totals: Map<number, Accumulator>;
 }
-interface PreparedBar {
+interface SegmentBar {
+  readonly kind:'segments';
   readonly slot: Slot;
   readonly segments: Float64Array; // logical x, start y, end y
+}
+interface GroupedColumnBar {
+  readonly kind:'grouped-columns';
+  readonly slot:Slot;
+  readonly data:ColumnarData;
+  readonly baseline:number;
+  readonly count:number;
+}
+type PreparedBar=SegmentBar|GroupedColumnBar;
+
+// Only immutable sources qualify. Retain one flag/count per source, not a
+// Set of every X. Strict monotone columns require no uniqueness allocation.
+interface GroupedSummary {readonly duplicate:boolean;readonly count:number}
+const groupedSummaries=new WeakMap<ColumnarData,GroupedSummary>();
+function groupedSummary(data:ColumnarData):GroupedSummary {
+  const cached=groupedSummaries.get(data);if(cached)return cached;
+  let increasing=true,decreasing=true,duplicate=false;
+  if(data.length>1){
+    let previous=data.xAt(0)!;
+    for(let i=1;i<data.length;i++){
+      const x=data.xAt(i)!;
+      if(x===previous){duplicate=true;break;}
+      if(x<previous)increasing=false;else decreasing=false;
+      if(!increasing&&!decreasing)break;
+      previous=x;
+    }
+  }
+  if(!duplicate&&!increasing&&!decreasing){
+    const seen=new Set<number>();
+    for(let i=0;i<data.length;i++){
+      const x=data.xAt(i)!;
+      if(seen.has(x)){duplicate=true;break;}
+      seen.add(x);
+    }
+  }
+  const summary=Object.freeze({duplicate,count:duplicate?0:countNonNull(data)});
+  groupedSummaries.set(data,summary);return summary;
 }
 interface BarPlan {
   readonly bars: ReadonlyMap<string, PreparedBar>;
@@ -78,7 +116,23 @@ export function prepareBars(
       slot = { width: style.barWidth, offset: 0, totals: new Map() };
       axisSlots.set(key, slot); slots.push(slot);
     }
-    const seen = new Set<number>(),data=series.data;
+    const data=series.data;
+    if(mode==='grouped'&&data instanceof ColumnarData){
+      const {duplicate,count}=groupedSummary(data);
+      if(duplicate)throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
+      if(count){
+        const y=columnarSummary(data).y!;
+        // The old segment loop used Math.min/max (including both zero signs).
+        const lo=y.bounds[0]===0&&y.negativeZero?-0:y.bounds[0];
+        const hi=y.bounds[1]===0&&y.positiveZero?0:y.bounds[1];
+        const min=Math.min(base,lo),max=Math.max(base,hi),bounds=extents.get(axis);
+        if(bounds){bounds[0]=Math.min(bounds[0],min);bounds[1]=Math.max(bounds[1],max);}
+        else extents.set(axis,[min,max]);
+      }
+      bars.set(series.id,{kind:'grouped-columns',slot,data,baseline:base,count});
+      continue;
+    }
+    const seen = new Set<number>();
     let count = 0;
     function check(x:number,y:number|null):void {
       if (seen.has(x)) throw new RangeError(`Duplicate X in composed bar series ${series.id}`);
@@ -112,7 +166,7 @@ export function prepareBars(
         if(y!==null)append(data.xAt(i)!,y);
       }
     }else for(const point of data)if(point.y!==null)append(point.x,point.y);
-    bars.set(series.id, { slot, segments });
+    bars.set(series.id, { kind:'segments',slot,segments });
   }
   if (bars.size === 0) return undefined;
   if (extents.size === 0) return { bars, xPadding: 0, yValues: extents };
@@ -136,18 +190,42 @@ export function prepareBars(
   return { bars, xPadding: half, yValues: extents };
 }
 
+/** Shared exact composed rectangle arithmetic, including width validation.
+ * Grouped and stacked bars retain their original x+offset evaluation order. */
+export function writeComposedRect(coordinates:Float64Array,out:number,x:number,from:number,to:number,width:number):void {
+  if(!(x+width>x))throw new RangeError('Unrepresentable bar width at projected position');
+  coordinates[out]=x;
+  coordinates[out+1]=Math.min(from,to);
+  coordinates[out+2]=width;
+  coordinates[out+3]=Math.abs(from-to);
+}
 export function buildComposedBar(bar: PreparedBar, context: SeriesContext, series:SeriesSpec): readonly Rects[] {
-  const { segments, slot } = bar;
+  const {slot}=bar;
+  if(bar.kind==='grouped-columns'){
+    const {data,count,baseline}=bar;
+    if(!count)return [];
+    const coordinates=new Float64Array(count*4),indices=context.hitTesting?new Uint32Array(count):undefined;
+    let out=0,from:number|undefined;
+    for(let i=0;i<data.length;i++){
+      const y=data.yAt(i)!;if(y===null)continue;
+      const x=context.x.map(data.xAt(i)!)+slot.offset;
+      // Preserve the first actual row's x, baseline, y projection order.
+      from??=context.y.map(baseline);
+      const to=context.y.map(y);
+      writeComposedRect(coordinates,out,x,from,to,slot.width);
+      if(indices)indices[out/4]=i;
+      out+=4;
+    }
+    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})}];
+  }
+  const {segments}=bar;
   if (segments.length === 0) return [];
   const coordinates = new Float64Array(segments.length / 3 * 4);
   for (let i = 0, j = 0; i < segments.length; i += 3) {
     const x = context.x.map(segments[i]!) + slot.offset;
     const from = context.y.map(segments[i + 1]!), to = context.y.map(segments[i + 2]!);
-    if (!(x + slot.width > x)) throw new RangeError('Unrepresentable bar width at projected position');
-    coordinates[j++] = x;
-    coordinates[j++] = Math.min(from, to);
-    coordinates[j++] = slot.width;
-    coordinates[j++] = Math.abs(from - to);
+    writeComposedRect(coordinates,j,x,from,to,slot.width);
+    j+=4;
   }
   return [{ type: 'rects', coordinates, color: context.style.fill, ...nonNullIndices(series,context,segments.length/3) }];
 }
