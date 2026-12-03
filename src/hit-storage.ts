@@ -25,11 +25,20 @@ function upperBound(ends:readonly number[],index:number):number {
 /** Validated built-in pick mappings over owned columns and committed marks.
  * Store one row index per target and a vertex index only for sparse mappings. */
 export function mappedHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32Array|undefined):HitRange|undefined {
+  return mapHitRange(data,seriesId,mark,mapping,false);
+}
+/** Internal ownership transfer for genuine native definitions only. */
+export function ownedMappedHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32Array|undefined):HitRange|undefined {
+  return mapHitRange(data,seriesId,mark,mapping,true);
+}
+function mapHitRange(data:ColumnarData,seriesId:string,mark:Mark,mapping:Uint32Array|undefined,owned:boolean):HitRange|undefined {
   if(mapping===undefined)return undefined;
   if(mark.type==='polygon'||mark.type==='sector')throw new TypeError('Unsupported pick mapping');
   const stride=mark.type==='rects'?4:mark.type==='circles'?3:2,c=mark.coordinates;
   if(!(mapping instanceof Uint32Array)||mapping.length!==c.length/stride)throw new TypeError('Invalid pointIndices');
-  const indices=new Uint32Array(mapping);
+  // A sampled view may retain unused capacity: compact partial views even
+  // when their backing store is owned. Otherwise adopt the exact-size mapping.
+  const indices=owned&&mapping.byteOffset===0&&mapping.byteLength===mapping.buffer.byteLength?mapping:new Uint32Array(mapping);
   let length=0;
   for(const index of indices){
     if(index===NO_POINT)continue;
@@ -59,14 +68,16 @@ export function mappedHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:U
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
   }};
 }
-/** Packed unsampled native line hits: one record per run, not per vertex. */
-export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
+/** Packed unsampled native line/step-line hits: one record per run.
+ * For a step line, real source vertex j is at j*verticesPerStep; the
+ * intermediate corners are deliberately absent from the hit range. */
+export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[],verticesPerStep:1|2|3=1):HitRange {
   const ends:number[]=[],segments:{start:number;mark:Extract<Mark,{type:'polyline'|'dots'}>}[]=[];
   let length=0;
   if(runs.length!==marks.length)throw new Error('Invalid native line run count');
   for(let i=0;i<runs.length;i++){
     const run=runs[i]!,mark=marks[i]!,count=run.end-run.start;
-    if((mark.type!=='dots'&&mark.type!=='polyline')||count<=0||mark.coordinates.length!==count*2||((count===1)!==(mark.type==='dots')))throw new Error('Invalid native line run');
+    if((mark.type!=='dots'&&mark.type!=='polyline')||count<=0||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||((count===1)!==(mark.type==='dots')))throw new Error('Invalid native line run');
     segments.push({start:run.start,mark});length+=count;ends.push(length);
   }
   let last=0;
@@ -76,7 +87,7 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
   }
   function rowAt(i:number):number {const j=locate(i);return segments[j]!.start+i-(ends[j-1]??0);}
   function geometryAt(i:number):HitGeometry {
-    const j=locate(i),mark=segments[j]!.mark,k=(i-(ends[j-1]??0))*2,x=mark.coordinates[k]!,y=mark.coordinates[k+1]!;
+    const j=locate(i),mark=segments[j]!.mark,k=(i-(ends[j-1]??0))*2*verticesPerStep,x=mark.coordinates[k]!,y=mark.coordinates[k+1]!;
     return mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
   }
   return {length,rowAt,geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};

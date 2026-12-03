@@ -317,11 +317,10 @@ export function validateMark(mark: Mark): void {
   else throw new TypeError('Unsupported mark');
 }
 
-/** Copies mutable coordinate storage; the returned mark belongs to the caller. */
-export function copyMark(mark: Mark): Mark {
-  // Allocate ordinary, independent storage even if the source is a shared view.
-  if(!(mark.coordinates instanceof Float64Array)) throw new TypeError('Invalid coordinate buffer');
-  const coordinates=new Float64Array(mark.coordinates),color=mark.color;
+/** Wrap a coordinate buffer in the public, frozen mark shape. Pick mappings
+ * are internal build metadata and must never escape through the scene. */
+function sealMark(mark:Mark,coordinates:Float64Array):Mark {
+  const color=mark.color;
   switch(mark.type) {
     case 'polyline':return Object.freeze({type:mark.type,coordinates,color,lineWidth:mark.lineWidth});
     case 'dots':return Object.freeze({type:mark.type,coordinates,color,radius:mark.radius});
@@ -329,4 +328,19 @@ export function copyMark(mark: Mark): Mark {
     case 'rects':case 'circles':case 'sector':return Object.freeze({type:mark.type,coordinates,color});
     default:throw new TypeError('Unsupported mark');
   }
+}
+
+/** Copies mutable coordinate storage; the returned mark belongs to the caller. */
+export function copyMark(mark:Mark):Mark {
+  // Allocate ordinary, independent storage even if the source is a shared view.
+  const source=mark.coordinates;
+  if(!(source instanceof Float64Array))throw new TypeError('Invalid coordinate buffer');
+  return sealMark(mark,new Float64Array(source));
+}
+/** Internal ownership transfer. Only freshly returned native builder marks
+ * (including composed bars) may be adopted, never extension results. */
+export function adoptNativeMark(mark:Mark):Mark {
+  const coordinates=mark.coordinates;
+  if(!(coordinates instanceof Float64Array))throw new TypeError('Invalid coordinate buffer');
+  return sealMark(mark,coordinates);
 }

@@ -5,12 +5,12 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
 import { prepareBars, buildComposedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,mappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -246,13 +246,14 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   let hitCount=0;
   const geometry=new Map<string,GeometryEntry>();
   for(const {series,definition,style,plan} of definitions) {
-    const prepared=barPlan?.bars.get(series.id);
-    const key=cache&&!prepared&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)
+    const prepared=barPlan?.bars.get(series.id),native=isBuiltInSeries(definition);
+    const key=cache&&!prepared&&series.data instanceof ColumnarData&&native
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
-    const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&isBuiltInSeries(definition)?series.data:undefined;
-    const lineSource=key&&compactSource&&series.kind==='line'&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
-    const streamSource=lineSource&&isRingSnapshot(lineSource)?lineSource:undefined;
-    const runs=lineSource?columnarSummary(lineSource).runs:undefined;
+    const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
+    const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
+    // Incremental stream geometry/grid compatibility remains Line-only.
+    const streamSource=series.kind==='line'&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
+    const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
     // retaining a separate compact descriptor for potentially every source row.
     const lineLike=series.kind==='line'||series.kind==='area'||series.kind==='step-line';
@@ -272,18 +273,19 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       if(extended){
         for(const mark of extended)marks.push(mark);
       }else for(const mark of prepared?buildComposedBar(prepared,context,series):definition.build(series,context)) {
-        // Validate the detached buffer rather than a potentially shared input view.
-        const copy=copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
+        // Native definitions allocate fresh buffers for every build. Extensions
+        // may return borrowed/shared storage: retain defensive copy-before-validation.
+        const copy=native?adoptNativeMark(mark):copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
         if(hitTesting&&runs===undefined){
           const mapping='pointIndices' in mark?mark.pointIndices:undefined;
           if(mappedSource){
-            const mapped=mappedHits(mappedSource,series.id,copy,mapping);
+            const mapped=ownedMappedHits(mappedSource,series.id,copy,mapping);
             if(mapped)mappedRanges.push(mapped);
           }else collectCartesianHits(targets,copy,mapping,series);
         }
         marks.push(copy);
       }
-      if(hitTesting&&!directHits)range=lineSource&&runs!==undefined?lineHits(lineSource,series.id,runs,marks.slice(markStart)):
+      if(hitTesting&&!directHits)range=runSource&&runs!==undefined?lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
