@@ -133,7 +133,7 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
 export function scatterHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
   return denseRunHits(data,seriesId,runs,marks,'dots','scatter');
 }
-/** Overlay bars have exactly one rectangle per nonmissing source row,
+/** Native bars have exactly one rectangle per nonmissing source row,
  * including zero-height/width bars. No per-primitive pick mapping needed. */
 export function barHits(data:ColumnarData,seriesId:string,runs:readonly {readonly start:number;readonly end:number}[],marks:readonly Mark[]):HitRange {
   return denseRunHits(data,seriesId,runs,marks,'rects','bar');
