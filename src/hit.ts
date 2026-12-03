@@ -106,25 +106,103 @@ function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number):{bins:(number
   return {bins,spill};
 }
 function gridResolution(count:number):number{return Math.max(1,Math.min(128,Math.ceil(Math.sqrt(count/16))));}
-function indexTargets(targets:HitRange,plot:PlotRect):HitIndex {
-  const right=plot.x+plot.width,bottom=plot.y+plot.height,n=gridResolution(targets.length);
-  const {bins,spill}=buildGridBuckets(targets,plot,n);
-  const cell=(value:number,start:number,span:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
-  const visited=new Uint32Array(targets.length);let stamp=0;
+// Compact ordinary grids use one contiguous ordinal buffer, with an extra
+// bucket for spill. Streaming grids keep their independently copyable arrays.
+interface PackedGrid {readonly offsets:Uint32Array;readonly ids:Uint32Array}
+const PACKED_GRID_MIN=4096,UINT32_MAX=0xffffffff;
+const cellIndex=(value:number,start:number,span:number,n:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
+// 0 = clipped out, 1 = spill, otherwise four inclusive 7-bit cell indices + 2.
+// The grid resolution is at most 128, so every code fits in a uint32.
+function coverage(g:HitGeometry,plot:PlotRect,n:number,right:number,bottom:number):number {
+  const [x0,y0,x1,y1]=bounds(g);
+  if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)return 0;
+  const l=cellIndex(Math.max(x0,plot.x),plot.x,plot.width,n),r=cellIndex(Math.min(x1,right),plot.x,plot.width,n);
+  const t=cellIndex(Math.max(y0,plot.y),plot.y,plot.height,n),b=cellIndex(Math.min(y1,bottom),plot.y,plot.height,n);
+  if((r-l+1)*(b-t+1)>64)return 1;
+  return 2+(l|(r<<7)|(t<<14)|(b<<21));
+}
+/** Internal immutable-by-ownership packed grid; undefined is the capacity fallback.
+ * Compute geometry once, then fill bucket memberships from temporary cell codes. */
+export function buildPackedGrid(targets:HitRange,plot:PlotRect,n:number):PackedGrid|undefined {
+  if(targets.length>UINT32_MAX||n<1||n>128||!Number.isInteger(n))return undefined;
+  const cells=n*n,right=plot.x+plot.width,bottom=plot.y+plot.height;
+  const codes=new Uint32Array(targets.length),counts=new Uint32Array(cells+1);
+  let total=0;
+  for(let i=0;i<targets.length;i++){
+    const code=coverage(targets.geometryAt(i),plot,n,right,bottom);codes[i]=code;
+    if(code===0)continue;
+    if(code===1){counts[cells]=counts[cells]!+1;total++;}
+    else{
+      const k=code-2,l=k&127,r=(k>>>7)&127,t=(k>>>14)&127,b=(k>>>21)&127;
+      total+=(r-l+1)*(b-t+1);
+      for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){const id=y*n+x;counts[id]=counts[id]!+1;}
+    }
+    // Never wrap a membership offset or truncate an ordinal.
+    if(total>UINT32_MAX)return undefined;
+  }
+  const offsets=new Uint32Array(cells+2);
+  let start=0;
+  for(let i=0;i<counts.length;i++){offsets[i]=start;start+=counts[i]!;}
+  offsets[counts.length]=start;
+  counts.set(offsets.subarray(0,counts.length)); // reuse counts as write cursors
+  const ids=new Uint32Array(total);
+  for(let i=0;i<codes.length;i++){
+    const code=codes[i]!;
+    if(code===0)continue;
+    if(code===1){const j=counts[cells]!;ids[j]=i;counts[cells]=j+1;}
+    else{
+      const k=code-2,l=k&127,r=(k>>>7)&127,t=(k>>>14)&127,b=(k>>>21)&127;
+      for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){const id=y*n+x,j=counts[id]!;ids[j]=i;counts[id]=j+1;}
+    }
+  }
+  return {offsets,ids};
+}
+export function indexTargets(targets:HitRange,plot:PlotRect):HitIndex {
+  const right=plot.x+plot.width,bottom=plot.y+plot.height,n=gridResolution(targets.length),cells=n*n;
+  const packed=targets.length>=PACKED_GRID_MIN?buildPackedGrid(targets,plot,n):undefined;
+  const ordinary=packed?undefined:buildGridBuckets(targets,plot,n);
+  const cell=(value:number,start:number,span:number):number=>cellIndex(value,start,span,n);
+  let visited:Uint32Array|undefined,stamp=0;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
     if(!inside(x,y,plot))return undefined;
-    if(stamp===0xffffffff){visited.fill(0);stamp=0;}stamp++;
+    const l=cell(Math.max(x-tolerance,plot.x),plot.x,plot.width),r=cell(Math.min(x+tolerance,right),plot.x,plot.width);
+    const t=cell(Math.max(y-tolerance,plot.y),plot.y,plot.height),b=cell(Math.min(y+tolerance,bottom),plot.y,plot.height);
+    const multipleCells=l!==r||t!==b;
+    if(multipleCells){
+      visited??=new Uint32Array(targets.length);
+      if(stamp===UINT32_MAX){visited.fill(0);stamp=0;}stamp++;
+    }
     let best=-1,nearest=tolerance;
-    function consider(i:number):void {
-      if(visited[i]===stamp)return;visited[i]=stamp;
+    function consider(i:number,dedup:boolean):void {
+      if(dedup&&visited){if(visited[i]===stamp)return;visited[i]=stamp;}
       const d=distance(x,y,targets.geometryAt(i));
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}
     }
-    const l=cell(Math.max(x-tolerance,plot.x),plot.x,plot.width),r=cell(Math.min(x+tolerance,right),plot.x,plot.width);
-    const t=cell(Math.max(y-tolerance,plot.y),plot.y,plot.height),b=cell(Math.min(y+tolerance,bottom),plot.y,plot.height);
-    for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)for(const i of bins[row*n+col]??[])consider(i);
-    for(const i of spill)consider(i);
+    // Buckets are in ascending draw order. Once a zero-distance target wins,
+    // earlier ordinals cannot improve either distance or the tie break.
+    function scan(id:number):void {
+      const dedup=multipleCells&&id!==cells;
+      if(packed){
+        const start=packed.offsets[id]!;
+        for(let j=packed.offsets[id+1]!-1;j>=start;j--){
+          const i=packed.ids[j]!;if(nearest===0&&i<=best)break;
+          consider(i,dedup);
+        }
+      }else{
+        const bucket=id===cells?ordinary!.spill:ordinary!.bins[id];
+        if(bucket)for(let j=bucket.length-1;j>=0;j--){
+          const i=bucket[j]!;if(nearest===0&&i<=best)break;
+          consider(i,dedup);
+        }
+      }
+    }
+    // Spill and the query's central cell commonly contain zero-distance hits.
+    // The remaining original tolerance window is still searched in full.
+    scan(cells);
+    const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
+    scan(cy*n+cx);
+    for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
   }});
 }
