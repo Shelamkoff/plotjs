@@ -233,3 +233,7 @@
 # CI verification: alpha.40
 
 - 369/369 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47217195220). An initial read-count fixture accidentally counted oracle materialization; corrected without production changes. Comparative run 47217248855 confirmed exact scalar query parity through 1m rows. Dense nonzero streaming first-query p50 ms alpha.39 -> alpha.40: Line 121.9667 -> 1.4613, Scatter 412.7468 -> 4.4592, Bubble 386.3974 -> 5.6741. Warm Line 113.5105 -> 0.0034 ms; geometry reads 1000000 -> 1. Noncontiguous alternating Line retains a full scan (warm p50 122.4014 -> 123.3956 ms). Some cold builds and grouped/spread first queries regressed. Actual raster drawing and peak RSS not measured.
+
+# CI verification: alpha.41
+
+- 377/377 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47219758154). Initial spill fixture was too narrow after clipping; widened without production changes. Five of eight acceptance tests failed against alpha.40 as intended (run 47219822820). Exact geometry/query parity through 1m overlay Bar rows. Model-update p50 ms alpha.40 -> alpha.41: 100k continuous 16.1383 -> 1.8158; 1m continuous 152.3160 -> 17.8815; 1m gapped 141.0889 -> 17.2822; 1m dense 145.9562 -> 5.2754. First query p50 at 1m gapped 144.7799 -> 2.3422. Initial query at 1m continuous regressed 158.9034 -> 185.4434 ms; some warm and snapshot timings also regressed. Actual raster drawing and peak RSS not measured.

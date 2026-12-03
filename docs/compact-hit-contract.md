@@ -13,3 +13,5 @@ Alpha.36 stores native cached Bubble's ordered source provenance in a private ra
 Alpha.38 records cached native Bubble's visible row selection directly during projection. It uses either a rank/select bitmap or exact sparse uint32 rows, whichever is smaller after underflow filtering. Both implement the same ordered provenance/rank semantics and independent FIFO updates. The public builder and extension contracts remain unchanged.
 
 Alpha.41 adds native independent overlay Bar to the dense run-span hit representation used by Scatter. One rectangle corresponds to each nonmissing row; geometry reads use a stride of four physical coordinates and source lookup uses bounded run prefix counts. Fragmented overlay sources and prepared grouped/stacked bars retain explicit validated mappings. Standalone/custom/row-array semantics remain unchanged.
+
+Alpha.42 uses dense run-span hit storage for eligible native grouped immutable bars as well as overlay bars. Fragmented grouped columns retain explicit mappings. Stacked and mutable grouped paths are unchanged.
