@@ -6,6 +6,7 @@ import {composedSummary} from './composed-summary.js';
 import type { ResolvedStyle } from './theme.js';
 import {StackTotals} from './stack-totals.js';
 import {restoreStackPrefix} from './stack-prefix.js';
+import {alignedStack} from './stack-alignment.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -60,13 +61,10 @@ interface StackMemberPlan {
   readonly resumeRows:number|undefined;
 }
 const STACK_CACHE_BYTES=64*1024*1024;
-/** Match the unchanged ordered prefix of each visible stack without
- * validating ahead of the ordinary series loop. A mutable member excludes
- * its entire stack.
- * Budget using source lengths (upper bound on endpoint bytes), so no
- * uniqueness or value scan can move an error earlier in the sequence. */
-function planStackCache(definitions:readonly ResolvedSeries[],previous:StackCache):{next:StackCache;members:Map<string,StackMemberPlan>} {
-  const groups=new Map<string,Map<string|undefined,SeriesSpec[]>>();
+type StackGroups=Map<string,Map<string|undefined,SeriesSpec[]>>;
+/** Enumerate possible groups without changing the validation order. */
+function stackGroups(definitions:readonly ResolvedSeries[]):StackGroups {
+  const groups:StackGroups=new Map();
   for(const {series,definition} of definitions){
     if(series.kind!=='bar'||!isBuiltInBar(definition))continue;
     const axis=series.yAxis===undefined?'primary':series.yAxis;
@@ -74,6 +72,12 @@ function planStackCache(definitions:readonly ResolvedSeries[],previous:StackCach
     let group=names.get(series.stack);if(!group){group=[];names.set(series.stack,group);}
     group.push(series);
   }
+  return groups;
+}
+/** Match the unchanged ordered prefix of each visible stack without
+ * validating ahead of the ordinary series loop. A mutable member excludes
+ * its entire stack. Budget conservatively using source lengths. */
+function planStackCache(groups:StackGroups,previous:StackCache):{next:StackCache;members:Map<string,StackMemberPlan>} {
   const next=new Map<string,StackComposition>(),members=new Map<string,StackMemberPlan>();
   let available=STACK_CACHE_BYTES;
   for(const [axis,names] of groups)for(const [name,group] of names){
@@ -121,7 +125,8 @@ export function prepareBars(
   previousSources?:ReadonlyMap<string,ColumnarData>,
 ): BarPlan | undefined {
   if (mode !== 'overlay' && mode !== 'grouped' && mode !== 'stacked') throw new TypeError('Unknown bar layout');
-  const reuse=mode==='stacked'&&previousStacks!==undefined?planStackCache(definitions,previousStacks):undefined;
+  const groups=mode==='stacked'?stackGroups(definitions):undefined;
+  const reuse=groups&&previousStacks!==undefined?planStackCache(groups,previousStacks):undefined;
   const sources=previousSources===undefined?undefined:new Map<string,ColumnarData>();
   const slots: Slot[] = [];
   const stacksByAxis = new Map<string, Map<string | undefined, Slot>>();
@@ -146,7 +151,7 @@ export function prepareBars(
     if (slot) {
       if (slot.width !== style.barWidth) throw new RangeError('All bars in a stack must have the same width');
     } else {
-      slot = { width: style.barWidth, offset: 0, ...(mode==='stacked'&&!reuse?.members.get(series.id)?.previous?{totals:new StackTotals()}:{}) };
+      slot = { width: style.barWidth, offset: 0 };
       axisSlots.set(key, slot); slots.push(slot);
     }
     const data=series.data;
@@ -175,7 +180,10 @@ export function prepareBars(
       const memberPlan=reuse?.members.get(series.id);
       let member=memberPlan?.previous;
       if(!member){
-        const endpoints=new Float64Array(count*2),totals=slot.totals??=new StackTotals();
+        const endpoints=new Float64Array(count*2);
+        // Empty members neither initialize totals nor require prefix replay
+        // unless they start a changed suffix (whose later members may need it).
+        const totals=slot.totals??=new StackTotals(alignedStack(groups?.get(axis)?.get(key),data,count));
         if(memberPlan?.resumeRows!==undefined){
           // Every reused prefix member has already passed this candidate's
           // ordinary validation. Restore only scratch compensation state.
@@ -187,9 +195,12 @@ export function prepareBars(
         for(let i=0;i<data.length;i++){
           const y=data.yAt(i)!;
           if(y===null)continue;
-          const x=data.xAt(i)!;
-          seed?.(x);
-          totals.append(x,y,endpoints,out);
+          if(totals.aligned)totals.append(undefined,y,endpoints,out,i);
+          else{
+            const x=data.xAt(i)!;
+            seed?.(x);
+            totals.append(x,y,endpoints,out);
+          }
           min=Math.min(min,endpoints[out]!,endpoints[out+1]!);
           max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
           out+=2;
@@ -211,7 +222,7 @@ export function prepareBars(
       seen.add(x);
       if(y!==null)count++;
     }
-    const segments=new Float64Array(count*3),totals=slot.totals;
+    const segments=new Float64Array(count*3),totals=mode==='stacked'?(slot.totals??=new StackTotals()):undefined;
     let index=0;
     for(const point of data)if(point.y!==null){
       const x=point.x,y=point.y;

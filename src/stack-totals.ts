@@ -2,20 +2,31 @@
 // before. Numeric lanes preserve the original Kahan operations exactly.
 const PAGE_ROWS=1024,LANES=4;
 export class StackTotals {
-  readonly #indices=new Map<number,number>();
+  readonly #indices:Map<number,number>|undefined;
   readonly #pages:Float64Array[]=[];
+  constructor(readonly aligned=false){this.#indices=aligned?undefined:new Map();}
   /** Write cumulative signed endpoints directly into the caller's owned
    * segment buffer; avoid one accumulator object and result tuple per X. */
-  append(x:number,value:number,out:Float64Array,offset:number):void {
-    let index=this.#indices.get(x);
-    if(index===undefined){
-      // A zero adds nothing to either lane (including its correction).
-      if(value===0){out[offset]=0;out[offset+1]=0;return;}
-      index=this.#indices.size;
-      this.#indices.set(x,index);
+  append(x:number|undefined,value:number,out:Float64Array,offset:number,ordinal?:number):void {
+    let index:number;
+    if(this.aligned){
+      if(ordinal===undefined||!Number.isSafeInteger(ordinal)||ordinal<0)throw new Error('Missing aligned stack ordinal');
+      index=ordinal;
+    }else{
+      if(x===undefined)throw new Error('Missing stack X key');
+      const indices=this.#indices!;
+      const existing=indices.get(x);
+      if(existing===undefined){
+        // A zero adds nothing to either lane (including its correction).
+        if(value===0){out[offset]=0;out[offset+1]=0;return;}
+        index=indices.size;indices.set(x,index);
+      }else index=existing;
     }
     const pageIndex=Math.floor(index/PAGE_ROWS),row=index%PAGE_ROWS;
     let page=this.#pages[pageIndex];
+    if(value===0&&(page===undefined||row*LANES>=page.length)){
+      out[offset]=0;out[offset+1]=0;return;
+    }
     if(page===undefined){
       // Avoid a full page per tiny stack; only the initial page can grow.
       page=new Float64Array((pageIndex===0?16:PAGE_ROWS)*LANES);
@@ -37,6 +48,6 @@ export class StackTotals {
     out[offset+1]=negative?(next===0?0:-next):next;
   }
   clear():void {
-    this.#indices.clear();this.#pages.length=0;
+    this.#indices?.clear();this.#pages.length=0;
   }
 }

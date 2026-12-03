@@ -74,7 +74,8 @@ test('immutable stacks retain only endpoint pairs and share uniqueness metadata 
  const {value:p,sizes}=trace('Float64Array',()=>plan(input)),count=rows.filter(p=>p.y!==null).length;
  assert.ok(!sizes.includes(count*3),JSON.stringify(sizes));
  assert.equal(sizes.filter(n=>n===count*2).length,3);verifyPlan(input,p);
- assert.equal(reads(()=>plan(input)),count*3);
+ // Identical X identities now use ordinal accumulation without reading X.
+ assert.equal(reads(()=>plan(input)),0);
  const chart=createChartEngine(spec(input),recorder()),expected=buildScene(rowSpec(spec(input)));assert.deepEqual(chart.getScene(),expected);chart.destroy();
 });
 test('stacked native run spans avoid pick mappings and never carry independent FIFO seeds',()=>{

@@ -253,3 +253,7 @@
 # CI verification: alpha.45
 
 - 408/408 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47225714258). Comparative run 47225852054 confirmed geometry and independent uniqueness/count parity through 1m rows. Grouped preparation p50 ms alpha.44 -> alpha.45 at 1m: ascending 7.4256 -> 0.2277, descending 6.2598 -> 0.2322, fragmented 9.3873 -> 0.0737. Monotone uniqueness reads 1000000 -> 101 per 100-row FIFO update; fragmented count Y reads 1000000 -> 200. Unordered input retains full validation. Stacked accumulation and projection still dominate; some stacked and unordered timings regressed. Actual raster drawing and peak RSS not measured.
+
+# CI verification: alpha.46
+
+- 416/416 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47227615154). Seven of eight new acceptance tests failed against alpha.45 as intended. Comparative run 47227743071 confirmed exact geometry, independent Kahan endpoints and scalar query parity through 1m rows per prefix member. At 1m: small-tail model-update p50 857.2539 -> 0.8811 ms and additions 1979481 -> 295; full-size tail 1278.3977 -> 883.9557 ms; unordered prefix 868.6925 -> 496.0068 ms; truncate 773.3652 -> 0.2841 ms and additions 1979382 -> 0. First-member replacement regressed 1278.2852 -> 1325.0233 ms. Numeric buffer retention was unchanged in these cases. No drawing or peak RSS measurement.
