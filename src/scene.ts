@@ -251,9 +251,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       ?geometryKey(series,definition,style,xView,valueViews.get(plan.id)!,horizontal,hitTesting):undefined;
     const compactSource=cache&&hitTesting&&series.data instanceof ColumnarData&&native?series.data:undefined;
     const runSource=key&&compactSource&&(series.kind==='line'||series.kind==='step-line'||series.kind==='scatter')&&!series.viewportCulling&&series.sampling===undefined?compactSource:undefined;
-    // Scatter reuses geometry, but its dense disks retain the packed ordinary
-    // spatial grid. Incremental grid seeding remains Line-only.
-    const streamSource=series.kind==='line'&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
+    const streamKind=series.kind==='line'||series.kind==='scatter'?series.kind:undefined;
+    const streamSource=streamKind&&runSource&&isRingSnapshot(runSource)?runSource:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
     // Keep an eager fallback for highly fragmented line-like data, rather than
     // retaining a separate compact descriptor for potentially every source row.
@@ -291,7 +290,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
-    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource}:{})});
+    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource,streamKind:streamKind!}:{})});
   }
   const hits=cache&&hitTesting?new HitList(ranges):undefined;
   const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};

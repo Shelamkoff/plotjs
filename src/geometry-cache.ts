@@ -11,6 +11,7 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
+  readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {
   readonly scene:Scene;

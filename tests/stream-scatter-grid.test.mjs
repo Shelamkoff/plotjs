@@ -1,0 +1,102 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {RingBuffer,ColumnarData,createRegistry,createChartEngine,buildScene,createHitIndex,SeriesRegistry} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
+import {carryStreamGrids,createCachedHitIndex} from '../dist/hit.js';
+
+const row=i=>({x:(i*13%997)/10,y:i%97===96?null:(i*17%991)/10,size:i});
+const make=(n,rows=Array.from({length:n},(_,i)=>row(i)))=>{const ring=new RingBuffer(n);ring.appendMany(rows);return ring;};
+const config=(data,extra={},series={})=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind:'scatter',data,...series}],...extra});
+function fixture(spec){
+ const registry=createRegistry(),cache=new WeakMap();let built=buildCachedScene(spec,registry);
+ return {get built(){return built;},get key(){return built.geometry.get('a')?.key;},get grid(){return cache.get(this.key)?.stream;},cache,index(){return createCachedHitIndex(built,cache);},update(next){const candidate=buildCachedScene(next,registry,built);carryStreamGrids(built,candidate,cache);built=candidate;}};
+}
+function queries(scene){
+ const p=scene.plot;
+ return [[p.x,p.y,0],[p.x+p.width/2,p.y+p.height/2,6],[p.x+p.width,p.y+p.height,100],[p.x-1,p.y,100],[p.x,p.y,Number.MAX_VALUE],...scene.hitTargets.slice(0,8).map(t=>[t.geometry.x,t.geometry.y,0])];
+}
+function compare(index,scene,qs=queries(scene)){
+ const fresh=createHitIndex(scene);
+ for(const q of qs)assert.deepEqual(index.hitTest(...q),fresh.hitTest(...q));
+}
+function inspect(grid){
+ assert.equal(grid.kind,'scatter');assert.ok(grid.spill instanceof Uint32Array);
+ for(const bucket of [...grid.bins,grid.spill])if(bucket){
+  assert.ok(bucket instanceof Uint32Array);
+  assert.equal(bucket.byteOffset,0);assert.equal(bucket.byteLength,bucket.buffer.byteLength);
+  for(let i=0;i<bucket.length;i++){assert.ok(bucket[i]>=grid.base&&bucket[i]<grid.base+grid.targets.length);if(i)assert.ok(bucket[i-1]<bucket[i]);}
+ }
+}
+test('scatter FIFO grid updates only touched uint32 buckets and keeps prior indices immutable',()=>{
+ const ring=make(5000),f=fixture(config(ring.snapshot())),first=f.index(),old=f.grid,previous=f.built.scene;
+ inspect(old);const saved=old.bins.map(b=>b?.slice());
+ ring.appendMany([row(5000),row(5001),row(5002),row(5003)]);f.update(config(ring.snapshot()));
+ assert.equal(f.grid,old);const next=f.index(),grid=f.grid;
+ assert.equal(grid.base,4);assert.notEqual(grid,old);inspect(grid);
+ assert.ok(grid.bins.some((b,i)=>b&&b===old.bins[i]));assert.ok(grid.bins.filter((b,i)=>b!==old.bins[i]).length<grid.bins.length/2);
+ for(let i=0;i<grid.bins.length;i++)if(grid.bins[i]&&old.bins[i]&&grid.bins[i]!==old.bins[i])assert.notEqual(grid.bins[i].buffer,old.bins[i].buffer);
+ assert.deepEqual(old.bins,saved);compare(first,previous);compare(next,f.built.scene);
+});
+test('scatter gap-only transitions keep all buckets but rebase row indices, including skipped queries',()=>{
+ const n=512,ring=make(n,Array.from({length:n},(_,i)=>({x:i%100,y:i<4||i>=n-4?null:i%100,size:i})));
+ const f=fixture(config(ring.snapshot())),first=f.index(),old=f.grid,previous=f.built.scene;
+ for(let j=0;j<3;j++){ring.append({x:j,y:null});f.update(config(ring.snapshot()));assert.equal(f.grid,old);}
+ const next=f.index(),grid=f.grid;assert.equal(grid.base,0);assert.equal(grid.spill,old.spill);
+ for(let i=0;i<grid.bins.length;i++)assert.equal(grid.bins[i],old.bins[i]);
+ const prior=previous.hitTargets[0],current=f.built.scene.hitTargets[0];
+ assert.equal(prior.source.pointIndex,4);assert.equal(current.source.pointIndex,1);assert.deepEqual(current.source.point,prior.source.point);
+ compare(first,previous);compare(next,f.built.scene);inspect(grid);
+});
+test('scatter spill and dense ties remain sorted across repeated updates',()=>{
+ for(const radius of [3,1000]){
+  const n=4096,ring=make(n,Array.from({length:n},(_,i)=>({x:50,y:50,size:i})));
+  const spec=()=>config(ring.snapshot(),{}, {style:{radius}}),f=fixture(spec()),first=f.index(),old=f.grid,previous=f.built.scene;
+  const g=previous.hitTargets[0].geometry;if(radius===1000)assert.equal(old.spill.length,n);
+  for(let t=0;t<12;t++){ring.appendMany([{x:50,y:50,size:n+t*2},{x:50,y:50,size:n+t*2+1}]);f.update(spec());const next=f.index();
+   inspect(f.grid);assert.equal(f.grid.base,2*(t+1));
+   for(const tolerance of [0,6,Number.MAX_VALUE])assert.equal(next.hitTest(g.x,g.y,tolerance).source.pointIndex,n-1);
+   if(radius===1000)assert.equal(f.grid.spill.length,n);
+  }
+  assert.equal(first.hitTest(g.x,g.y,0).source.point.size,n-1);
+  assert.equal(f.index().hitTest(g.x,g.y,0).source.point.size,n+23);
+  compare(first,previous);compare(f.index(),f.built.scene);
+ }
+});
+test('scatter grids reset on uint32 ordinal exhaustion, excessive churn, resize and incompatible provenance',()=>{
+ const n=1024,ring=make(n),initial=ring.snapshot(),f=fixture(config(initial));f.index();
+ const cached=f.cache.get(f.key);f.cache.set(f.key,{...cached,stream:{...cached.stream,base:0xffffffff-10}});
+ ring.append(row(n));f.update(config(ring.snapshot()));f.index();assert.equal(f.grid.base,0);inspect(f.grid);compare(f.index(),f.built.scene);
+ ring.appendMany(Array.from({length:800},(_,i)=>row(n+1+i)));f.update(config(ring.snapshot()));f.index();assert.equal(f.grid.base,0);compare(f.index(),f.built.scene);
+ const snapshot=ring.snapshot();
+ for(const cfg of [config(snapshot,{width:900}),config(initial),config(make(n).snapshot()),config(snapshot,{}, {style:{radius:8}}),config(new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(2)}))]){
+  f.update(cfg);assert.equal(f.grid,undefined);compare(f.index(),f.built.scene);
+ }
+ ring.clear();ring.appendMany(Array.from({length:n},(_,i)=>row(i)));f.update(config(ring.snapshot()));f.index();assert.equal(f.grid.base,0);
+});
+test('fragmented scatter can reuse exact memberships after full geometry projection; clipping and growing windows match fresh index',()=>{
+ const n=4096,ring=make(n,Array.from({length:n},(_,i)=>({x:i%100,y:i%2?null:i%100})));
+ const extra={xAxis:{domain:[0,100],viewport:[30,70]},orientation:'horizontal'},spec=()=>config(ring.snapshot(),extra),f=fixture(spec());f.index();
+ const old=f.grid;ring.appendMany([{x:42,y:5},{x:90,y:null}]);f.update(spec());assert.equal(f.grid,old);
+ const index=f.index();assert.equal(f.grid.base,1);inspect(f.grid);compare(index,f.built.scene);
+ const growing=make(5000,Array.from({length:128},(_,i)=>({...row(i),y:i%100}))),g=fixture(config(growing.snapshot()));g.index();const prior=g.grid;
+ growing.appendMany(Array.from({length:4000},(_,i)=>row(i+128)));g.update(config(growing.snapshot()));g.index();assert.ok(g.grid.n>prior.n*2);assert.equal(g.grid.base,0);inspect(g.grid);compare(g.index(),g.built.scene);
+});
+test('mixed scatter and line stream partitions preserve source order, old queries and failure rollback',()=>{
+ const a=make(1024),b=make(1024),r={fail:false,render(){if(this.fail)throw Error('device');},destroy(){}};
+ const spec=(flip=false,extra={})=>{const s=config(a.snapshot(),extra);s.series.push({id:'b',kind:'line',data:b.snapshot()});if(flip)s.series.reverse();return s;};
+ let current=spec();const chart=createChartEngine(current,r);
+ let seed=932771;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+ for(let i=0;i<40;i++){
+  for(const ring of [a,b])ring.appendMany(Array.from({length:i%7+1},(_,j)=>({x:Math.floor(random()*100),y:j%3===0?null:Math.floor(random()*100)})));
+  const next=spec(i%2===0,{orientation:i%10<5?'vertical':'horizontal',...(i%11===0?{hiddenIds:['b']}: {})});
+  if(i%9===0){const before=chart.getScene();r.fail=true;assert.throws(()=>chart.update(next),/device/);assert.deepEqual(chart.getScene(),before);r.fail=false;}
+  chart.update(next);current=next;
+  if(i%5===0)continue;
+  const scene=buildScene(current);assert.deepEqual(chart.getScene(),scene);
+  const index=createHitIndex(scene),p=scene.plot;
+  for(const q of [...queries(scene),...Array.from({length:10},()=>[p.x+random()*p.width,p.y+random()*p.height,random()*30])])assert.deepEqual(chart.hitTest(...q),index.hitTest(...q));
+ }
+ chart.destroy();
+ const mapping=Uint32Array.of(0),registry=new SeriesRegistry().register('scatter',{build(){return [{type:'dots',coordinates:Float64Array.of(100,100),color:'red',radius:2,pointIndices:mapping}];}});
+ const built=buildCachedScene(config(a.snapshot()),registry);assert.equal(built.geometry.has('a'),false);
+});

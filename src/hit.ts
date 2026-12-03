@@ -212,14 +212,23 @@ function validateQuery(x:number,y:number,tolerance:number):void {
 }
 /** Immutable published grid. A transition copies only modified buckets.
  * IDs are dense, monotonically increasing hit ordinals, not source indices. */
-interface StreamGrid {
+interface StreamGridBase {
   readonly source:ColumnarData;
   readonly base:number;
   readonly n:number;
   readonly targets:HitRange;
+}
+interface LineStreamGrid extends StreamGridBase {
+  readonly kind:'line';
   readonly bins:readonly (readonly number[]|undefined)[];
   readonly spill:readonly number[];
 }
+interface ScatterStreamGrid extends StreamGridBase {
+  readonly kind:'scatter';
+  readonly bins:readonly (Uint32Array|undefined)[];
+  readonly spill:Uint32Array;
+}
+type StreamGrid=LineStreamGrid|ScatterStreamGrid;
 interface CachedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid}
 export type HitGridCache=WeakMap<readonly unknown[],CachedGrid>;
 const MIN_REUSABLE_TARGETS=128,MAX_REUSABLE_GRIDS=16;
@@ -244,7 +253,7 @@ function streamRank(targets:HitRange,row:number):number {
   }
   return lo;
 }
-function indexStream(source:ColumnarData,targets:HitRange,plot:PlotRect,old?:StreamGrid):CachedGrid {
+function indexStream(source:ColumnarData,targets:HitRange,plot:PlotRect,old?:LineStreamGrid):CachedGrid {
   const ideal=gridResolution(targets.length);
   const overlap=old&&snapshotOverlap(old.source,source);
   let base=0,n=ideal,retained=0,removed=0;
@@ -289,12 +298,72 @@ function indexStream(source:ColumnarData,targets:HitRange,plot:PlotRect,old?:Str
   }else{
     ({bins,spill}=buildGridBuckets(targets,plot,n));
   }
-  const stream:StreamGrid={source,targets,base,n,bins,spill};
+  const stream:LineStreamGrid={kind:'line',source,targets,base,n,bins,spill};
+  return {plot,index:streamIndex(stream,plot),stream};
+}
+/** Lower bound in a sorted, immutable ordinal bucket. */
+function firstRetained(bucket:Uint32Array,base:number):number {
+  let lo=0,hi=bucket.length;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(bucket[mid]!<base)lo=mid+1;else hi=mid;}
+  return lo;
+}
+/** Native scatter disks retain their shape under a fixed geometry key.
+ * FIFO deletion always removes a bucket prefix, and additions are ordered.
+ * Each bucket owns its exact-size storage; no subview of a prior grid escapes. */
+function indexScatterStream(source:ColumnarData,targets:HitRange,plot:PlotRect,old?:ScatterStreamGrid):CachedGrid {
+  const ideal=gridResolution(targets.length),overlap=old&&snapshotOverlap(old.source,source);
+  let base=0,n=ideal,retained=0,removed=0;
+  if(old&&overlap&&ideal<=old.n*2&&old.n<=ideal*2){
+    removed=streamRank(old.targets,overlap.offset);
+    retained=streamRank(targets,overlap.count);
+    // The exclusive end may be 2^32; every stored ordinal must fit uint32.
+    if(retained>0&&old.targets.length-removed===retained&&old.base+removed+targets.length<=UINT32_MAX+1&&
+      removed+targets.length-retained<Math.max(old.targets.length,targets.length)/2){
+      base=old.base+removed;n=old.n;
+    }else old=undefined;
+  }else old=undefined;
+  let bins:(Uint32Array|undefined)[],spill:Uint32Array;
+  if(old){
+    // Expiration affects only cells of expired visible hits. For each touched
+    // cell, binary-search the expired prefix and append the new memberships.
+    const edits=new Map<number,number[]>();
+    for(let i=0;i<removed;i++)streamCells(old.targets.geometryAt(i),plot,n,id=>{
+      if(!edits.has(id))edits.set(id,[]);
+    });
+    for(let i=retained;i<targets.length;i++)streamCells(targets.geometryAt(i),plot,n,id=>{
+      let add=edits.get(id);
+      if(!add){add=[];edits.set(id,add);}
+      add.push(base+i);
+    });
+    bins=old.bins.slice();spill=old.spill;
+    for(const [id,add] of edits){
+      const previous=id===-1?spill:bins[id];
+      const first=previous?firstRetained(previous,base):0;
+      const count=(previous?.length??0)-first;
+      if(first===0&&add.length===0)continue;
+      const bucket=new Uint32Array(count+add.length);
+      if(count)bucket.set(previous!.subarray(first));
+      bucket.set(add,count);
+      if(id===-1)spill=bucket;else bins[id]=bucket.length?bucket:undefined;
+    }
+  }else{
+    const packed=buildPackedGrid(targets,plot,n);
+    // Capacity fallback is a normal immutable grid, not a streaming seed.
+    if(!packed)return {plot,index:indexTargets(targets,plot)};
+    const cells=n*n,{ids,offsets}=packed;
+    bins=new Array(cells);
+    for(let id=0;id<cells;id++){
+      const from=offsets[id]!,to=offsets[id+1]!;
+      if(from!==to)bins[id]=ids.slice(from,to);
+    }
+    spill=ids.slice(offsets[cells]!,offsets[cells+1]!);
+  }
+  const stream:ScatterStreamGrid={kind:'scatter',source,targets,base,n,bins,spill};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.
 function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
-  const {base,n,bins,spill,targets}=stream;
+  const {base,n,bins,spill,targets}=stream,sorted=stream.kind==='scatter';
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!inside(x,y,plot))return undefined;
     const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
@@ -305,16 +374,32 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     const multipleCells=l!==r||t!==b;
     function consider(ordinal:number,mayRepeat:boolean):void {
       const i=ordinal-base,g=targets.geometryAt(i);
-      // Only singleton circles may occur in multiple buckets. Allocate a
-      // deduplication set lazily, never a full-length visited buffer per frame.
+      // Line singleton dots and scatter disks may occupy multiple buckets.
+      // Deduplicate lazily, never allocate a full-length stamp buffer per frame.
       if(mayRepeat&&multipleCells&&g.kind==='circle'){
         seen??=new Set();if(seen.has(ordinal))return;seen.add(ordinal);
       }
       const d=distance(x,y,g);
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}
     }
-    for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)for(const id of bins[row*n+col]??[])consider(id,true);
-    for(const id of spill)consider(id,false);
+    if(sorted){
+      function scan(bucket:ArrayLike<number>|undefined,mayRepeat:boolean):void {
+        if(!bucket)return;
+        for(let j=bucket.length-1;j>=0;j--){
+          const id=bucket[j]!;
+          if(nearest===0&&id-base<=best)break;
+          consider(id,mayRepeat);
+        }
+      }
+      scan(spill,false);
+      const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
+      scan(bins[cy*n+cx],true);
+      for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true);
+    }else{
+      // Line boundary shape changes may reinsert retained ordinals out of order.
+      for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)for(const id of bins[row*n+col]??[])consider(id,true);
+      for(const id of spill)consider(id,false);
+    }
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
   }});
 }
@@ -345,13 +430,18 @@ export function createCachedHitIndex(build:CartesianBuild,cache:HitGridCache):Hi
   }
   if(eligible.length===0)return indexTargets(targets,plot);
   const grids:HitIndex[]=[];let cursor=0;
-  for(const {key,hitStart,hitEnd,streamSource} of eligible){
+  for(const {key,hitStart,hitEnd,streamSource,streamKind} of eligible){
     if(cursor<hitStart)grids.push(indexTargets(targets.slice(cursor,hitStart),plot));
     let cached=cache.get(key);
-    if(!cached||!samePlot(cached.plot,plot)||(streamSource!==undefined&&cached.stream?.source!==streamSource)){
+    if(!cached||!samePlot(cached.plot,plot)||(streamSource!==undefined&&cached.stream!==undefined&&cached.stream.source!==streamSource)){
       // A slice retains only this range, not the previous scene's complete hit array.
       const slice=targets.slice(hitStart,hitEnd);
-      cached=streamSource?indexStream(streamSource,slice,plot,cached&&samePlot(cached.plot,plot)?cached.stream:undefined):{plot,index:indexTargets(slice,plot)};
+      const seed=cached&&samePlot(cached.plot,plot)?cached.stream:undefined;
+      cached=streamSource
+        ?streamKind==='scatter'
+          ?indexScatterStream(streamSource,slice,plot,seed?.kind==='scatter'?seed:undefined)
+          :indexStream(streamSource,slice,plot,seed?.kind==='line'?seed:undefined)
+        :{plot,index:indexTargets(slice,plot)};
       cache.set(key,cached);
     }
     grids.push(cached.index);cursor=hitEnd;

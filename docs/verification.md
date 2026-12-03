@@ -189,3 +189,7 @@
 
 - 298/298 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47178444863). Native buffer allocation instrumentation and detached extension/snapshot tests pass.
 - Comparison run 47178566439, Node 22, same no-op renderer/alternating width, update p50 ms alpha.28 -> alpha.29: Step Line 100k 27.006 -> 17.348; 1m 253.087 -> 156.009; Scatter 1m 172.378 -> 161.291; Bubble 100k 19.911 -> 19.744. Step Line 1m retained JS heap + ArrayBuffers 105.09 -> 91.11 MiB. Scatter 100k, Grouped and Stacked p50 regressed in this run. Full scene/query parity up to 100k; source/distance sanity at 1m. No uniform speedup or peak-memory guarantee.
+
+# CI verification: alpha.30
+
+- 304/304 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47182404681). The initial projection-count fixture exceeded RingBuffer block run limits; corrected fixture tests the optimized path while a separate fragmented case tests fallback. Comparative run 47182478228 checked exact full geometry and an independent scalar query oracle through 1m rows, fixed axes, batches of 100, no-op renderer. Update p50 ms with hit testing alpha.29 -> alpha.30: 100k continuous 7.4504 -> 0.5802; gapped 7.3561 -> 0.5776; 1m continuous 71.8047 -> 5.4760; gapped 74.4981 -> 2.6528. First query p50 at 1m remained 47.8/48.282 ms (continuous/gapped), since the spatial grid still rebuilt. No real drawing or peak-memory guarantee.
