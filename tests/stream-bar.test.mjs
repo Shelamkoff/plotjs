@@ -1,0 +1,150 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,RingBuffer,LinearScale,buildScene,createChartEngine,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
+import {createCachedHitIndex,carryStreamGrids,buildPackedGrid} from '../dist/hit.js';
+import {barHits} from '../dist/hit-storage.js';
+const row=i=>({x:(i*17%997)/10,y:i%97===96?null:i%13===0?-3:(i*37%991)/50-10,size:i});
+const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
+const config=(data,extra={},series={})=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[-10,15]},hitTesting:true,series:[{id:'a',kind:'bar',data,baseline:-3,style:{barWidth:4},...series}],...extra});
+const recorder=()=>({scene:undefined,fail:false,render(scene){if(this.fail)throw Error('device');this.scene=scene;},destroy(){}});
+function countMaps(fn){let count=0;const original=LinearScale.prototype.map;LinearScale.prototype.map=function(value){count++;return original.call(this,value);};try{fn();return count;}finally{LinearScale.prototype.map=original;}}
+function traceUint(fn){const original=globalThis.Uint32Array;let count=0;globalThis.Uint32Array=new Proxy(original,{construct(target,args){count++;return Reflect.construct(target,args,target);}});try{fn();return count;}finally{globalThis.Uint32Array=original;}}
+function fixture(spec){
+ const registry=createRegistry(),cache=new WeakMap();let built=buildCachedScene(spec,registry);
+ return {get built(){return built;},get grid(){return cache.get(built.geometry.get('a')?.key)?.stream;},index(){return createCachedHitIndex(built,cache);},update(next){const candidate=buildCachedScene(next,registry,built);carryStreamGrids(built,candidate,cache);built=candidate;}};
+}
+function queries(scene){
+ const p=scene.plot;
+ return [[p.x,p.y,0],[p.x+p.width/2,p.y+p.height/2,6],[p.x+p.width,p.y+p.height,Number.MAX_VALUE],[p.x-1,p.y,100],...(scene.hitTargets??[]).slice(-5).map(t=>[t.geometry.x,t.geometry.y,0])];
+}
+function oracle(scene,x,y,tolerance){
+ const p=scene.plot;if(x<p.x||x>p.x+p.width||y<p.y||y>p.y+p.height)return undefined;
+ let best,nearest=tolerance;
+ for(const hit of scene.hitTargets){
+  const g=hit.geometry;assert.equal(g.kind,'rect');
+  if(g.x+g.width<p.x||g.x>p.x+p.width||g.y+g.height<p.y||g.y>p.y+p.height)continue;
+  const d=Math.hypot(Math.max(0,g.x-x,x-(g.x+g.width)),Math.max(0,g.y-y,y-(g.y+g.height)));
+  if(d<=nearest){nearest=d;best=hit;}
+ }
+ return best?{...best,distance:nearest}:undefined;
+}
+function compare(index,scene,qs=queries(scene)){const fresh=createHitIndex(scene);for(const q of qs){const expected=oracle(scene,...q);assert.deepEqual(index.hitTest(...q),expected);assert.deepEqual(fresh.hitTest(...q),expected);}}
+function equivalent(chart,cfg){const expected=buildScene(cfg);assert.deepEqual(chart.getScene(),expected);if(cfg.hitTesting)compare(chart,expected);return expected;}
+function inspect(grid,plot){
+ const expected=buildPackedGrid(grid.targets,plot,grid.n),cells=grid.n**2;
+ assert.equal(grid.bins.length,cells);
+ for(let i=0;i<=cells;i++){
+  const bucket=i===cells?grid.spill:grid.bins[i];
+  if(bucket){assert.ok(bucket instanceof Uint32Array);assert.equal(bucket.byteOffset,0);assert.equal(bucket.byteLength,bucket.buffer.byteLength);}
+  assert.deepEqual(bucket??new Uint32Array(),Uint32Array.from(expected.ids.subarray(expected.offsets[i],expected.offsets[i+1]),v=>v+grid.base));
+ }
+}
+
+test('overlay FIFO projects only new rectangles and retains exact physical suffixes without point-index allocation',()=>{
+ for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
+  const n=3000,ring=new RingBuffer(n),rows=Array.from({length:n},(_,i)=>row(i));ring.appendMany(rows);
+  const extra={orientation,hitTesting},initial=config(ring.snapshot(),extra),r=recorder();let chart;
+  assert.equal(traceUint(()=>{chart=createChartEngine(initial,r);}),0);
+  const old=r.scene,coordinates=old.marks[0].coordinates.slice();
+  ring.appendMany([row(n),{x:1,y:null}, {x:2,y:-3,size:-0},row(n+3)]);
+  const next=config(ring.snapshot(),extra);let incremental;
+  assert.equal(traceUint(()=>{incremental=countMaps(()=>chart.update(next));}),0);
+  const full=countMaps(()=>buildScene(next));assert.ok(incremental<full/20,incremental+' vs '+full);
+  assert.notEqual(r.scene.marks[0].coordinates,old.marks[0].coordinates);
+  assert.deepEqual(old.marks[0].coordinates,coordinates);equivalent(chart,next);assert.deepEqual(old,buildScene(initial));chart.destroy();
+ }
+});
+test('native immutable overlay bar run hits preserve signed zero, duplicate X and zero-height geometry',()=>{
+ const rows=[{x:10,y:-3,size:-0},{x:20,y:null},{x:30,y:-5},{x:10,y:-3},{x:40,y:8}];
+ const data=columns(rows);
+ for(const orientation of ['vertical','horizontal']){
+  const cfg=config(data,{orientation}),r=recorder();let chart;
+  assert.equal(traceUint(()=>{chart=createChartEngine(cfg,r);}),0);
+  const scene=equivalent(chart,cfg);assert.deepEqual(scene,buildScene(config(rows,{orientation})));
+  assert.deepEqual(scene.hitTargets.map(t=>t.source.pointIndex),[0,2,3,4]);assert.ok(Object.is(scene.hitTargets[0].source.point.size,-0));
+  const g=scene.hitTargets[0].geometry;assert.equal(g[orientation==='horizontal'?'width':'height'],0);
+  assert.equal(chart.hitTest(g.x+g.width/2,g.y+g.height/2,0).source.pointIndex,3);
+  const range=barHits(data,'a',[{start:0,end:1},{start:2,end:5}],scene.marks);
+  assert.deepEqual(Array.from({length:range.length},(_,i)=>range.at(i)),scene.hitTargets);
+  assert.throws(()=>barHits(data,'a',[{start:0,end:1}],[]),/Invalid native bar geometry/);
+  assert.throws(()=>barHits(data,'a',[],scene.marks),/Invalid native bar run count/);chart.destroy();
+ }
+});
+test('bar gap-only updates rebase hits without copying marks, then handle empty and recovered windows',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(5);ring.appendMany([{x:1,y:null},{x:2,y:-3,size:-0},{x:3,y:4},{x:4,y:null},{x:5,y:null}]);
+  const spec=()=>config(ring.snapshot(),{orientation}),r=recorder(),chart=createChartEngine(spec(),r),old=r.scene;
+  ring.append({x:6,y:null});chart.update(spec());assert.equal(r.scene.marks[0],old.marks[0]);
+  assert.equal(old.hitTargets[0].source.pointIndex,1);assert.equal(r.scene.hitTargets[0].source.pointIndex,0);
+  equivalent(chart,spec());
+  for(const p of [{x:7,y:null},{x:8,y:null},{x:9,y:2},{x:10,y:-3}]){
+   const old=r.scene,prior=chart.getScene();ring.append(p);chart.update(spec());equivalent(chart,spec());assert.deepEqual(old,prior);
+  }
+  chart.destroy();
+ }
+});
+test('overlay rectangle streaming grids preserve memberships, spill, gap rebasing and lazy seeds',()=>{
+ const n=4096,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+ const spec=()=>config(ring.snapshot()),f=fixture(spec()),before=f.index(),old=f.grid,previous=f.built.scene;
+ inspect(old,previous.plot);
+ for(let j=0;j<3;j++){ring.append(row(n+j));f.update(spec());assert.equal(f.grid,old);}
+ const next=f.index(),grid=f.grid;
+ assert.ok(grid.base>0);assert.ok(grid.bins.some((bin,i)=>bin&&bin===old.bins[i]));inspect(grid,f.built.scene.plot);compare(before,previous);compare(next,f.built.scene);
+ const clipped=new RingBuffer(4096);
+ clipped.appendMany(Array.from({length:4096},(_,i)=>({x:i%2?25:75,y:15,size:i})));
+ const cfg=()=>config(clipped.snapshot(),{xAxis:{domain:[0,100],viewport:[30,70]}},{style:{barWidth:1200}});
+ const g=fixture(cfg()),first=g.index(),prior=g.built.scene;assert.ok(g.grid.spill.length>0);
+ clipped.append({x:50,y:-10,size:4096});g.update(cfg());const idx=g.index();inspect(g.grid,g.built.scene.plot);compare(first,prior);compare(idx,g.built.scene);
+});
+test('fragmented overlay sources retain ordered mappings and stream grids; return to compact runs safely',()=>{
+ const n=4096,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>({x:i%100,y:i%2?null:i%10})));
+ const spec=()=>config(ring.snapshot()),f=fixture(spec());f.index();const old=f.grid;
+ ring.appendMany([{x:10,y:2},{x:20,y:null}]);f.update(spec());assert.equal(f.grid,old);
+ const index=f.index();inspect(f.grid,f.built.scene.plot);compare(index,f.built.scene);
+ const r=recorder();let chart;assert.ok(traceUint(()=>{chart=createChartEngine(spec(),r);})>0);
+ ring.appendMany(Array.from({length:n},(_,i)=>({x:i%100,y:i%10})));
+ assert.equal(traceUint(()=>chart.update(spec())),0);equivalent(chart,spec());
+ ring.append({x:25,y:-3});assert.equal(traceUint(()=>chart.update(spec())),0);equivalent(chart,spec());chart.destroy();
+});
+test('bar projection and caches remain correct on time/log, category and named axes, and candidate failures',()=>{
+ const ring=new RingBuffer(20);ring.appendMany([{x:20,y:10},{x:40,y:20},{x:70,y:null},{x:30,y:10}]);
+ const axes={orientation:'horizontal',xAxis:{scale:'time',domain:[0,100],viewport:[15,80]},yAxis:{domain:[0,100]},yAxes:[{id:'secondary',scale:'log',domain:[1,1000]}]},series={yAxis:'secondary',baseline:1};
+ const r=recorder(),spec=()=>config(ring.snapshot(),axes,series),chart=createChartEngine(spec(),r),saved=chart.getScene(),q=[300,200,100],hit=chart.hitTest(...q);
+ ring.append({x:25,y:50});r.fail=true;assert.throws(()=>chart.update(spec()),/device/);assert.deepEqual(chart.getScene(),saved);assert.deepEqual(chart.hitTest(...q),hit);
+ r.fail=false;chart.update(spec());equivalent(chart,spec());
+ ring.append({x:10,y:2});const changed=config(ring.snapshot(),{...axes,width:900},{...series,baseline:2,style:{barWidth:8}});chart.update(changed);equivalent(chart,changed);
+ const category=new RingBuffer(8);category.appendMany([{x:0,y:-4},{x:1,y:0},{x:2,y:8}]);
+ const c=()=>config(category.snapshot(),{xAxis:{scale:'category',categories:['A','B','C']}},{baseline:0});
+ chart.update(c());category.append({x:1,y:4});chart.update(c());equivalent(chart,c());chart.destroy();
+ const extreme=new RingBuffer(5);extreme.appendMany([{x:0,y:1},{x:1e-300,y:2}]);
+ const e=()=>config(extreme.snapshot(),{xAxis:{domain:[0,Number.MAX_VALUE],viewport:[0,1e-300]}});
+ const ec=createChartEngine(e(),recorder()),old=ec.getScene();extreme.append({x:Number.MAX_VALUE,y:3});
+ assert.throws(()=>buildScene(e()),/Unrepresentable viewport projection/);assert.throws(()=>ec.update(e()),/Unrepresentable viewport projection/);assert.deepEqual(ec.getScene(),old);ec.destroy();
+});
+test('grouped and stacked layouts never use overlay geometry or seed, and extension mappings remain defensive',()=>{
+ const ring=new RingBuffer(16);ring.appendMany(Array.from({length:16},(_,i)=>({x:i,y:i%10})));
+ const data=ring.snapshot(),spec=layout=>config(data,{barLayout:layout},{baseline:0}),f=fixture(spec('overlay'));
+ assert.ok(f.built.geometry.has('a'));
+ for(const layout of ['grouped','stacked','overlay']){
+  f.update(spec(layout));assert.equal(f.built.geometry.has('a'),layout==='overlay');assert.deepEqual(f.built.scene,buildScene(spec(layout)));compare(f.index(),f.built.scene);
+ }
+ const native=createRegistry().get('bar');let raw;
+ const registry=new SeriesRegistry().register('bar',{measure:native.measure,build(s,c){raw=native.build(s,c);return raw;}});
+ const chart=createChartEngine(spec('overlay'),recorder(),registry),old=chart.getScene();
+ raw[0].coordinates.fill(0);raw[0].pointIndices.fill(0);assert.deepEqual(chart.getScene(),old);chart.destroy();
+});
+test('seeded overlay Bar FIFO sequences preserve full geometry and exact rectangular distance',()=>{
+ let seed=0xba441;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+ for(const n of [1,2,7,32,180]){
+  const ring=new RingBuffer(n),foreign=new RingBuffer(n);foreign.append(row(42));let saved=ring.snapshot();
+  const r=recorder(),chart=createChartEngine(config(saved),r);
+  for(let i=0;i<100;i++){
+   if(rand()<.04)ring.clear();else ring.appendMany(Array.from({length:Math.floor(rand()*Math.min(n*2,15))},()=>({x:Math.floor(rand()*100),y:rand()<.25?null:Math.floor(rand()*20)-10,size:rand()})));
+   const data=rand()<.05?foreign.snapshot():rand()<.08?saved:ring.snapshot();
+   const cfg=config(data,{orientation:i%20<10?'vertical':'horizontal',hitTesting:i%13!==0,width:i%31===0?900:800},{baseline:i%19===0?3:-3,style:{barWidth:i%17===0?8:4}});
+   chart.update(cfg);equivalent(chart,cfg);if(rand()<.1)saved=ring.snapshot();
+  }
+  chart.destroy();
+ }
+});

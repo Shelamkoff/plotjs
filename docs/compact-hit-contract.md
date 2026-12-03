@@ -11,3 +11,5 @@
 Alpha.36 stores native cached Bubble's ordered source provenance in a private rank/select row bitmap instead of a persistent uint32 per visible observation. Geometry is still dense and exact; on a proven FIFO overlap the new bitmap is independent of the old one and contains only retained/new rows. Other mapped ranges and standalone/custom paths are unchanged.
 
 Alpha.38 records cached native Bubble's visible row selection directly during projection. It uses either a rank/select bitmap or exact sparse uint32 rows, whichever is smaller after underflow filtering. Both implement the same ordered provenance/rank semantics and independent FIFO updates. The public builder and extension contracts remain unchanged.
+
+Alpha.41 adds native independent overlay Bar to the dense run-span hit representation used by Scatter. One rectangle corresponds to each nonmissing row; geometry reads use a stride of four physical coordinates and source lookup uses bounded run prefix counts. Fragmented overlay sources and prepared grouped/stacked bars retain explicit validated mappings. Standalone/custom/row-array semantics remain unchanged.
