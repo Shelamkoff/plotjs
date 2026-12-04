@@ -45,7 +45,7 @@ const port=server.address().port,kinds=['line','step-line','area','scatter','bub
 const cases=[];
 if(svgPathsMode){
  for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'svg',kind,count:20000,frames:10,cached:1,hits:0,gaps:0,svgProbe:1});
- cases.push({backend:'svg',kind:'bubble',count:20000,frames:10,cached:0,hits:0,gaps:0,svgProbe:1});
+ cases.push({backend:'svg',kind:'bubble',count:20000,frames:25,cached:0,hits:0,gaps:0,svgProbe:1});
 }else if(pathsMode){
  // Separate cached and immediate paths, with a full-domain dense control.
  for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:0,hits:0,viewport:1,probe:1,pathProbe:1});
