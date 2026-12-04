@@ -44,7 +44,8 @@ class Observer {
 function updaterScenario(mode){
  const name='updater '+mode,{chart,spec}=chartFor(name);
  const scheduler=track(name+' scheduler',{request(cb){stale.push({call:cb,args:[]});return 1;},cancel(){if(mode==='failure')throw Error('cancel failed');}});
- const updater=track(name+' updater',createFrameUpdater(chart,scheduler));
+ const updater=createFrameUpdater(chart,scheduler);
+ if(mode.endsWith('-only'))track(name+' updater',updater);
  const next=track(name+' pending spec',{...spec,width:401});
  updater.schedule(next);
  if(mode==='cancel-only'){
