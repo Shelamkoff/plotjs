@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -8,19 +8,54 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths'),svgPathsMode=args.includes('--svg-paths');
+const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths'),svgPathsMode=args.includes('--svg-paths'),diskPathsMode=args.includes('--disk-paths'),measureMemory=args.includes('--memory');
 const shards=args.filter(a=>a.startsWith('--shard='));
-if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&a!=='--svg-paths'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(svgPathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths|--svg-paths] [--shard=i/n]');
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&a!=='--svg-paths'&&a!=='--disk-paths'&&a!=='--memory'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(svgPathsMode)+Number(diskPathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths|--svg-paths|--disk-paths] [--shard=i/n] [--memory]');
+if(measureMemory&&process.platform!=='linux')throw Error('Browser process-tree RSS sampling requires Linux');
 const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
 const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
 if(!Number.isSafeInteger(shard)||!Number.isSafeInteger(shardCount)||shard<1||shard>shardCount)throw Error('Invalid shard; expected 1 <= i <= n');
 await access(join(root,'dist/index.js'));
 const candidates=process.env.CHROMIUM?[process.env.CHROMIUM]:['google-chrome','chromium','chromium-browser'];
-function processResult(executable,args,timeout){
+/** Sample the sum of RSS across the browser root and its descendants.
+ * This intentionally counts shared pages in each process; it is not PSS,
+ * a JS heap metric or an exact peak. Run separately from speed comparisons. */
+function sampleBrowserMemory(pid){
+ const rows=execFileSync('ps',['-eo','pid=,ppid=,rss='],{encoding:'utf8',timeout:2000}).trim().split('\n');
+ const children=new Map(),rss=new Map();
+ for(const row of rows){
+  const [id,parent,size]=row.trim().split(/\s+/).map(Number);
+  if(!Number.isInteger(id)||!Number.isInteger(parent)||!Number.isFinite(size)||size<0)continue;
+  rss.set(id,size);
+  const list=children.get(parent)??[];list.push(id);children.set(parent,list);
+ }
+ if(!rss.has(pid))return undefined;
+ let sum=0,count=0;
+ const pending=[pid],seen=new Set();
+ while(pending.length){
+  const id=pending.pop();if(seen.has(id))continue;seen.add(id);
+  sum+=rss.get(id)??0;count++;pending.push(...(children.get(id)??[]));
+ }
+ return {sum,count};
+}
+function processResult(executable,args,timeout,memory=false){
  return new Promise((resolve,reject)=>{
   const p=spawn(executable,args,{stdio:['ignore','pipe','pipe']});
-  let stdout='',stderr='',size=0,done=false;
-  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);if(error)reject(error);else resolve(result);};
+  let stdout='',stderr='',size=0,done=false,samples=0,peakRssKiB=0,peakProcesses=0,memoryError;
+  let memoryTimer;
+  if(memory)memoryTimer=setInterval(()=>{
+   try{
+    if(!p.pid)return;
+    const value=sampleBrowserMemory(p.pid);
+    if(value){samples++;peakRssKiB=Math.max(peakRssKiB,value.sum);peakProcesses=Math.max(peakProcesses,value.count);}
+   }catch(error){memoryError=error;clearInterval(memoryTimer);}
+  },100);
+  const finish=(error,result)=>{
+   if(done)return;done=true;clearTimeout(timer);clearInterval(memoryTimer);
+   if(error)reject(error);
+   else if(memory&&(memoryError||samples===0))reject(memoryError??Error('No browser RSS samples'));
+   else resolve({...result,...(memory?{memory:{samples,intervalMs:100,peakAggregateRssMiB:+(peakRssKiB/1024).toFixed(2),peakProcesses}}:{})});
+  };
   const timer=setTimeout(()=>{p.kill('SIGKILL');finish(Error('Browser timeout: '+executable));},timeout);
   const append=(key,chunk)=>{size+=chunk.length;if(size>16*1024*1024){p.kill('SIGKILL');finish(Error('Browser output limit'));return;}if(key==='out')stdout+=chunk;else stderr+=chunk;};
   p.stdout.setEncoding('utf8');p.stderr.setEncoding('utf8');p.stdout.on('data',c=>append('out',c));p.stderr.on('data',c=>append('err',c));
@@ -43,7 +78,11 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const port=server.address().port,kinds=['line','step-line','area','scatter','bubble','bar','grouped','stacked'];
 const cases=[];
-if(svgPathsMode){
+if(diskPathsMode){
+ // Exact compound path comparison, cached and immediate, with and without
+ // a narrow viewport. Cache setup occurs before the measured frames.
+ for(const cached of [1,0])for(const viewport of [1,0])for(const kind of ['scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:12,cached,hits:0,viewport,probe:1,pathProbe:1});
+}else if(svgPathsMode){
  for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'svg',kind,count:20000,frames:10,cached:1,hits:0,gaps:0,svgProbe:1});
  cases.push({backend:'svg',kind:'bubble',count:20000,frames:10,cached:0,hits:0,gaps:0,svgProbe:1});
 }else if(pathsMode){
@@ -78,7 +117,7 @@ try{
    const flags=['--headless=new','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--dump-dom',url];
    // In isolated root CI containers Chromium needs this opt-in.
    if(process.env.PLOTJS_CHROME_NO_SANDBOX==='1'||process.getuid?.()===0)flags.unshift('--no-sandbox');
-   const r=await processResult(browser,flags,full?240000:90000);
+   const r=await processResult(browser,flags,full?240000:90000,measureMemory);
    assert.equal(r.code,0,r.stderr.slice(-2000));
    const report=r.stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
    assert.ok(r.stdout.includes('data-status="pass"'),String(report??r.stdout.slice(-3000)));
@@ -98,8 +137,9 @@ try{
     result.markupSha256=createHash('sha256').update(markup).digest('hex');
     result.markupByteLength=markup.length;delete result.markupBytes;
    }
+   if(r.memory)result.browserMemory=r.memory;
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({mode:svgPathsMode?'svg-paths':pathsMode?'paths':renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:diskPathsMode?'disk-paths':svgPathsMode?'svg-paths':pathsMode?'paths':renderer?'renderer':full?'full':'quick',memorySampling:measureMemory,shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}

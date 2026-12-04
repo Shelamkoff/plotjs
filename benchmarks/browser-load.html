@@ -88,7 +88,7 @@ try{
    try{
     if(pathProbe){
      for(const name of ['moveTo','lineTo','arc','closePath','stroke','fill'])instrument(ctx,name,'context:');
-     if(typeof Path2D==='function')for(const name of ['moveTo','lineTo','arc','closePath'])instrument(Path2D.prototype,name,'path:');
+     if(typeof Path2D==='function')for(const name of ['moveTo','lineTo','arc','closePath','addPath'])if(typeof Path2D.prototype[name]==='function')instrument(Path2D.prototype,name,'path:');
     }
     chart.update(spec());
    }finally{for(const restore of restores.reverse())restore();delete ctx.fillRect;}
