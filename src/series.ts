@@ -221,22 +221,38 @@ const bubble:SeriesDefinition={
     return mark?[mark]:[];
   }
 };
+function buildScatterMark(series:SeriesSpec,context:SeriesContext,count:number,select?:(row:number)=>void):Dots|undefined {
+  const data=series.data;
+  if(count===0)return undefined;
+  const coordinates=new Float64Array(count*2);
+  const indices=data instanceof ColumnarData&&context.hitTesting&&!select?new Uint32Array(count):undefined;
+  let index=0;
+  if(data instanceof ColumnarData){
+    for(let row=0;row<data.length;row++){
+      const y=data.yAt(row)!;
+      if(y===null)continue;
+      if(indices)indices[index/2]=row;
+      select?.(row);
+      coordinates[index++]=context.x.map(data.xAt(row)!);coordinates[index++]=context.y.map(y);
+    }
+  }else for(const p of data)if(p.y!==null){coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
+  return {type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...(indices?{pointIndices:indices}:select?{}:nonNullIndices(series,context))};
+}
+/** Native fragmented scatter records ordered membership during projection,
+ * without allocating an explicit per-point index array. */
+export function buildMaskedScatter(series:SeriesSpec,context:SeriesContext):{mark:Dots;selection:RowSelection}|undefined {
+  if(!(series.data instanceof ColumnarData))throw new Error('Invalid native scatter source');
+  const count=countNonNull(series.data);
+  if(!count)return undefined;
+  let mark:Dots|undefined;
+  const selection=collectRowSelection(series.data.length,count,add=>{mark=buildScatterMark(series,context,count,add);});
+  if(!mark||selection.count!==count)throw new Error('Invalid scatter row selection');
+  return {mark,selection};
+}
 const scatter: SeriesDefinition = {
-  build(series,context) {
-    const data=series.data,count=countNonNull(data);
-    if(count===0) return [];
-    const coordinates = new Float64Array(count*2);
-    const indices=data instanceof ColumnarData&&context.hitTesting?new Uint32Array(count):undefined;
-    let index=0;
-    if(data instanceof ColumnarData){
-      for(let row=0;row<data.length;row++){
-        const y=data.yAt(row)!;
-        if(y===null)continue;
-        if(indices)indices[index/2]=row;
-        coordinates[index++]=context.x.map(data.xAt(row)!);coordinates[index++]=context.y.map(y);
-      }
-    }else for(const p of data) if(p.y!==null) {coordinates[index++]=context.x.map(p.x);coordinates[index++]=context.y.map(p.y);}
-    return [{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius,...(indices?{pointIndices:indices}:nonNullIndices(series,context))}];
+  build(series,context){
+    const mark=buildScatterMark(series,context,countNonNull(series.data));
+    return mark?[mark]:[];
   }
 };
 export function baseline(series: SeriesSpec): number {

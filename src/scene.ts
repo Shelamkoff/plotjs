@@ -5,12 +5,12 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, buildMaskedBubble, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, buildMaskedBubble, buildMaskedScatter, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
 import { prepareBars, buildComposedBar,buildMaskedStackedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,advanceStackedBarHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceStackedBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -306,6 +306,19 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
           const mark=extended[0];
           if(mark?.type!=='rects'||extended.length!==1||!old||!previous||!(old.key[0] instanceof ColumnarData))throw new Error('Invalid native stacked extension');
           mappedRanges.push(advanceStackedBarHits(old.key[0],mappedSource,series.id,mark,previous.hits!.slice(old.hitStart,old.hitEnd)));
+        }else if(mappedSource&&runSource&&series.kind==='scatter'&&extended.length){
+          const mark=extended[0];
+          if(mark?.type!=='dots'||extended.length!==1||!old||!previous||!(old.key[0] instanceof ColumnarData))throw new Error('Invalid native scatter extension');
+          mappedRanges.push(advanceScatterHits(old.key[0],mappedSource,series.id,mark,previous.hits!.slice(old.hitStart,old.hitEnd)));
+        }
+      }else if(mappedSource&&runSource&&series.kind==='scatter'){
+        const result=buildMaskedScatter(series,context);
+        if(result){
+          const copy=adoptNativeMark(result.mark);validateMark(copy);
+          if(copy.type!=='dots')throw new Error('Invalid native scatter mark');
+          if(horizontal)transpose(copy);
+          marks.push(copy);
+          mappedRanges.push(new MaskedScatterHitRange(mappedSource,series.id,copy,result.selection));
         }
       }else if(mappedSource&&stacked){
         const result=buildMaskedStackedBar(stacked,context);

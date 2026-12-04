@@ -2,7 +2,7 @@ import type {ColumnarData} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
-import type {Circles,Rects} from './series.js';
+import type {Circles,Dots,Rects} from './series.js';
 import {compactRowSelection,RowMask,collectRowSelection} from './row-mask.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import type {RowSelection} from './row-mask.js';
@@ -119,27 +119,49 @@ export class MaskedBarHitRange implements HitRange {
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId:this.seriesId,pointIndex,point:Object.freeze(this.data.at(pointIndex)!)}),geometry:Object.freeze(this.geometryAt(i))});
   }
 }
-/** Called only after native stacked rectangle extension succeeded. A run
- * range converts once on transition into fragmentation. Subsequent masks
- * advance by shifting bits/ordinals and inspecting only the appended tail. */
-export function advanceStackedBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {
-  const overlap=snapshotOverlap(source,data);
-  if(!overlap)throw new Error('Invalid stacked hit overlap');
-  let mask:RowSelection;
-  if(prior instanceof MaskedBarHitRange){
-    mask=compactRowSelection(prior.mask.advance(overlap.offset,overlap.count,data.length,i=>data.yAt(i)!==null));
-  }else{
-    let lo=0,hi=prior.length;
-    while(lo<hi){
-      const mid=lo+Math.floor((hi-lo)/2);
-      if(prior.rowAt(mid)<overlap.offset)lo=mid+1;else hi=mid;
-    }
-    mask=collectRowSelection(data.length,mark.coordinates.length/4,add=>{
-      for(let i=lo;i<prior.length;i++)add(prior.rowAt(i)-overlap.offset);
-      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
-    });
+/** One invariant disk per selected scatter row, with the original
+ * logical row ordinal retained independently of the physical geometry. */
+export class MaskedScatterHitRange implements HitRange {
+  readonly length:number;
+  readonly #coordinates:Float64Array;
+  readonly #radius:number;
+  constructor(private readonly data:ColumnarData,private readonly seriesId:string,mark:Dots,readonly mask:RowSelection){
+    if(mask.sourceLength!==data.length||mark.coordinates.length!==mask.count*2)throw new Error('Invalid native scatter mask');
+    this.length=mask.count;this.#coordinates=mark.coordinates;this.#radius=mark.radius;
   }
-  return new MaskedBarHitRange(data,seriesId,mark,mask);
+  rowAt(i:number):number{return this.mask.rowAt(i);}
+  geometryAt(i:number):HitGeometry {
+    const c=this.#coordinates,j=i*2;
+    return {kind:'circle',x:c[j]!,y:c[j+1]!,radius:this.#radius};
+  }
+  at(i:number):HitTarget {
+    const pointIndex=this.rowAt(i);
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId:this.seriesId,pointIndex,point:Object.freeze(this.data.at(pointIndex)!)}),geometry:Object.freeze(this.geometryAt(i))});
+  }
+}
+/** Shared nonmissing-row membership transition after dense native extension.
+ * Run ranges convert once; existing masks shift without a retained row scan. */
+function advanceDenseSelection(source:ColumnarData,data:ColumnarData,count:number,prior:HitRange):RowSelection {
+  const overlap=snapshotOverlap(source,data);
+  if(!overlap)throw new Error('Invalid dense hit overlap');
+  if(prior instanceof MaskedBarHitRange||prior instanceof MaskedScatterHitRange){
+    return compactRowSelection(prior.mask.advance(overlap.offset,overlap.count,data.length,i=>data.yAt(i)!==null));
+  }
+  let lo=0,hi=prior.length;
+  while(lo<hi){
+    const mid=lo+Math.floor((hi-lo)/2);
+    if(prior.rowAt(mid)<overlap.offset)lo=mid+1;else hi=mid;
+  }
+  return collectRowSelection(data.length,count,add=>{
+    for(let i=lo;i<prior.length;i++)add(prior.rowAt(i)-overlap.offset);
+    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
+  });
+}
+export function advanceStackedBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {
+  return new MaskedBarHitRange(data,seriesId,mark,advanceDenseSelection(source,data,mark.coordinates.length/4,prior));
+}
+export function advanceScatterHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Dots,prior:HitRange):MaskedScatterHitRange {
+  return new MaskedScatterHitRange(data,seriesId,mark,advanceDenseSelection(source,data,mark.coordinates.length/2,prior));
 }
 /** Packed unsampled native line/step-line/area hits: one record per run.
  * Intermediate step vertices and area polygons never enter the hit range. */
