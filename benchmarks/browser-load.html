@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PlotJS browser load probe</title></head>
+<body data-status="pending"><div id="target"></div><pre id="result"></pre>
+<script type="module">
+import {ColumnarData,RingBuffer,buildScene,createHitIndex,createChartEngine} from '../dist/index.js';
+import {createChart as canvasChart} from '../dist/canvas.js';
+import {createChart as svgChart} from '../dist/svg.js';
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+function same(a,b){
+ if(Object.is(a,b))return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+}
+function equalMarks(a,b){
+ check(a.length===b.length,'Mark count mismatch');
+ for(let i=0;i<a.length;i++){
+  const {coordinates:x,...left}=a[i],{coordinates:y,...right}=b[i];
+  check(same(left,right),'Mark style mismatch '+i);
+  check(x.length===y.length,'Mark length mismatch '+i);
+  for(let j=0;j<x.length;j++)check(Object.is(x[j],y[j]),'Coordinate mismatch '+i+':'+j);
+ }
+}
+function stats(values){
+ values.sort((a,b)=>a-b);
+ return {p50:+values[Math.floor(values.length*.5)].toFixed(3),p95:+values[Math.ceil(values.length*.95)-1].toFixed(3)};
+}
+function throws(fn,label){let failed=false;try{fn();}catch{failed=true;}check(failed,label);}
+try{
+ const p=new URLSearchParams(location.search);
+ const backend=p.get('backend')??'canvas',kind=p.get('kind')??'line',count=Number(p.get('count')??20000),frames=Number(p.get('frames')??10);
+ const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0';
+ check(['canvas','svg','model'].includes(backend),'Invalid backend');
+ check(['line','step-line','area','scatter','bubble','bar','grouped','stacked'].includes(kind),'Invalid kind');
+ check(Number.isInteger(count)&&count>=256&&count<=1000000&&Number.isInteger(frames)&&frames>=3&&frames<=60,'Invalid workload');
+ check(['vertical','horizontal'].includes(orientation),'Invalid orientation');
+ const composed=kind==='grouped'||kind==='stacked',members=composed?3:1,batch=Math.min(100,Math.floor(count/8)),warmup=2;
+ const row=(i,j)=>({x:i,y:gap&&(i+j*13)%1001===0?null:((i*17+j*11)%1009/1009-.5)*.8,size:1+(i%30)});
+ const rings=Array.from({length:members},(_,j)=>{
+  const ring=new RingBuffer(count);
+  ring.appendMany(new ColumnarData({x:Float64Array.from({length:count},(_,i)=>i),y:Float64Array.from({length:count},(_,i)=>row(i,j).y??NaN),size:Float64Array.from({length:count},(_,i)=>row(i,j).size)}));
+  return ring;
+ });
+ let data=rings.map(r=>r.snapshot()),end=count;
+ const spec=()=>({width:1000,height:500,orientation,xAxis:{domain:[0,count+(frames+warmup+4)*batch]},yAxis:{domain:[-2,2]},barLayout:composed?kind:'overlay',hitTesting,series:data.map((d,i)=>({id:String(i),kind:composed?'bar':kind,data:d,...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{barWidth:2,radius:2,fill:['#4477aa','#aa4466','#228855'][i],stroke:['#4477aa','#aa4466','#228855'][i]}}))});
+ function element(){
+  return backend==='svg'?document.createElementNS('http://www.w3.org/2000/svg','svg'):document.createElement('canvas');
+ }
+ const target=element();if(backend!=='model')document.querySelector('#target').append(target);
+ function create(el,cfg,retained){
+  if(backend==='canvas')return canvasChart(el,cfg,{pixelRatio:1,cachePaths:retained});
+  if(backend==='svg')return svgChart(el,cfg,{incremental:retained});
+  return createChartEngine(cfg,{render(){},destroy(){}});
+ }
+ const start=performance.now();let chart=create(target,spec(),cached);const initialMs=performance.now()-start;
+ const plot=chart.getFrame().plot,q=[plot.x+plot.width*.42,plot.y+plot.height*.49,6];
+ if(hitTesting)chart.hitTest(...q);
+ const snapshots=[],updates=[],queries=[];
+ for(let t=0;t<frames+warmup;t++){
+  for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
+  end+=batch;
+  const s=performance.now();data=rings.map(r=>r.snapshot());const u=performance.now();chart.update(spec());
+  // Canvas readback forces outstanding raster work to complete. SVG layout
+  // is flushed explicitly; this does not claim compositor/presentation FPS.
+  if(backend==='canvas')target.getContext('2d').getImageData(0,0,1,1);
+  else if(backend==='svg')target.getBoundingClientRect();
+  const v=performance.now();
+  if(hitTesting)chart.hitTest(...q);const w=performance.now();
+  if(t>=warmup){snapshots.push(u-s);updates.push(v-u);if(hitTesting)queries.push(w-v);}
+ }
+ const final=spec();
+ let queryOracle=false;
+ if(hitTesting){
+  // A fresh uncached engine gives a second query implementation path
+  // without materializing a million public hit records.
+  const oracle=createChartEngine(final,{render(){},destroy(){}});
+  for(const query of [q,[plot.x,plot.y,0],[plot.x+plot.width*.8,plot.y+plot.height*.7,50]]){
+   const hit=chart.hitTest(...query);check(same(hit,oracle.hitTest(...query)),'Fresh hit mismatch');
+   if(hit){const source=final.series.find(s=>s.id===hit.source.seriesId);check(same(hit.source.point,source.data.at(hit.source.pointIndex)),'Hit provenance mismatch');}
+  }
+  oracle.destroy();queryOracle=true;
+ }
+ let outputParity=backend==='model'?undefined:true,domNodes;
+ if(backend==='canvas'){
+  const ctx=target.getContext('2d'),pixels=ctx.getImageData(0,0,target.width,target.height).data;
+  const fresh=element(),oracle=create(fresh,{...final,hitTesting:false},false),other=fresh.getContext('2d').getImageData(0,0,fresh.width,fresh.height).data;
+  check(pixels.length===other.length&&pixels.every((v,i)=>v===other[i]),'Canvas output differs from fresh draw');
+  oracle.destroy();
+ }else if(backend==='svg'){
+  const markup=target.firstChild.outerHTML;domNodes=target.querySelectorAll('*').length;
+  const fresh=element(),oracle=create(fresh,{...final,hitTesting:false},false);
+  check(fresh.firstChild.outerHTML===markup,'SVG output differs from fresh draw');oracle.destroy();
+ }
+ // Compare the actual hit-enabled renderer output above, then avoid
+ // materializing millions of public hit records only for the numeric check.
+ const geometryMode=hitTesting&&count*members>300000?'large-hit-disabled':'as-rendered';
+ if(geometryMode==='large-hit-disabled')chart.update({...final,hitTesting:false});
+ const freshScene=buildScene({...final,hitTesting:false});
+ equalMarks(chart.getScene().marks,freshScene.marks);
+ // Failed updates must not replace the committed model. Destroy releases
+ // exclusive target ownership; a new chart can reuse exactly the target.
+ const previous=chart.getFrame();throws(()=>chart.update({...final,width:0}),'Invalid update accepted');
+ check(chart.getFrame()===previous,'Failed update replaced frame');
+ chart.destroy();throws(()=>chart.getFrame(),'Destroyed chart remained active');
+ chart=create(target,{...final,hitTesting:false},cached);chart.destroy();target.remove();
+ const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
+ document.querySelector('#result').textContent=JSON.stringify(report);document.body.dataset.status='pass';
+}catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
+</script></body></html>
