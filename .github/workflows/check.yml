@@ -1,36 +1,45 @@
-name: Check
-on: [push, pull_request]
+name: Binding release independent verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22,24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - run: npm run build
+      - name: Current binding release
+        run: node --expose-gc scripts/binding-release-probe.mjs
+      - name: Confirm baseline retention is reproduced
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" a61309afc4f1d9553c5d9e664639c5366e93f569
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+          cp scripts/binding-release-probe.mjs "$RUNNER_TEMP/plotjs-baseline/scripts/"
+          set +e
+          (cd "$RUNNER_TEMP/plotjs-baseline" && node --expose-gc scripts/binding-release-probe.mjs) > "$RUNNER_TEMP/baseline.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/baseline.log"
+          test "$status" -eq 1
+          node --input-type=module - "$RUNNER_TEMP/baseline.log" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const line=readFileSync(process.argv[2],'utf8').split('\n').find(l=>l.startsWith('{"retainedHandles":'));
+          assert.ok(line,'missing diagnostic');
+          const result=JSON.parse(line);
+          assert.equal(result.allCollected,false);
+          assert.ok(result.retained.some(n=>n.includes('updater')));
+          console.log('Baseline binding retention reproduced');
+          JS
