@@ -42,8 +42,7 @@ test('sparse and underflow selections choose minimum storage and preserve origin
   const spec=cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}),result=trace(()=>buildCachedScene(spec,createRegistry()));
   const range=rangeOf(result.value),expected=rows.flatMap((p,i)=>p.y!==null&&p.size===Number.MAX_VALUE?[i]:[]);
   assert.ok(!(range.mask instanceof RowMask));check(range.mask,expected,n);
-  if(!underflow)assert.ok(result.allocations.every(size=>size<=expected.length),JSON.stringify(result.allocations));
-  else assert.ok(result.allocations.every(size=>size<=Math.ceil(n/32)+1),JSON.stringify(result.allocations));
+  assert.ok(result.allocations.every(size=>size<=expected.length),JSON.stringify(result.allocations));
   assert.deepEqual(result.value.scene,buildScene(spec));
  }
  for(const rows of [[],[{x:1,y:null,size:-1}],[{x:1,y:1,size:-0}],[{x:1,y:1,size:Number.MIN_VALUE}]]){
@@ -105,4 +104,55 @@ test('direct selection is transactional for validation, renderer and projection 
  assert.deepEqual(chart.getScene(),saved);assert.deepEqual(chart.hitTest(...q),hit);r.fail=false;chart.update(changed);assert.deepEqual(chart.getScene(),buildScene(changed));
  const extreme=columns([{x:0,y:1,size:1},{x:Number.MAX_VALUE,y:2,size:1}]),bad=cfg(extreme,{xAxis:{domain:[0,Number.MAX_VALUE],viewport:[0,1e-300]}},{sizeDomainMax:1});
  assert.throws(()=>chart.update(bad),/Unrepresentable viewport projection/);assert.deepEqual(chart.getScene(),buildScene(changed));chart.destroy();
+});
+
+
+test('immutable underflow-heavy Bubble allocates coordinates and selection for drawable rows only',()=>{
+ const n=100000,rows=Array.from({length:n},(_,i)=>({x:i%100,y:i%99===0?null:i%100,size:i%10000===1?Number.MAX_VALUE:Number.MIN_VALUE})),data=columns(rows);
+ const spec=cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}),expected=rows.flatMap((p,i)=>p.y!==null&&p.size===Number.MAX_VALUE?[i]:[]);
+ for(const cached of [false,true])for(const hitTesting of [false,true]){
+  const original=globalThis.Float64Array,allocations=[];
+  globalThis.Float64Array=new Proxy(original,{construct(target,args){const result=Reflect.construct(target,args,target);allocations.push(result.length);return result;}});
+  let scene;
+  try{const next={...spec,hitTesting};scene=cached?buildCachedScene(next,createRegistry()).scene:buildScene(next);}finally{globalThis.Float64Array=original;}
+  assert.equal(scene.marks[0].coordinates.length,expected.length*3);
+  assert.ok(allocations.includes(expected.length*3));
+  assert.ok(allocations.every(size=>size<=expected.length*3),JSON.stringify(allocations));
+  assert.deepEqual(scene,buildScene({...spec,hitTesting,series:[{...spec.series[0],data:rows}]}));
+ }
+});
+test('all positive sizes with zero computed radii require no coordinate or selection buffers',()=>{
+ const n=20000,data=new ColumnarData({x:new Float64Array(n).fill(1),y:new Float64Array(n).fill(1),size:new Float64Array(n).fill(Number.MIN_VALUE)});
+ const spec=cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:Number.MIN_VALUE}});
+ const f64=globalThis.Float64Array,u32=globalThis.Uint32Array;
+ const allocations=[];
+ for(const name of ['Float64Array','Uint32Array'])globalThis[name]=new Proxy(globalThis[name],{construct(target,args){const result=Reflect.construct(target,args,target);allocations.push([name,result.length]);return result;}});
+ let build;
+ try{build=buildCachedScene(spec,createRegistry());}finally{globalThis.Float64Array=f64;globalThis.Uint32Array=u32;}
+ assert.equal(build.scene.marks.length,0);assert.equal(build.hits.length,0);
+ assert.deepEqual(allocations,[]);
+ assert.deepEqual(build.scene,buildScene(spec));
+});
+test('mixed subnormal visibility counts match independent radius oracle through changed style, domain and ring overlap',async()=>{
+ const {columnarVisibleBubbleCount,columnarBubbleSizes}=await import('../dist/bubble-size.js');
+ const sizes=[0,-0,Number.MIN_VALUE,1e-310,1e-200,1e-100,1,1e100,1e200,Number.MAX_VALUE];
+ const ring=new RingBuffer(3300);
+ const row=i=>({x:i%100,y:i%17===0?null:i%100,size:i<1024?Number.MIN_VALUE:i<2048?Number.MAX_VALUE:sizes[i%sizes.length]});
+ ring.appendMany(Array.from({length:3300},(_,i)=>row(i)));
+ let data=ring.snapshot();
+ columnarBubbleSizes(data);
+ for(let t=0;t<6;t++){
+  for(const domain of [Number.MAX_VALUE])for(const radius of [Number.MIN_VALUE,1e-200,1e-100,1,4]){
+   const root=Math.sqrt(domain);
+   let count=0;
+   for(let i=0;i<data.length;i++)if(data.yAt(i)!==null&&radius*(Math.sqrt(data.sizeAt(i))/root)>0)count++;
+   assert.equal(columnarVisibleBubbleCount(data,root,radius),count);
+   assert.equal(columnarVisibleBubbleCount(data,root,radius),count);
+  }
+  const prior=data;ring.appendMany(Array.from({length:37},(_,i)=>row(3300+t*37+i)));
+  data=ring.snapshot();columnarBubbleSizes(data,prior);
+  const c=columnarVisibleBubbleCount(data,Math.sqrt(Number.MAX_VALUE),1e-100);
+  const scene=buildScene(cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}));
+  assert.equal((scene.marks[0]?.coordinates.length??0)/3,c);
+ }
 });

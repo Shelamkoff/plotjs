@@ -5,7 +5,8 @@ import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns} from './data.j
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
-import {columnarBubbleSizes,validBubbleSize} from './bubble-size.js';
+import {columnarBubbleSizes,validBubbleSize ,columnarVisibleBubbleCount,bubbleRadius} from './bubble-size.js';
+export {bubbleRadius} from './bubble-size.js';
 import {collectRowSelection} from './row-mask.js';
 import type {RowSelection} from './row-mask.js';
 import type {SamplingOptions} from './sampling.js';
@@ -171,9 +172,10 @@ export function bubbleExtent(series:SeriesSpec,previous?:ColumnarData):{max:numb
   }
   return {max,domain:explicit??max,count};
 }
-/** Internal: preserve binary64 evaluation order and underflow semantics. */
-export function bubbleRadius(size:number,rootDomain:number,radius:number):number {
-  return radius*(Math.sqrt(size)/rootDomain);
+/** Immutable sources know the exact drawable count before allocating.
+ * Mutable rows keep the established per-observation upper-bound path. */
+function drawableBubbleCount(series:SeriesSpec,domain:number,count:number,radius:number):number {
+  return count&&series.data instanceof ColumnarData?columnarVisibleBubbleCount(series.data,Math.sqrt(domain),radius):count;
 }
 /** Shared native projection; an internal row sink replaces the explicit
  * pick mapping only when the cached scene requests compact provenance. */
@@ -202,13 +204,14 @@ function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,c
     const p=pointAt(data,index)!;
     if(p.y!==null&&p.size!==0)append(index,p.x,p.y,p.size!);
   }
+  if(data instanceof ColumnarData&&i!==coordinates.length)throw new Error('Invalid immutable Bubble drawable count');
   return i?{type:'circles',coordinates:i===coordinates.length?coordinates:coordinates.slice(0,i),color:context.style.fill,...(pointIndices?{pointIndices:i/3===pointIndices.length?pointIndices:pointIndices.slice(0,i/3)}:{})}:undefined;
 }
 /** Internal cached Bubble path, selected only for genuine native definitions
  * and immutable columns. Never changes the public registry builder contract. */
 export function buildMaskedBubble(series:SeriesSpec,context:SeriesContext):{mark:Circles;selection:RowSelection}|undefined {
   if(!(series.data instanceof ColumnarData))throw new TypeError('Expected immutable bubble source');
-  const {domain,count}=bubbleExtent(series);
+  const extent=bubbleExtent(series),domain=extent.domain,count=drawableBubbleCount(series,domain,extent.count,context.style.radius);
   if(!count)return undefined;
   let mark:Circles|undefined;
   const selection=collectRowSelection(series.data.length,count,add=>{mark=buildBubbleMark(series,context,domain,count,add);});
@@ -221,7 +224,7 @@ const bubble:SeriesDefinition={
     return {xPadding:padding,yPadding:padding};
   },
   build(series,context){
-    const {domain,count}=bubbleExtent(series),mark=buildBubbleMark(series,context,domain,count);
+    const {domain,count}=bubbleExtent(series),mark=buildBubbleMark(series,context,domain,drawableBubbleCount(series,domain,count,context.style.radius));
     return mark?[mark]:[];
   }
 };
