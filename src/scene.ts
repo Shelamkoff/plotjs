@@ -5,12 +5,12 @@ import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
 import type { Mark, SeriesSpec } from './series.js';
-import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, buildMaskedBubble, buildMaskedScatter, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
-import { prepareBars, buildComposedBar,buildMaskedStackedBar } from './bar-layout.js';
+import { createRegistry, SeriesRegistry, validateMark, copyMark, adoptNativeMark, baseline, bubbleExtent, buildMaskedBubble, buildMaskedScatter, buildMaskedBar, valueAxisId, supportsSampling, supportsCulling, isBuiltInSeries } from './series.js';
+import { prepareBars, buildComposedBar,buildMaskedStackedBar,buildMaskedGroupedBar } from './bar-layout.js';
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceStackedBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -302,10 +302,10 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       if(extended){
         for(const mark of extended)marks.push(mark);
         if(extendedHits)mappedRanges.push(extendedHits);
-        else if(mappedSource&&stacked&&extended.length){
+        else if(mappedSource&&(stacked||runSource&&series.kind==='bar')&&extended.length){
           const mark=extended[0];
-          if(mark?.type!=='rects'||extended.length!==1||!old||!previous||!(old.key[0] instanceof ColumnarData))throw new Error('Invalid native stacked extension');
-          mappedRanges.push(advanceStackedBarHits(old.key[0],mappedSource,series.id,mark,previous.hits!.slice(old.hitStart,old.hitEnd)));
+          if(mark?.type!=='rects'||extended.length!==1||!old||!previous||!(old.key[0] instanceof ColumnarData))throw new Error('Invalid native bar extension');
+          mappedRanges.push(advanceBarHits(old.key[0],mappedSource,series.id,mark,previous.hits!.slice(old.hitStart,old.hitEnd)));
         }else if(mappedSource&&runSource&&series.kind==='scatter'&&extended.length){
           const mark=extended[0];
           if(mark?.type!=='dots'||extended.length!==1||!old||!previous||!(old.key[0] instanceof ColumnarData))throw new Error('Invalid native scatter extension');
@@ -320,11 +320,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
           marks.push(copy);
           mappedRanges.push(new MaskedScatterHitRange(mappedSource,series.id,copy,result.selection));
         }
-      }else if(mappedSource&&stacked){
-        const result=buildMaskedStackedBar(stacked,context);
+      }else if(mappedSource&&(stacked||runSource&&series.kind==='bar')){
+        const result=stacked?buildMaskedStackedBar(stacked,context):grouped?buildMaskedGroupedBar(grouped,context):buildMaskedBar(series,context);
         if(result){
           const copy=adoptNativeMark(result.mark);validateMark(copy);
-          if(copy.type!=='rects')throw new Error('Invalid native stacked mark');
+          if(copy.type!=='rects')throw new Error('Invalid native bar mark');
           if(horizontal)transpose(copy);
           marks.push(copy);
           mappedRanges.push(new MaskedBarHitRange(mappedSource,series.id,copy,result.selection));

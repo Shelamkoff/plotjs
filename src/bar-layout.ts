@@ -301,24 +301,37 @@ export function writeComposedRect(coordinates:Float64Array,out:number,x:number,f
   coordinates[out+2]=width;
   coordinates[out+3]=Math.abs(from-to);
 }
+function buildGroupedMark(bar:GroupedColumnBar,context:SeriesContext,select?:(row:number)=>void):Rects|undefined {
+  const {data,count,baseline,slot}=bar;
+  if(!count)return undefined;
+  const coordinates=new Float64Array(count*4),indices=context.hitTesting&&!select?new Uint32Array(count):undefined;
+  let out=0,from:number|undefined;
+  for(let i=0;i<data.length;i++){
+    const y=data.yAt(i)!;if(y===null)continue;
+    const x=context.x.map(data.xAt(i)!)+slot.offset;
+    // Preserve the first actual row's x, baseline, y projection order.
+    from??=context.y.map(baseline);
+    const to=context.y.map(y);
+    writeComposedRect(coordinates,out,x,from,to,slot.width);
+    if(indices)indices[out/4]=i;
+    select?.(i);
+    out+=4;
+  }
+  return {type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})};
+}
+export function buildMaskedGroupedBar(bar:GroupedColumnBar,context:SeriesContext):{mark:Rects;selection:RowSelection}|undefined {
+  const {count,data}=bar;
+  if(!count)return undefined;
+  let mark:Rects|undefined;
+  const selection=collectRowSelection(data.length,count,add=>{mark=buildGroupedMark(bar,context,add);});
+  if(!mark||selection.count!==count)throw new Error('Invalid grouped row selection');
+  return {mark,selection};
+}
 export function buildComposedBar(bar: PreparedBar, context: SeriesContext, series:SeriesSpec): readonly Rects[] {
   const {slot}=bar;
   if(bar.kind==='grouped-columns'){
-    const {data,count,baseline}=bar;
-    if(!count)return [];
-    const coordinates=new Float64Array(count*4),indices=context.hitTesting?new Uint32Array(count):undefined;
-    let out=0,from:number|undefined;
-    for(let i=0;i<data.length;i++){
-      const y=data.yAt(i)!;if(y===null)continue;
-      const x=context.x.map(data.xAt(i)!)+slot.offset;
-      // Preserve the first actual row's x, baseline, y projection order.
-      from??=context.y.map(baseline);
-      const to=context.y.map(y);
-      writeComposedRect(coordinates,out,x,from,to,slot.width);
-      if(indices)indices[out/4]=i;
-      out+=4;
-    }
-    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})}];
+    const mark=buildGroupedMark(bar,context);
+    return mark?[mark]:[];
   }
   if(bar.kind==='stacked-columns'){
     const mark=buildStackedMark(bar,context);

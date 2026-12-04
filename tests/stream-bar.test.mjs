@@ -97,7 +97,7 @@ test('overlay rectangle streaming grids preserve memberships, spill, gap rebasin
  const g=fixture(cfg()),first=g.index(),prior=g.built.scene;assert.ok(g.grid.spill.length>0);
  clipped.append({x:50,y:-10,size:4096});g.update(cfg());const idx=g.index();inspect(g.grid,g.built.scene.plot);compare(first,prior);compare(idx,g.built.scene);
 });
-test('fragmented overlay sources retain ordered mappings and stream grids; return to compact runs safely',()=>{
+test('fragmented overlay sources retain compact ordered selections and stream grids; return to bounded runs safely',()=>{
  const n=4096,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>({x:i%100,y:i%2?null:i%10})));
  const spec=()=>config(ring.snapshot()),f=fixture(spec());f.index();const old=f.grid;
  ring.appendMany([{x:10,y:2},{x:20,y:null}]);f.update(spec());assert.equal(f.grid,old);

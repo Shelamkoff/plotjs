@@ -155,10 +155,10 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   if(oldRuns!==undefined&&runs!==undefined){
     prior=runCounts(oldRuns,overlap.offset);current=runCounts(runs,overlap.count);
   }else{
-    // Scatter is independent per nonmissing row. Stacked bars additionally
-    // require the composition-lineage proof and exact endpoint count.
-    // Count only expired and appended rows when run metadata is unbounded.
-    if(stackEndpoints===undefined&&kind!=='dots')return undefined;
+    // Scatter, overlay and grouped bars are independent per nonmissing
+    // row once the projection and slot dependencies match. Stacked bars
+    // additionally require matching composition lineage and endpoint count.
+    // Count only expired and appended rows when bounded runs are unavailable.
     const oldMark=previous.marks[old.markStart],stride=kind==='dots'?2:4;
     const total=old.markStart===old.markEnd?0:oldMark?.type===kind?oldMark.coordinates.length/stride:-1;
     if(total<0)return undefined;

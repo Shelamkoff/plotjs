@@ -305,32 +305,47 @@ export function writeBarRect(coordinates:Float64Array,out:number,x:number,y:numb
   coordinates[out+2]=width;
   coordinates[out+3]=Math.abs(y-base);
 }
+function buildBarMark(series:SeriesSpec,context:SeriesContext,count:number,select?:(row:number)=>void):Rects|undefined {
+  const data=series.data;
+  if(!count)return undefined;
+  const base=context.y.map(baseline(series)),width=context.style.barWidth;
+  const coordinates=new Float64Array(count*4);
+  const indices=data instanceof ColumnarData&&context.hitTesting&&!select?new Uint32Array(count):undefined;
+  let i=0;
+  function append(x:number,value:number):void {
+    const y=context.y.map(value);
+    writeBarRect(coordinates,i,context.x.map(x),y,base,width);
+    i+=4;
+  }
+  if(data instanceof ColumnarData){
+    for(let row=0;row<data.length;row++){
+      const y=data.yAt(row)!;
+      if(y===null)continue;
+      if(indices)indices[i/4]=row;
+      select?.(row);
+      append(data.xAt(row)!,y);
+    }
+  }else for(const p of data)if(p.y!==null)append(p.x,p.y);
+  return {type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:select?{}:nonNullIndices(series,context))};
+}
+/** Native fragmented overlay bars: one rectangle per nonmissing row. */
+export function buildMaskedBar(series:SeriesSpec,context:SeriesContext):{mark:Rects;selection:RowSelection}|undefined {
+  if(!(series.data instanceof ColumnarData))throw new Error('Invalid native bar source');
+  const count=countNonNull(series.data);
+  if(!count)return undefined;
+  let mark:Rects|undefined;
+  const selection=collectRowSelection(series.data.length,count,add=>{mark=buildBarMark(series,context,count,add);});
+  if(!mark||selection.count!==count)throw new Error('Invalid bar row selection');
+  return {mark,selection};
+}
 const bar: SeriesDefinition = {
   measure(series,style) {
     const m=baselineMeasure(series);
     return {...m,xPadding: m.yValues!.length ? style.barWidth/2 : 0};
   },
-  build(series,context) {
-    const data=series.data,count=countNonNull(data);
-    if (!count) return [];
-    const base=context.y.map(baseline(series)), width=context.style.barWidth;
-    const coordinates=new Float64Array(count*4);
-    const indices=data instanceof ColumnarData&&context.hitTesting?new Uint32Array(count):undefined;
-    let i=0;
-    function append(x:number,value:number):void {
-      const y=context.y.map(value);
-      writeBarRect(coordinates,i,context.x.map(x),y,base,width);
-      i+=4;
-    }
-    if(data instanceof ColumnarData){
-      for(let row=0;row<data.length;row++){
-        const y=data.yAt(row)!;
-        if(y===null)continue;
-        if(indices)indices[i/4]=row;
-        append(data.xAt(row)!,y);
-      }
-    }else for(const p of data)if(p.y!==null)append(p.x,p.y);
-    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:nonNullIndices(series,context))}];
+  build(series,context){
+    const mark=buildBarMark(series,context,countNonNull(series.data));
+    return mark?[mark]:[];
   }
 };
 // Composition of built-in bars is a chart-level concern. Do not silently

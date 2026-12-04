@@ -100,7 +100,7 @@ export function bubbleHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:U
   });
   return mask.count?new BubbleHitRange(data,seriesId,mark,compactRowSelection(mask)):undefined;
 }
-/** Fragmented native stacked bars have one rectangle per nonmissing row.
+/** Fragmented native bars have one rectangle per nonmissing row.
  * Keep membership independent of geometry and never retain the old range. */
 export class MaskedBarHitRange implements HitRange {
   readonly length:number;
@@ -157,7 +157,7 @@ function advanceDenseSelection(source:ColumnarData,data:ColumnarData,count:numbe
     for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
   });
 }
-export function advanceStackedBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {
+export function advanceBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {
   return new MaskedBarHitRange(data,seriesId,mark,advanceDenseSelection(source,data,mark.coordinates.length/4,prior));
 }
 export function advanceScatterHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Dots,prior:HitRange):MaskedScatterHitRange {
