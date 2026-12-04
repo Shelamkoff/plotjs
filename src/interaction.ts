@@ -21,38 +21,45 @@ export interface InteractionController {
 }
 function throwErrors(errors:readonly unknown[],message:string):void {if(errors.length)throw new AggregateError(errors,message);}
 
+interface InteractionOwner {readonly chart:InteractionChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly tolerance:number}
 /** Optional DOM events; owns no chart or target, and never redraws a scene. */
 export function attachInteractions(chart:InteractionChart,target:ChartTarget,options:InteractionOptions={}):InteractionController {
   const tolerance=options.tolerance??6,mapper=options.mapPointer??((client,frame,element)=>mapClientPoint(element,frame,client));
   if(!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid interaction tolerance');
   if(typeof mapper!=='function')throw new TypeError('Invalid pointer mapper');
   if(!chart.getFrame().hitTesting)throw new Error('Hit testing must be enabled');
+  return bindInteractions({chart,target,mapper,tolerance});
+}
+function bindInteractions(owner:InteractionOwner|undefined):InteractionController {
   const events=new EventHub<InteractionEvents>(),cleanups:(()=>void)[]=[];
-  let active=true,inside=false,generation=0;
+  let inside=false,generation=0;
   function leave(reason:InteractionEvents['leave']['reason']):unknown[]{
     generation++;if(!inside)return [];inside=false;return events.emit('leave',Object.freeze({type:'leave',reason}));
   }
   function handle(type:'move'|'select',event:MouseEvent):void {
-    if(!active)return;
+    const owned=owner;if(!owned)return;
+    const {chart,target,mapper,tolerance}=owned;
     const revision=++generation,frame=chart.getFrame();
     if(!frame.hitTesting)return;
     const mapped=mapper(Object.freeze({x:event.clientX,y:event.clientY}),frame,target);
     // A user mapper may synchronously update or destroy the chart. Discard its stale result.
-    if(!active||generation!==revision||chart.getFrame()!==frame)return;
+    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
     const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;
+    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
     if(!position||position.x<p.x||position.x>p.x+p.width||position.y<p.y||position.y>p.y+p.height){
       if(type==='move')throwErrors(leave('outside'),'Pointer leave listeners failed');return;
     }
     const hit=chart.hitTest(position.x,position.y,tolerance);
+    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
     if(type==='move'){
       inside=true;throwErrors(events.emit('move',Object.freeze({type:'move',position,frame,hit})),'Pointer move listeners failed');
     }else throwErrors(events.emit('select',Object.freeze({type:'select',position,frame,hit})),'Pointer select listeners failed');
   }
   function move(e:Event):void {const event=e as PointerEvent;if(event.isPrimary!==false)handle('move',event);}
-  function exit(e:Event):void {if((e as PointerEvent).isPrimary!==false)throwErrors(leave('pointer'),'Pointer leave listeners failed');}
+  function exit(e:Event):void {if(owner&&(e as PointerEvent).isPrimary!==false)throwErrors(leave('pointer'),'Pointer leave listeners failed');}
   function select(e:Event):void {const event=e as MouseEvent;if(event.button===0&&(event as PointerEvent).isPrimary!==false)handle('select',event);}
   function destroy():void {
-    if(!active)return;active=false;
+    if(!owner)return;owner=undefined;
     const errors:unknown[]=[];
     try{
       for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}
@@ -61,14 +68,15 @@ export function attachInteractions(chart:InteractionChart,target:ChartTarget,opt
     throwErrors(errors,'Interaction cleanup failed');
   }
   try {
-    cleanups.push(chart.on('update',()=>throwErrors(leave('update'),'Pointer leave listeners failed')));
+    const {chart,target}=owner!;
+    cleanups.push(chart.on('update',()=>{if(owner)throwErrors(leave('update'),'Pointer leave listeners failed');}));
     cleanups.push(chart.on('destroy',destroy));
     for(const [type,listener] of [['pointermove',move],['pointerleave',exit],['pointercancel',exit],['click',select]] as const){
       target.addEventListener(type,listener);cleanups.push(()=>target.removeEventListener(type,listener));
     }
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Interaction initialization and cleanup failed');}throw error;}
   return Object.freeze({on<K extends keyof InteractionEvents>(type:K,listener:(event:InteractionEvents[K])=>void):()=>void {
-    if(!active)throw new Error('Interaction has been destroyed');
+    if(!owner)throw new Error('Interaction has been destroyed');
     if(type!=='move'&&type!=='select'&&type!=='leave'&&type!=='destroy')throw new TypeError('Unknown interaction event');
     return events.on(type,listener);
   },destroy});
@@ -131,6 +139,10 @@ export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root
 export interface LegendController {destroy():void}
 export interface LegendVisibilityRequest {readonly id:string;readonly visible:boolean}
 export interface LegendOptions {readonly onToggle?:(request:LegendVisibilityRequest)=>void}
+interface LegendOwner {readonly chart:Pick<Chart,'getFrame'|'on'>;readonly list:HTMLUListElement;readonly toggle:LegendOptions['onToggle']}
+interface LegendClick {invoke:(()=>void)|undefined}
+interface LegendButton {readonly node:HTMLButtonElement;readonly click:LegendClick}
+function clickCallback(ticket:LegendClick):()=>void{return ()=>ticket.invoke?.();}
 /** Controlled legend; owns only its appended list. */
 export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement,options:LegendOptions={}):LegendController {
   const toggle=options.onToggle;
@@ -138,12 +150,28 @@ export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement,o
   const doc=root.ownerDocument,list=doc.createElement('ul');
   list.setAttribute('data-plotjs-role','legend');
   Object.assign(list.style,{display:'flex',flexWrap:'wrap',gap:'var(--plotjs-legend-gap, 12px)',margin:'0',padding:'0',listStyle:'none',font:'var(--plotjs-legend-font, 12px system-ui, sans-serif)'});
-  let active=true;const cleanups:(()=>void)[]=[];
-  let buttons=new Map<string,HTMLButtonElement>(),generation=0;
-  function detachButtons():void {generation++;for(const button of buttons.values())button.onclick=null;buttons.clear();}
+  const binding=bindLegend({chart,list,toggle});
+  try{root.append(list);}catch(error){
+    try{binding.destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}
+    throw error;
+  }
+  return binding;
+}
+function bindLegend(owner:LegendOwner|undefined):LegendController {
+  const cleanups:(()=>void)[]=[];
+  let buttons=new Map<string,LegendButton>(),generation=0;
+  function detachButtons():void {
+    generation++;
+    const old=buttons;buttons=new Map();
+    const errors:unknown[]=[];
+    for(const {click,node} of old.values()){click.invoke=undefined;try{node.onclick=null;}catch(error){errors.push(error);}}
+    throwErrors(errors,'Legend button cleanup failed');
+  }
   function render(frame:ChartFrame):void {
-    const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,HTMLButtonElement>();
-    const focused=[...buttons].find(([,button])=>button===doc.activeElement)?.[0];
+    const owned=owner;if(!owned)return;
+    const {chart,list,toggle}=owned,doc=list.ownerDocument;
+    const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,LegendButton>();
+    const focused=[...buttons].find(([,button])=>button.node===doc.activeElement)?.[0];
     for(const item of frame.legend){
       const li=doc.createElement('li'),swatch=doc.createElement('span'),label=doc.createElement('span');
       Object.assign(li.style,{display:'inline-flex',alignItems:'center',gap:'6px',opacity:item.visible?'1':'var(--plotjs-legend-hidden-opacity, .55)'});
@@ -152,21 +180,27 @@ export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement,o
       if(toggle){
         const button=doc.createElement('button');button.type='button';button.setAttribute('aria-pressed',String(item.visible));
         Object.assign(button.style,{display:'inline-flex',alignItems:'center',gap:'6px',font:'inherit',color:'inherit',background:'none',border:'0',padding:'2px',cursor:'pointer'});
-        button.append(swatch,label);li.append(button);nextButtons.set(item.id,button);
-        button.onclick=()=>{if(active&&revision===generation&&chart.getFrame()===frame)toggle(Object.freeze({id:item.id,visible:!item.visible}));};
+        button.append(swatch,label);li.append(button);
+        const click:LegendClick={invoke:()=>{if(owner===owned&&revision===generation&&chart.getFrame()===frame)toggle(Object.freeze({id:item.id,visible:!item.visible}));}};
+        nextButtons.set(item.id,{node:button,click});button.onclick=clickCallback(click);
       }else li.append(swatch,label);
       fragment.append(li);
     }
-    list.replaceChildren(fragment);detachButtons();buttons=nextButtons;
-    if(focused!==undefined)buttons.get(focused)?.focus({preventScroll:true});
+    // Invalidate all old click dispatchers even if removing a native
+    // handler fails. Newly published handlers remain tracked for cleanup.
+    list.replaceChildren(fragment);
+    try{detachButtons();}finally{buttons=nextButtons;}
+    if(focused!==undefined)buttons.get(focused)?.node.focus({preventScroll:true});
   }
   function destroy():void {
-    if(!active)return;active=false;const errors:unknown[]=[];detachButtons();
+    const owned=owner;if(!owned)return;owner=undefined;
+    const errors:unknown[]=[];
+    try{detachButtons();}catch(error){errors.push(error);}
     for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}
-    try{list.remove();}catch(error){errors.push(error);}
+    try{owned.list.remove();}catch(error){errors.push(error);}
     throwErrors(errors,'Legend cleanup failed');
   }
-  try{render(chart.getFrame());root.append(list);cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
+  try{const chart=owner!.chart;render(chart.getFrame());cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
   catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}throw error;}
   return Object.freeze({destroy});
 }

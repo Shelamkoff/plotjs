@@ -27,79 +27,98 @@ function rethrowSetup(error:unknown,destroy:()=>void):never {
 function inside(p:Position,frame:ChartFrame):boolean {
   const r=frame.plot;return p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height;
 }
+interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number}
 /** Controlled logical-X navigation. The caller owns the next spec and its application. */
 export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget,options:ViewportNavigationOptions):DomBinding {
   const wheel=options.wheel??true,pan=options.pan??true,sensitivity=options.wheelSensitivity??.002;
   const onChange=options.onChange,mapper=options.mapPointer??((p,f,t)=>mapClientPoint(t,f,p));
   if(typeof wheel!=='boolean'||typeof pan!=='boolean'||typeof mapper!=='function'||typeof onChange!=='function'||!Number.isFinite(sensitivity)||sensitivity<=0)throw new TypeError('Invalid viewport navigation options');
   if(!chart.getFrame().navigation)throw new TypeError('Viewport navigation requires a Cartesian chart');
+  return bindNavigation({chart,target,mapper,onChange,sensitivity},wheel,pan);
+}
+function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean):DomBinding {
   const cleanups:(()=>void)[]=[];
-  let active=true,publishing=false,revision=0;
+  let publishing=false,revision=0;
   let drag:{id:number;last:Position}|undefined;
-  function endDrag():void {
+  function endDrag(target:ChartTarget):void {
     const old=drag;drag=undefined;
     if(old&&target.hasPointerCapture(old.id))target.releasePointerCapture(old.id);
   }
-  function position(client:Position,frame:ChartFrame):Position|undefined {
-    const p=mapper(Object.freeze({...client}),frame,target);
-    if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return undefined;
-    return {x:p.x,y:p.y};
+  function position(owned:NavigationOwner,client:Position,frame:ChartFrame):Position|undefined {
+    const p=owned.mapper(Object.freeze({...client}),frame,owned.target);
+    if(!p)return undefined;
+    const {x,y}=p;
+    return Number.isFinite(x)&&Number.isFinite(y)?{x,y}:undefined;
   }
-  function current(frame:ChartFrame,token:number):boolean{return active&&revision===token&&chart.getFrame()===frame;}
+  function current(owned:NavigationOwner,frame:ChartFrame,token:number):boolean{return owner===owned&&revision===token&&owned.chart.getFrame()===frame;}
   function along(p:Position,frame:ChartFrame):number{return frame.navigation!.orientation==='horizontal'?p.y:p.x;}
-  function publish(reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event):void {
+  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event):void {
     const domain=frame.navigation!.x.domain;
     if(viewport[0]===domain[0]&&viewport[1]===domain[1])return;
     if(event.cancelable)event.preventDefault();
     publishing=true;
-    try{onChange(Object.freeze({reason,viewport,frame}));}finally{publishing=false;}
+    try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame}));}finally{publishing=false;}
   }
   function onWheel(e:Event):void {
-    const event=e as WheelEvent;
-    if(!active||publishing||drag||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
-    const frame=chart.getFrame(),axis=frame.navigation?.x;if(!axis)return;
-    const token=++revision,p=position({x:event.clientX,y:event.clientY},frame);
-    if(!p||!current(frame,token)||!inside(p,frame))return;
+    const event=e as WheelEvent,owned=owner;
+    if(!owned||publishing||drag||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
+    const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis)return;
+    const token=++revision,p=position(owned,{x:event.clientX,y:event.clientY},frame);
+    if(!p||!current(owned,frame,token)||!inside(p,frame))return;
     const range=axis.range,anchor=Math.max(0,Math.min(1,(along(p,frame)-range[0])/(range[1]-range[0])));
     const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?frame.height:1);
     const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
     const nextAnchor=Math.max(0,Math.min(1,(along(p,frame)-(horizontal?plot.y:plot.x))/(horizontal?plot.height:plot.width)));
-    publish('wheel',zoomViewportAt(axis,Math.exp(Math.max(-4,Math.min(4,-delta*sensitivity))),anchor,nextAnchor),frame,event);
+    publish(owned,'wheel',zoomViewportAt(axis,Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity))),anchor,nextAnchor),frame,event);
   }
   function onDown(e:Event):void {
-    const event=e as PointerEvent;
-    if(!active||publishing||drag||event.defaultPrevented||event.isPrimary===false||event.button!==0||!Number.isInteger(event.pointerId))return;
-    const frame=chart.getFrame();if(!frame.navigation)return;
-    const token=++revision,client={x:event.clientX,y:event.clientY},p=position(client,frame);
-    if(!p||!current(frame,token)||!inside(p,frame))return;
-    target.setPointerCapture(event.pointerId);
-    drag={id:event.pointerId,last:client};
+    const event=e as PointerEvent,owned=owner;
+    if(!owned||publishing||drag||event.defaultPrevented||event.isPrimary===false||event.button!==0||!Number.isInteger(event.pointerId))return;
+    const frame=owned.chart.getFrame();if(!frame.navigation)return;
+    const token=++revision,client={x:event.clientX,y:event.clientY},p=position(owned,client,frame);
+    if(!p||!current(owned,frame,token)||!inside(p,frame))return;
+    const target=owned.target,id=event.pointerId,candidate={id,last:client};
+    drag=candidate;
+    try{target.setPointerCapture(id);}catch(error){
+      if(drag===candidate){
+        try{endDrag(target);}catch(cleanup){throw new AggregateError([error,cleanup],'Pointer capture and cleanup failed');}
+      }
+      throw error;
+    }
+    // A custom host may reenter while setting capture. A stale down
+    // event cannot leave capture attached after destruction or an update.
+    if(drag!==candidate||!current(owned,frame,token)){
+      if(drag===candidate)endDrag(target);
+      else if(drag?.id!==id&&target.hasPointerCapture(id))target.releasePointerCapture(id);
+      return;
+    }
     if(event.cancelable)event.preventDefault();
   }
   function onMove(e:Event):void {
-    const event=e as PointerEvent,old=drag;
-    if(!active||publishing||!old||event.pointerId!==old.id)return;
-    const frame=chart.getFrame(),axis=frame.navigation?.x;if(!axis){endDrag();return;}
-    const token=++revision,client={x:event.clientX,y:event.clientY},before=position(old.last,frame);
-    if(!before||!current(frame,token)||drag!==old)return;
-    const after=position(client,frame);
-    if(!after||!current(frame,token)||drag!==old)return;
+    const event=e as PointerEvent,old=drag,owned=owner;
+    if(!owned||publishing||!old||event.pointerId!==old.id)return;
+    const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endDrag(owned.target);return;}
+    const token=++revision,client={x:event.clientX,y:event.clientY},before=position(owned,old.last,frame);
+    if(!before||!current(owned,frame,token)||drag!==old)return;
+    const after=position(owned,client,frame);
+    if(!after||!current(owned,frame,token)||drag!==old)return;
     const delta=(along(before,frame)-along(after,frame))/(axis.range[1]-axis.range[0]);
     if(!Number.isFinite(delta))return;
     old.last=client;
-    publish('pan',panViewport(axis,delta),frame,event);
+    publish(owned,'pan',panViewport(axis,delta),frame,event);
   }
-  function onEnd(e:Event):void {if(drag?.id===(e as PointerEvent).pointerId){revision++;endDrag();}}
+  function onEnd(e:Event):void {if(owner&&drag?.id===(e as PointerEvent).pointerId){revision++;endDrag(owner.target);}}
   function destroy():void {
-    if(!active)return;active=false;revision++;
-    cleanups.unshift(endDrag);cleanupAll(cleanups,'Viewport binding cleanup failed');
+    const owned=owner;if(!owned)return;owner=undefined;revision++;
+    cleanups.unshift(()=>endDrag(owned.target));cleanupAll(cleanups,'Viewport binding cleanup failed');
   }
   function listen(type:string,listener:EventListener,opts?:AddEventListenerOptions):void {
+    const target=owner!.target;
     target.addEventListener(type,listener,opts);cleanups.push(()=>target.removeEventListener(type,listener,opts));
   }
   try{
-    cleanups.push(chart.on('update',()=>{revision++;if(!publishing)endDrag();}));
-    cleanups.push(chart.on('destroy',destroy));
+    cleanups.push(owner!.chart.on('update',()=>{if(owner){revision++;if(!publishing)endDrag(owner.target);}}));
+    cleanups.push(owner!.chart.on('destroy',destroy));
     if(wheel)listen('wheel',onWheel,{passive:false});
     if(pan){listen('pointerdown',onDown);listen('pointermove',onMove);listen('pointerup',onEnd);listen('pointercancel',onEnd);listen('lostpointercapture',onEnd);}
   }catch(error){rethrowSetup(error,destroy);}
@@ -114,18 +133,23 @@ export function observeChartSize(chart:LifecycleChart,element:Element,onResize:(
   const view=element.ownerDocument.defaultView as (Window&{ResizeObserver?:typeof ResizeObserver})|null;
   const Observer=view?.ResizeObserver;
   if(typeof Observer!=='function')throw new Error('ResizeObserver is unavailable');
-  let active=true,last:SizeRequest|undefined;
+  return bindResize({chart,element,onResize,Observer});
+}
+interface ResizeOwner {readonly chart:LifecycleChart;readonly element:Element;readonly onResize:(size:SizeRequest)=>void;readonly Observer:typeof ResizeObserver}
+function bindResize(owner:ResizeOwner|undefined):DomBinding {
+  let last:SizeRequest|undefined;
   const cleanups:(()=>void)[]=[];
-  function destroy():void {if(!active)return;active=false;cleanupAll(cleanups,'Resize binding cleanup failed');}
+  function destroy():void {if(!owner)return;owner=undefined;last=undefined;cleanupAll(cleanups,'Resize binding cleanup failed');}
+  function resized(entries:ResizeObserverEntry[]):void {
+    const owned=owner;if(!owned)return;
+    const entry=entries.find(e=>e.target===owned.element);if(!entry)return;
+    const {width,height}=entry.contentRect;
+    if(owner!==owned||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0||(last?.width===width&&last.height===height))return;
+    last=Object.freeze({width,height});owned.onResize(last);
+  }
   try{
-    const observer=new Observer(entries=>{
-      if(!active)return;
-      const entry=entries.find(e=>e.target===element);if(!entry)return;
-      const {width,height}=entry.contentRect;
-      if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0||(last?.width===width&&last.height===height))return;
-      last=Object.freeze({width,height});onResize(last);
-    });
-    cleanups.push(()=>observer.disconnect());cleanups.push(chart.on('destroy',destroy));observer.observe(element);
+    const observer=new owner!.Observer(resized);
+    cleanups.push(()=>observer.disconnect());cleanups.push(owner!.chart.on('destroy',destroy));observer.observe(owner!.element);
   }catch(error){rethrowSetup(error,destroy);}
   return Object.freeze({destroy});
 }

@@ -86,3 +86,20 @@ test('navigation cleanup attempts all listeners even if capture release fails',(
  target.releasePointerCapture=()=>{throw Error('release failed');};assert.throws(()=>binding.destroy(),/cleanup failed/);
  assert.ok([...target.listeners.values()].every(a=>a.length===0));binding.destroy();chart.destroy();
 });
+
+test('reentrant pointer capture cannot survive binding destruction or external update',()=>{
+ for(const destroy of [false,true]){
+  const chart=createChartEngine(base,renderer),target=new Target();
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange(){}});
+  target.setPointerCapture=id=>{if(destroy)binding.destroy();else chart.update({...base,width:410});target.captured.add(id);};
+  target.fire('pointerdown');assert.equal(target.captured.size,0);
+  binding.destroy();chart.destroy();
+ }
+});
+test('pointer capture that throws after acquiring capture still releases it',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target();
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange(){}});
+ target.setPointerCapture=id=>{target.captured.add(id);throw Error('capture failed');};
+ assert.throws(()=>target.fire('pointerdown'),/capture failed/);assert.equal(target.captured.size,0);
+ binding.destroy();chart.destroy();
+});

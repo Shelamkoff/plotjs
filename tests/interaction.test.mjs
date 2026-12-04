@@ -99,3 +99,17 @@ test('controlled legend supports synchronous update and detaches callbacks on ch
  const first=root.children[0].children[0].children[0];const stale=first.onclick;first.onclick();assert.equal(c.getFrame().legend[0].visible,false);stale();assert.equal(calls,1);
  const second=root.children[0].children[0].children[0];c.destroy();assert.equal(second.onclick,null);assert.equal(root.children.length,0);
 });
+
+test('getter on a mapped position cannot publish a stale pointer event or query a destroyed chart',()=>{
+ const c=chart(),target=new Target();let count=0;
+ attachInteractions(c,target,{mapPointer:()=>({get x(){c.destroy();return 100;},y:100})}).on('move',()=>count++);
+ target.fire('pointermove',{clientX:100,clientY:100});assert.equal(count,0);
+});
+test('retained legend click callback is inert after replacement and manual destruction',()=>{
+ const c=chart(),root=rootFixture();let calls=0;
+ const binding=mountLegend(c,root,{onToggle(){calls++;}});
+ const old=root.children[0].children[0].children[0].onclick;
+ c.update(spec);old();assert.equal(calls,0);
+ const current=root.children[0].children[0].children[0].onclick;current();assert.equal(calls,1);
+ binding.destroy();current();old();assert.equal(calls,1);c.update(spec);c.destroy();
+});
