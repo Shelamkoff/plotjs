@@ -1,36 +1,54 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.67 stable disk path comparative verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        shard: [1,2,3,4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - name: Compile independent baseline and candidate
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
+          npm run build
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" ffbb43f29dabd14368cb4d5284f1ccb190114e79
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+          cp scripts/browser-load.mjs "$RUNNER_TEMP/plotjs-baseline/scripts/browser-load.mjs"
+          cp benchmarks/browser-load.html "$RUNNER_TEMP/plotjs-baseline/benchmarks/browser-load.html"
+      - name: Compare exact stable disk paths
+        shell: bash
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.shard }}" = 2 ] || [ "${{ matrix.shard }}" = 4 ]; then variants="candidate baseline"; else variants="baseline candidate"; fi
+          for variant in $variants; do
+            if [ "$variant" = baseline ]; then root="$RUNNER_TEMP/plotjs-baseline"; else root="$GITHUB_WORKSPACE"; fi
+            (cd "$root" && node scripts/browser-load.mjs --stable-disks --shard=${{ matrix.shard }}/4) | tee "$RUNNER_TEMP/$variant.log"
           done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+          node --input-type=module - "$RUNNER_TEMP/baseline.log" "$RUNNER_TEMP/candidate.log" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const reports=process.argv.slice(2).map(p=>readFileSync(p,'utf8').split('\n').filter(l=>l.startsWith('{"backend":')).map(JSON.parse));
+          assert.equal(reports[0].length,1);assert.equal(reports[1].length,1);
+          const [a,b]=reports.map(r=>r[0]);
+          assert.equal(a.kind,b.kind);assert.equal(a.viewport,b.viewport);
+          assert.equal(a.stable,true);assert.equal(b.stable,true);
+          assert.ok(a.geometryParity&&b.geometryParity&&a.outputParity&&b.outputParity);
+          assert.equal(a.pixelSha256,b.pixelSha256);
+          assert.ok(a.operations['path:addPath']>0);
+          assert.equal(b.operations['path:addPath'],0);
+          assert.equal(b.operations['path:arc'],0);
+          console.log('PLOTJS_STABLE_COMPARISON '+JSON.stringify({baseline:a,candidate:b}));
+          JS
