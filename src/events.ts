@@ -1,4 +1,7 @@
 interface Subscription { invoke:((event:unknown)=>void)|undefined; remove:(()=>void)|undefined }
+// Keep an unsubscribe handle independent of the registration scope.
+// Clearing the record severs its last links to the listener and hub.
+function unsubscribe(record:Subscription):()=>void{return ()=>record.remove?.();}
 /** Internal synchronous, ordered subscriptions. Each registration has its own identity. */
 export class EventHub<E extends object> {
   readonly #listeners=new Map<keyof E,Set<Subscription>>();
@@ -13,7 +16,7 @@ export class EventHub<E extends object> {
     };
     bucket.add(record);
     // Retaining an already-unsubscribed handle does not retain its listener.
-    return ()=>record.remove?.();
+    return unsubscribe(record);
   }
   emit<K extends keyof E>(type:K,event:E[K]):unknown[] {
     const errors:unknown[]=[],bucket=this.#listeners.get(type);

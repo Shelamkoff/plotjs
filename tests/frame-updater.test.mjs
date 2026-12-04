@@ -119,3 +119,17 @@ test('lazy flush with cancellation failure does not execute the factory',()=>{
  assert.throws(()=>u.flush(),/cancel failed/);history.get(0)();assert.equal(called,0);assert.equal(value(chart),1);
  scheduler.failCancel=false;u.scheduleLazy(()=>{called++;return spec(4);});history.get(1)();assert.equal(called,1);assert.equal(value(chart),4);chart.destroy();
 });
+
+test('scheduler callback detached before a failing cancellation cannot reach a later ticket',()=>{
+ const {chart,scheduler,history}=fixture(),u=createFrameUpdater(chart,scheduler);
+ u.schedule(spec(2));scheduler.failCancel=true;assert.throws(()=>u.cancel(),/cancel failed/);
+ scheduler.failCancel=false;u.schedule(spec(3));history.get(0)();assert.equal(value(chart),1);
+ history.get(1)();assert.equal(value(chart),3);history.get(1)();assert.equal(value(chart),3);
+ u.destroy();chart.destroy();
+});
+test('reentrant destruction during request cancels the returned handle and makes the callback stale',()=>{
+ const {chart}=fixture();let u,stale,cancels=0;
+ const scheduler={request(cb){stale=cb;u.destroy();return 7;},cancel(handle){assert.equal(handle,7);cancels++;}};
+ u=createFrameUpdater(chart,scheduler);u.schedule(spec(2));assert.equal(cancels,1);
+ stale();assert.equal(value(chart),1);assert.throws(()=>u.flush(),/destroyed/);chart.destroy();
+});
