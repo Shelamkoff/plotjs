@@ -19,3 +19,5 @@ Alpha.42 uses dense run-span hit storage for eligible native grouped immutable b
 Alpha.43 also supports dense run-span hit storage for immutable native stacked Bar with bounded non-null runs. The prepared cumulative endpoints preserve exactly one rectangle per nonmissing row. This is compact provenance only: stacked geometry and grids are still rebuilt because cross-series dependencies are not independently cached.
 
 Alpha.44 can reuse compact hit ranges and ordinary partition grids of cacheable stacked columns when the committed cumulative endpoint buffer and all geometry-key dependencies are unchanged. Stacked series still cannot carry independent FIFO grids.
+
+Alpha.51 also carries compact stacked hit ranges and compatible streamed rectangle grids across synchronized FIFO transitions with equal composition lineage. Fragmented stacked sources retain explicit numeric mappings; no seed survives a changed composition token.

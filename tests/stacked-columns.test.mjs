@@ -78,7 +78,7 @@ test('immutable stacks retain only endpoint pairs and share uniqueness metadata 
  assert.equal(reads(()=>plan(input)),0);
  const chart=createChartEngine(spec(input),recorder()),expected=buildScene(rowSpec(spec(input)));assert.deepEqual(chart.getScene(),expected);chart.destroy();
 });
-test('stacked native run spans avoid pick mappings and never carry independent FIFO seeds',()=>{
+test('stacked native run spans avoid pick mappings for immutable non-ring columns',()=>{
  const rows=Array.from({length:3000},(_,i)=>({x:i,y:i%97===96?null:i%21-10,size:i})),data=columns(rows),registry=createRegistry();
  for(const orientation of ['vertical','horizontal']){
   const cfg=spec([series('a',data),series('b',data)],{orientation});
