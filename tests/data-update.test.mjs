@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {appendSeriesData,replaceSeriesData,createChartEngine,buildScene} from '../dist/index.js';
+import {appendSeriesData,replaceSeriesData,createChartEngine,buildScene,ColumnarData} from '../dist/index.js';
 const points=[{x:0,y:1},{x:1,y:null},{x:2,y:3}];
 const base={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'line',data:points},{id:'b',kind:'scatter',data:[{x:2,y:7}]}]};
 const noop={render(){},destroy(){}};
@@ -64,4 +64,31 @@ test('malformed series collection and unbounded array overflow fail without allo
  const huge=new Array(0xffffffff),config={...base,series:[{...base.series[0],data:huge}]};
  assert.throws(()=>appendSeriesData(config,'a',[{x:1,y:2}]),/array capacity/);
  assert.deepEqual(appendSeriesData(config,'a',[{x:1,y:2}],{maxPoints:1}).series[0].data,[{x:1,y:2}]);
+});
+
+test('mixed column append reads each retained accessor property once and copies exactly that observation',()=>{
+ const column=new ColumnarData({x:Float64Array.of(0),y:Float64Array.of(1)});
+ for(const direction of ['row-first','column-first'])for(const [y,size] of [[2,3],[null,undefined],[-0,-0]]){
+  const calls={x:0,y:0,size:0};
+  const row=Object.defineProperties({},{
+   x:{get(){if(++calls.x>1)throw Error('X read twice');return 5;}},
+   y:{get(){if(++calls.y>1)throw Error('Y read twice');return y;}},
+   size:{get(){if(++calls.size>1)throw Error('size read twice');return size;}}
+  });
+  const input={...base,series:[{...base.series[0],data:direction==='row-first'?[row]:column},base.series[1]]};
+  const next=appendSeriesData(input,'a',direction==='row-first'?column:[row]);
+  assert.ok(next.series[0].data instanceof ColumnarData);
+  assert.deepEqual(next.series[0].data.at(direction==='row-first'?0:1),size===undefined?{x:5,y}:{x:5,y,size});
+  assert.deepEqual(calls,{x:1,y:1,size:1});assert.equal(next.series[1],base.series[1]);
+ }
+});
+test('mixed column append rejects malformed retained observations without reading discarded accessors',()=>{
+ const column=new ColumnarData({x:Float64Array.of(0),y:Float64Array.of(1)}),input={...base,series:[{...base.series[0],data:column},base.series[1]]};
+ for(const row of [undefined,null,1,Object.assign(()=>{},{x:1,y:2}),{x:1,y:undefined},{x:1,y:NaN},{x:1,y:2,size:Infinity}]){
+  assert.throws(()=>appendSeriesData(input,'a',[row]),/Invalid retained row/);
+  assert.equal(input.series[0].data,column);
+ }
+ const discarded={get x(){throw Error('discarded row read');}};
+ const next=appendSeriesData(input,'a',[discarded,{x:5,y:null}],{maxPoints:1});
+ assert.deepEqual(next.series[0].data.at(0),{x:5,y:null});
 });

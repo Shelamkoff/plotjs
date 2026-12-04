@@ -295,3 +295,11 @@ The first alpha.51 integrated run (47241279947, also 47241469334) failed one fix
 The new Chromium load probe exercises actual Canvas draw/readback and SVG DOM/layout flush, compares complete numeric geometry against a fresh standalone build and final pixels/markup against uncached fresh rendering, checks query provenance and exclusive target reacquisition, and reports snapshot/update/query p50/p95. The quick and full matrices are explicit commands; Extended quality is opt-in. Actual execution results must be recorded before claiming browser-load acceptance. No hard timing threshold or cross-device FPS guarantee.
 
 For browser loads above 300,000 total hit-enabled source rows, compare actual final output and fresh query results before disabling hit testing for the public numeric snapshot. This avoids conflating the intentional eager getScene hit materialization cost with the load probe. Geometry verification mode is explicit; model-only runs omit renderer-output parity.
+
+# Integrated alpha.51–53 gate
+
+Corrected alpha.51 b328a8fd9a13fbc45bb791966919c0eac23b95f7 passed Node 22/24 and Chromium smoke (47243148977); alpha.53 with independent oracle and browser/mutation harness commit 637693ca66f9ff0f5c58cae2a7cdafb59ff09a7b passed 473/473 tests, strict TypeScript/public types and Chromium smoke (47243694211, master 47243946133). All three optimization commits and the quality harnesses were fast-forwarded into master. The prior pending integrated status is superseded. The extended mutation/load and comparative benchmark runs are separate and must be checked before their results are claimed.
+
+# Alpha.54 control-review correction
+
+Mixed row/column append previously read a caller accessor more than once (validation versus encoding), unlike RingBuffer.encode. This could encode a value other than the one validated, including accidental NaN/missing normalization. Read each retained record once, validate those scalar values, and reject non-object retained records. Keep row-only deferred validation and discarded-prefix semantics. Added two regression tests across both mixed directions, signed zero, null/missing size, invalid values and discarded accessors. No public type changes.

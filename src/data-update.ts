@@ -47,9 +47,13 @@ export function appendSeriesData(spec:ChartSpec,id:string,data:SeriesData,option
     let hasSize=false;
     for(let i=0;i<length;i++){
       const j=from+i,p=(j<old.length?pointAt(old,j):pointAt(data,j-old.length));
-      if(!p||!Number.isFinite(p.x)||(p.y!==null&&!Number.isFinite(p.y))||(p.size!==undefined&&!Number.isFinite(p.size)))throw new RangeError('Invalid retained row');
-      x[i]=p.x;y[i]=p.y===null?NaN:p.y;size[i]=p.size??NaN;
-      if(p.size!==undefined)hasSize=true;
+      if(p===null||typeof p!=='object')throw new RangeError('Invalid retained row');
+      // A caller-owned row may expose getters. Validate and encode the
+      // same observation; never reread a validated property during copying.
+      const {x:px,y:py,size:ps}=p;
+      if(!Number.isFinite(px)||(py!==null&&!Number.isFinite(py))||(ps!==undefined&&!Number.isFinite(ps)))throw new RangeError('Invalid retained row');
+      x[i]=px;y[i]=py===null?NaN:py;size[i]=ps??NaN;
+      if(ps!==undefined)hasSize=true;
     }
     return replace(spec,index,series,new ColumnarData(hasSize?{x,y,size}:{x,y}));
   }
