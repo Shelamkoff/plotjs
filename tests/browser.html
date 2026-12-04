@@ -213,6 +213,24 @@ try {
   }
   chart.destroy();
  }
+ // Compare chunked FIFO Path2D fills against freshly built compound
+ // Path2D fills, including overlapping translucent disks, varying radii,
+ // fractional backing transforms and both orientations.
+ for(const kind of ['scatter','bubble'])for(const orientation of ['vertical','horizontal'])for(const pixelRatio of [.75,1,1.25,2.5]){
+  const n=2300,ring=new RingBuffer(n),row=i=>({x:i/100,y:i%17===0?null:(i*17%151)/5-15,size:i%11===0?0:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>({width:401,height:241,orientation,xAxis:{domain:[0,30],viewport:[8,14]},yAxis:{domain:[-20,20]},theme:{background:'rgba(255,255,255,.7)'},series:[{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(40,100,180,.23)',radius:5.25}}]});
+  const chart=createChart(canvas,make(),{cachePaths:true,pixelRatio});
+  for(let t=0;t<3;t++){
+   ring.appendMany(Array.from({length:23},(_,i)=>row(n+t*23+i)));
+   const next=make();chart.update(next);
+   const plain=document.createElement('canvas'),fresh=createChart(plain,next,{cachePaths:true,pixelRatio});
+   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+   check(a.length===b.length&&a.every((v,i)=>v===b[i]),'FIFO native compound disk Path2D parity '+kind+' '+orientation+' '+pixelRatio+' '+t);
+   fresh.destroy();
+  }
+  chart.destroy();
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

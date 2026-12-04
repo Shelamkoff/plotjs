@@ -227,3 +227,27 @@ test('retained SVG native FIFO path serialization matches fresh markup in both o
   const next={...make(),width:900};chart.update(next);assert.deepEqual(tree(svg),fullTree(next));chart.destroy();
  }
 });
+
+test('Canvas FIFO disk blocks prime only on native transitions and preserve one compound fill',()=>{
+ for(const kind of ['scatter','bubble']){
+  const n=2300,ring=new RingBuffer(n),row=i=>({x:i/100,y:i%10,size:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>config([{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(1,2,3,.4)',radius:3}}]);
+  const f=canvasFixture(),Constructor=f.canvas.ownerDocument.defaultView.Path2D;
+  let arcs=0,adds=0;
+  const arc=Constructor.prototype.arc;
+  Constructor.prototype.arc=function(...a){arcs++;arc.apply(this,a);};
+  Constructor.prototype.addPath=function(path){adds++;this.commands.push(...path.commands);};
+  const chart=createCanvasChart(f.canvas,make(),{cachePaths:true});
+  assert.equal(adds,0);assert.equal(arcs,n);
+  for(let t=0;t<3;t++){
+   ring.appendMany(Array.from({length:10},(_,i)=>row(n+t*10+i)));
+   arcs=0;adds=0;f.calls.length=0;chart.update(make());
+   assert.ok(adds>0);assert.ok(t===0?arcs===n:arcs<1100,'unexpected native arc count '+arcs);
+   const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(make()));
+   assert.deepEqual(paintCalls(f.calls),paintCalls(plain.calls));
+   assert.equal(f.calls.filter(c=>c[0]==='fill').length,1);
+  }
+  chart.destroy();
+ }
+});

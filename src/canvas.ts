@@ -6,6 +6,9 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Dots, Circles, Polyline, Polygon, SeriesRegistry } from './series.js';
 import { positive } from './theme.js';
+import {pathToken,pathTransition} from './path-transition.js';
+import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath,traceDisks} from './canvas-disk-path.js';
+import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
 
 const MAX_AXIS = 8192;
 const MAX_PIXELS = 16_777_216;
@@ -107,9 +110,8 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>,clip?:RenderC
       path.closePath();
     }
   } else {
-    const stride=mark.type==='circles'?3:2;
     if(clip&&outsideDisks(mark,clip))return false;
-    for(let i=0;i<coords.length;i+=stride){const x=coords[i]!,y=coords[i+1]!,r=mark.type==='circles'?coords[i+2]!:mark.radius;path.moveTo(x+r,y);path.arc(x,y,r,0,Math.PI*2);}
+    traceDisks(path,mark);
   }
   return true;
 }
@@ -169,23 +171,51 @@ function renderMark(ctx: CanvasRenderingContext2D,mark:Mark,path?:Path2D|null,cl
 // unverifiable estimate of browser-native bytes. Small marks use immediate mode.
 const PATH_MIN_COORDINATES=64,PATH_MAX_COORDINATES=2_000_000;
 // null records a completely invisible mark, not a missing cache entry.
-type PathCache={readonly pathConstructor:typeof Path2D;readonly clip:RenderClip|undefined;readonly paths:ReadonlyMap<Mark,Path2D|null>};
+type PathCache={readonly pathConstructor:typeof Path2D;readonly clip:RenderClip|undefined;readonly paths:ReadonlyMap<Mark,Path2D|null>;readonly disks:ReadonlyMap<DiskMark,DiskBlocks>};
+interface PreparedPaths {readonly cache:PathCache;readonly draw:ReadonlyMap<Mark,Path2D|null>}
 function sameClip(a:RenderClip|undefined,b:RenderClip|undefined):boolean {
   return a===b||a!==undefined&&b!==undefined&&a.left===b.left&&a.right===b.right&&a.top===b.top&&a.bottom===b.bottom&&a.limitX===b.limitX&&a.limitY===b.limitY;
 }
-function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCache|undefined,clip:RenderClip|undefined):PathCache|undefined {
+function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCache|undefined,clip:RenderClip|undefined):PreparedPaths|undefined {
   const Constructor=canvas.ownerDocument?.defaultView?.Path2D;
   if(typeof Constructor!=='function')return undefined;
-  const compatible=previous?.pathConstructor===Constructor&&sameClip(previous.clip,clip)?previous.paths:undefined;
-  const paths=new Map<Mark,Path2D|null>();let remaining=PATH_MAX_COORDINATES;
+  const compatible=previous?.pathConstructor===Constructor&&sameClip(previous.clip,clip)?previous:undefined;
+  const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskBlocks>(),draw=new Map<Mark,Path2D|null>();
+  let sources:Map<object,DiskBlocks>|undefined,remaining=PATH_MAX_COORDINATES;
+  const supportsBlocks=typeof Constructor.prototype.addPath==='function';
   for(const mark of scene.marks){
     const length=mark.coordinates.length;
     if(mark.type==='rects'||length<PATH_MIN_COORDINATES||length>remaining)continue;
-    let path=compatible?.get(mark);
+    let path=compatible?.paths.get(mark);
+    if(path===undefined&&supportsBlocks&&isDiskMark(mark)&&length>=DISK_PATH_MIN_COORDINATES){
+      const same=compatible?.disks.get(mark);
+      if(same){
+        // No retained duplicate of the assembled path.
+        draw.set(mark,assembleDiskPath(Constructor,same));disks.set(mark,same);remaining-=length;continue;
+      }
+      const proof=pathTransition(mark);
+      if(proof&&proof.retained>=diskMarkCount(mark)/2){
+        if(clip&&outsideDisks(mark,clip))path=null;
+        else{
+          if(!sources){
+            sources=new Map();
+            for(const [prior,blocks] of compatible?.disks??[]){
+              const token=pathToken(prior);if(token)sources.set(token,blocks);
+            }
+          }
+          // The first streaming transition primes the chunk cache;
+          // static marks still use a single native path.
+          const prepared=prepareDiskPath(Constructor,mark,sources.get(proof.previous),proof);
+          if(prepared){
+            draw.set(mark,prepared.path);disks.set(mark,prepared.blocks);remaining-=length;continue;
+          }
+        }
+      }
+    }
     if(path===undefined){const candidate=new Constructor();path=traceMark(candidate,mark,clip)?candidate:null;}
-    paths.set(mark,path);remaining-=length;
+    paths.set(mark,path);draw.set(mark,path);remaining-=length;
   }
-  return {pathConstructor:Constructor,clip,paths};
+  return {cache:{pathConstructor:Constructor,clip,paths,disks},draw};
 }
 function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
   const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis]);
@@ -233,10 +263,10 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
-      for(const mark of scene.marks)renderMark(ctx,mark,candidate?.paths.get(mark),clip);
+      for(const mark of scene.marks)renderMark(ctx,mark,candidate?.draw.get(mark),clip);
     } finally {ctx.restore();}
   } finally {ctx.restore();}
-  return candidate;
+  return candidate?.cache;
 }
 export function renderCanvas(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio=1):void {render(canvas,scene,pixelRatio,false);}
 export interface CanvasChartOptions { readonly pixelRatio?:number; readonly registry?:SeriesRegistry; readonly cachePaths?:boolean }
