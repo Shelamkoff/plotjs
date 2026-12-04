@@ -29,12 +29,12 @@ function throws(fn,label){let failed=false;try{fn();}catch{failed=true;}check(fa
 try{
  const p=new URLSearchParams(location.search);
  const backend=p.get('backend')??'canvas',kind=p.get('kind')??'line',count=Number(p.get('count')??20000),frames=Number(p.get('frames')??10);
- const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1';
+ const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1',svgProbe=p.get('svgProbe')==='1';
  check(['canvas','svg','model'].includes(backend),'Invalid backend');
  check(['line','step-line','area','scatter','bubble','bar','grouped','stacked'].includes(kind),'Invalid kind');
  check(Number.isInteger(count)&&count>=256&&count<=1000000&&Number.isInteger(frames)&&frames>=3&&frames<=60,'Invalid workload');
  check(['vertical','horizontal'].includes(orientation),'Invalid orientation');
- const composed=kind==='grouped'||kind==='stacked',members=composed?3:1,batch=Math.min(100,Math.floor(count/8)),warmup=pathProbe?4:2;
+ const composed=kind==='grouped'||kind==='stacked',members=composed?3:1,batch=Math.min(100,Math.floor(count/8)),warmup=pathProbe||svgProbe?4:2;
  const row=(i,j)=>({x:i,y:gap&&(i+j*13)%1001===0?null:((i*17+j*11)%1009/1009-.5)*.8,size:1+(i%30)});
  const rings=Array.from({length:members},(_,j)=>{
   const ring=new RingBuffer(count);
@@ -115,7 +115,7 @@ try{
   }
   oracle.destroy();queryOracle=true;
  }
- let outputParity=backend==='model'?undefined:true,domNodes,pixelBytes;
+ let outputParity=backend==='model'?undefined:true,domNodes,pixelBytes,markupBytes;
  if(backend==='canvas'){
   const ctx=target.getContext('2d'),pixels=ctx.getImageData(0,0,target.width,target.height).data;
   // For the path comparison keep the same native drawing mode. Path2D
@@ -132,6 +132,11 @@ try{
   const markup=target.firstChild.outerHTML;domNodes=target.querySelectorAll('*').length;
   const fresh=element(),oracle=create(fresh,{...final,hitTesting:false},false);
   check(fresh.firstChild.outerHTML===markup,'SVG output differs from fresh draw');oracle.destroy();
+  if(svgProbe){
+   const bytes=new TextEncoder().encode(markup),chunks=[];
+   for(let i=0;i<bytes.length;i+=8192)chunks.push(String.fromCharCode(...bytes.subarray(i,i+8192)));
+   markupBytes=btoa(chunks.join(''));
+  }
  }
  // Compare the actual hit-enabled renderer output above, then avoid
  // materializing millions of public hit records only for the numeric check.
@@ -145,7 +150,7 @@ try{
  check(chart.getFrame()===previous,'Failed update replaced frame');
  chart.destroy();throws(()=>chart.getFrame(),'Destroyed chart remained active');
  chart=create(target,{...final,hitTesting:false},cached);chart.destroy();target.remove();
- const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
+ const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),...(markupBytes!==undefined?{markupBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
  document.querySelector('#result').textContent=JSON.stringify(report);document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
 </script></body></html>

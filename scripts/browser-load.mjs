@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths');
+const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths'),svgPathsMode=args.includes('--svg-paths');
 const shards=args.filter(a=>a.startsWith('--shard='));
-if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths] [--shard=i/n]');
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&a!=='--svg-paths'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(svgPathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths|--svg-paths] [--shard=i/n]');
 const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
 const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
 if(!Number.isSafeInteger(shard)||!Number.isSafeInteger(shardCount)||shard<1||shard>shardCount)throw Error('Invalid shard; expected 1 <= i <= n');
@@ -43,7 +43,10 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const port=server.address().port,kinds=['line','step-line','area','scatter','bubble','bar','grouped','stacked'];
 const cases=[];
-if(pathsMode){
+if(svgPathsMode){
+ for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'svg',kind,count:20000,frames:10,cached:1,hits:0,gaps:0,svgProbe:1});
+ cases.push({backend:'svg',kind:'bubble',count:20000,frames:10,cached:0,hits:0,gaps:0,svgProbe:1});
+}else if(pathsMode){
  // Separate cached and immediate paths, with a full-domain dense control.
  for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:0,hits:0,viewport:1,probe:1,pathProbe:1});
  for(const kind of ['scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:1,hits:0,viewport:1,probe:1,pathProbe:1});
@@ -88,8 +91,15 @@ try{
     result.pixelSha256=createHash('sha256').update(rgba).digest('hex');
     delete result.pixelBytes;
    }
+   if(c.svgProbe){
+    assert.equal(typeof result.markupBytes,'string','Missing SVG markup bytes');
+    const markup=Buffer.from(result.markupBytes,'base64');
+    assert.ok(markup.length>0&&markup.toString('utf8').startsWith('<g '),'Invalid SVG markup');
+    result.markupSha256=createHash('sha256').update(markup).digest('hex');
+    result.markupByteLength=markup.length;delete result.markupBytes;
+   }
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({mode:pathsMode?'paths':renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:svgPathsMode?'svg-paths':pathsMode?'paths':renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}
