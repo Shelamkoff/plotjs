@@ -133,3 +133,66 @@ test('Canvas rectangle clipping keeps the native path at extreme logical coordin
  assert.equal(g.canvas.width,1000);assert.equal(g.canvas.height,1000);
  assert.deepEqual(g.calls.slice(g.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect').map(c=>c.slice(1)),far);
 });
+
+test('zoomed Canvas retains every subpath of partially visible compound disk fills',()=>{
+ const s=buildScene(spec({series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const {x,y,width,height}=s.plot,right=x+width,bottom=y+height;
+ const diskRows=[[x-100,y+10,5],[x-3,y+10,5],[x+10,y+20,5],[right+100,y+10,5],[right+2,y+10,5],[x+20,y-100,5],[x+20,y-2,5],[x+30,bottom+100,5],[x+30,bottom+2,5],[x+10,y+20,5],[x-100,y+20,120]];
+ for(const kind of ['dots','circles']){
+  const rows=kind==='dots'?diskRows.slice(0,-1).map(([a,b])=>[a,b,5]):diskRows;
+  const mark={type:kind,color:'rgba(1,2,3,.4)',...(kind==='dots'?{radius:5}:{}),coordinates:Float64Array.from(rows.flatMap(r=>kind==='dots'?r.slice(0,2):r))};
+  const scene={...s,marks:[mark]},f=fixture();renderCanvas(f.canvas,scene,1.25);
+  const draw=f.calls.slice(f.calls.findIndex(c=>c[0]==='clip')+1);
+  assert.deepEqual(draw.filter(c=>c[0]==='arc').map(c=>c.slice(1,4)),rows);
+  assert.equal(draw.filter(c=>c[0]==='fill').length,1);
+  const extreme={...mark,coordinates:Float64Array.from([...mark.coordinates,...(kind==='dots'?[-(2**21),y]:[-(2**21),y,5])])};
+  const g=fixture();renderCanvas(g.canvas,{...s,marks:[extreme]},.125);
+  assert.equal(g.calls.filter(c=>c[0]==='arc').length,rows.length+1);
+ }
+});
+test('Canvas skips only complete separated contours and respects stroke extent, crossing and extreme fallback',()=>{
+ const s=buildScene(spec({series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const {x,y,width,height}=s.plot,right=x+width,bottom=y+height;
+ const line=(coords,lineWidth=2)=>({type:'polyline',coordinates:Float64Array.from(coords),lineWidth,color:'red'});
+ const polygon=coords=>({type:'polygon',coordinates:Float64Array.from(coords),color:'blue'});
+ const marks=[
+  line([x-100,y+10,x-50,y+30]),
+  polygon([x-100,y+10,x-50,y+20,x-60,y+30]),
+  line([x-100,y+20,right+100,y+30]),
+  line([x-10,y+10,x-10,y+30],24),
+  polygon([x-100,y+10,right+100,y+20,x-100,y+30]),
+  line([x+10,bottom+100,x+20,bottom+50]),
+  line([-(2**22),y+10,x-50,y+30]),
+  line([x-100,y+10,x-50,y+30],2**22),
+  polygon([x-100,y+10,x-60,y+20,x-50,y+30]),
+  line([x+10,y+10,x+20,y+20])
+ ];
+ const f=fixture();renderCanvas(f.canvas,{...s,marks},1.25);
+ const draw=f.calls.slice(f.calls.findIndex(c=>c[0]==='clip')+1);
+ const survivors=marks.filter((_,i)=>![0,1,5,8].includes(i));
+ assert.deepEqual(draw.filter(c=>c[0]==='moveTo').map(c=>c.slice(1)),survivors.map(m=>Array.from(m.coordinates.slice(0,2))));
+ assert.equal(draw.filter(c=>c[0]==='stroke').length,5);
+ assert.equal(draw.filter(c=>c[0]==='fill').length,1);
+});
+test('Canvas fully invisible disk marks do not fill and full-domain rendering is unchanged',()=>{
+ const s=buildScene(spec({series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const {x,y}=s.plot,marks=[{type:'dots',coordinates:Float64Array.of(x-100,y+10,x-200,y+20),color:'red',radius:2},{type:'circles',coordinates:Float64Array.of(x-100,y+10,2,x-200,y+20,4),color:'blue'}];
+ for(const zoomed of [true,false]){
+  const f=fixture(),nav=s.navigation;
+  const navigation=zoomed?nav:{...nav,x:{...nav.x,fullDomain:nav.x.domain}};
+  renderCanvas(f.canvas,{...s,marks,navigation});
+  assert.equal(f.calls.filter(c=>c[0]==='arc').length,zoomed?0:4);
+  assert.equal(f.calls.filter(c=>c[0]==='fill').length,zoomed?0:2);
+ }
+});
+
+test('Canvas preserves the whole disk path when bounds span different separated half-planes',()=>{
+ const s=buildScene(spec({series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const {x,y,width,height}=s.plot;
+ const marks=[{type:'dots',coordinates:Float64Array.of(x-100,y+10,x+width+100,y+10),color:'red',radius:2},
+  {type:'circles',coordinates:Float64Array.of(x-100,y+10,2,x-200,y+20,250),color:'blue'},
+  {type:'dots',coordinates:Float64Array.of(x-100,y+10,-(2**22),y+10),color:'green',radius:2}];
+ const f=fixture();renderCanvas(f.canvas,{...s,marks});
+ assert.equal(f.calls.filter(c=>c[0]==='arc').length,6);
+ assert.equal(f.calls.filter(c=>c[0]==='fill').length,3);
+});

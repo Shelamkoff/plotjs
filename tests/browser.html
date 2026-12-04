@@ -176,6 +176,27 @@ try {
   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
   check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Extreme Canvas transform fallback parity');
  }
+ // Compare compound disk fills and complete-contour culling against the
+ // same unmodified geometry sent through the real native clip. No path
+ // segmentation, polygon simplification or partial vertex dropping.
+ for(const orientation of ['vertical','horizontal'])for(const pixelRatio of [.75,1,1.25,2.5]){
+  const rows=Array.from({length:1600},(_,i)=>({x:i/20,y:i%19===0?null:(i*17%151)/5-15,size:i%11===0?0:1+i%30}));
+  const kinds=['line','step-line','area','scatter','bubble'];
+  const cfg={width:401,height:241,orientation,xAxis:{domain:[0,80],viewport:[39,40.5]},yAxis:{domain:[-20,20],viewport:[-3,4]},theme:{background:'rgba(255,255,255,.7)'},hitTesting:true,series:kinds.map((kind,i)=>({id:kind,kind,data:rows,style:{fill:'rgba(40,100,180,.23)',stroke:'rgba(190,60,30,.41)',radius:5.25,lineWidth:3.75},...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{})}))};
+  const scene=buildScene(cfg),nav=scene.navigation,p=scene.plot;
+  const edge=[
+   {type:'dots',color:'rgba(120,50,10,.4)',radius:5,coordinates:Float64Array.of(p.x-100,p.y+5,p.x-1,p.y+4,p.x+4,p.y-2,p.x+p.width+.1,p.y+7,p.x+5,p.y+10,p.x+5,p.y+10)},
+   {type:'circles',color:'rgba(10,50,120,.4)',coordinates:Float64Array.of(p.x-100,p.y+5,120,p.x-100,p.y+8,5,p.x+5,p.y+10,8,p.x+5,p.y+10,8)},
+   {type:'polyline',color:'rgba(255,0,0,.4)',lineWidth:24,coordinates:Float64Array.of(p.x-10,p.y+4,p.x-10,p.y+30)},
+   {type:'polyline',color:'rgba(255,0,0,.4)',lineWidth:2,coordinates:Float64Array.of(p.x-100,p.y+10,p.x+p.width+100,p.y+20)},
+   {type:'polygon',color:'rgba(255,0,0,.4)',coordinates:Float64Array.of(p.x-100,p.y+5,p.x-60,p.y+20,p.x-50,p.y+30)}
+  ];
+  const candidate={...scene,marks:[...scene.marks,...edge]},reference={...candidate,navigation:{...nav,x:{...nav.x,fullDomain:nav.x.domain},yAxes:nav.yAxes.map(v=>({...v,fullDomain:v.domain}))}};
+  const plain=document.createElement('canvas');
+  renderCanvas(canvas,candidate,pixelRatio);renderCanvas(plain,reference,pixelRatio);
+  const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+  check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Viewport Canvas disk and contour parity '+orientation+' '+pixelRatio);
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>
