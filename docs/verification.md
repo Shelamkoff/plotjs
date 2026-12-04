@@ -388,3 +388,28 @@ Initial candidate comparison 47335467893 also passed all markup and geometry che
 Isolated serialization kernel in the final comparative run: 100,000 commands, batch 100, 12 measured samples after four warmups, alternating execution order, exact canonical text equality in every frame. Full -> incremental median time (ms): polyline 32.687 -> 1.245; polygon 48.143 -> 1.729; dots 136.511 -> 9.863; circles 186.734 -> 12.476. Each case regenerates only 160–416 commands and keeps 391 bounded chunks at the final frame. Retained core text ranges (code units): contour 2,959,208–2,960,847, dots 12,190,274–12,202,760, circles 18,843,577–18,845,281. The synthetic circles kernel exceeds the real renderer's 16,000,000-code-unit admission budget and is an algorithm-only benchmark, not an achievable production-cache speed claim for that particular mark. The native SVG renderer still assembles and parses complete d attributes and replaces changed path nodes. No compositor FPS, cross-browser timing or actual peak browser memory was measured. Canvas dense Scatter/Bubble clipping performance remains a separate follow-up; this slice changes SVG serialization and internal proof metadata only.
 
 Alpha.61 implementation, tests and reproducible benchmark scripts are integrated into master; temporary verification workflows stay on their respective branches.
+
+# Integrated alpha.62 Canvas disk paths and renderer retention
+
+Final implementation 828d58b74148ade0dbceed4005d66da716f8ed72 passed 519/519 tests on both Node 22 and 24, strict TypeScript/public types and Chromium smoke (47339753840). The earlier candidate admission test used the invalid sampling algorithm spelling minmax; the fixture was corrected to min-max and all gates passed. Native FIFO disk blocks concatenate every original independent disk in source order using Path2D.addPath, with one compound fill. Only proven native ring transitions can prime the 512-disk chunk cache; extreme extents or unavailable addPath fall back. The candidate full assembled path is transient; old chunks are immutable, and no predecessor cache is retained. Nonreusable marks still draw through the selected Path2D mode but their paths are not retained; SVG text blocks are admitted only for native ring geometry eligible for FIFO extension. The input-complexity budgets remain in force. These are structural retention guarantees, not estimates of native allocation.
+
+Final independent browser comparison 47339837289 (alpha.61 -> alpha.62): 100,000 rows, batch 100, 12 measured updates after four warmups, single mark per series, hit testing disabled for the timed comparison, fixed full or narrow (1% span) viewport. All eight speed cases and five separately sampled memory cases passed fresh geometry/output parity, ownership release and equal full-frame output hashes between baseline and candidate. p50/p95 update+Canvas readback milliseconds:
+- Cached Scatter, narrow viewport: 75.4 -> 62.6 / 96.8 -> 70.3.
+- Cached Bubble, narrow viewport: 53.7 -> 44.0 / 55.4 -> 55.3.
+- Cached Scatter, full domain: 197.3 -> 185.0 / 200.3 -> 197.4.
+- Cached Bubble, full domain: 150.8 -> 135.9 / 177.9 -> 141.0.
+- Immediate Scatter, narrow viewport: 49.5 -> 51.7 / 52.4 -> 55.1.
+- Immediate Bubble, narrow viewport: 47.4 -> 50.0 / 59.3 -> 61.9.
+- Immediate Scatter, full domain: 237.1 -> 234.9 / 248.1 -> 247.3.
+- Immediate Bubble, full domain: 170.2 -> 171.3 / 177.5 -> 175.6.
+All four cached disk workloads reduced native arc calls from 99,900 to 572 and introduced 196 addPath calls in the separate operation probe; the final fill remains one compound path. The earlier comparison 47338771370 confirmed the same operation counts and direction of cached speed improvements. Immediate-mode narrow-viewport regressions remain approximately 4–6% in the final single-pair measurements; they are not claimed resolved. Rasterization cost remains dominant for dense full-domain disks.
+
+Separate sampled aggregate Chromium process-tree RSS high-water figures in MiB (not PSS, exact peak, retained bytes or leak proof):
+- Cached Scatter narrow: 2136.37 -> 2199.08.
+- Cached Bubble narrow: 2167.15 -> 2204.10.
+- Cached Scatter full: 2180.84 -> 2218.71.
+- Cached Bubble full: 2189.77 -> 2225.06.
+- Retained SVG Bubble, 20,000 rows, comparing alpha.60 with alpha.62: 2097.21 -> 2084.68.
+The disk cases showed approximately 1.6–2.9% larger sampled aggregate RSS. No general reduction in native browser memory is established. The probe samples every 100 ms from launch through exit, can double-count shared pages, and includes output verification and cleanup. Exact peak, PSS and cross-browser memory have not been established. The optimization is restricted to the existing opt-in cachePaths mode and retains a single fill; no FPS or native-byte guarantee.
+
+Control quality run 47339970376: all 14 curated mutation jobs succeeded on alpha.62, and all 16 quick real-browser workloads (eight chart kinds on Canvas and SVG) passed geometry, output, independent fresh-query and ownership checks. This is a targeted mutation set, not whole-library mutation coverage. The extended full load suite is a separate gate; no complete independent source audit is claimed here.
