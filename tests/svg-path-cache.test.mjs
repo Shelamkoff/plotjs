@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,createRegistry,buildScene} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
 import {isPathMark,pathCoreCount,pathToken,pathTransition} from '../dist/path-transition.js';
-import {prepareSvgPath,serializeSvgPath,SvgPathCache,SVG_PATH_MAX_COORDINATES,SVG_PATH_MAX_CHARACTERS} from '../dist/svg-path.js';
+import {prepareSvgPath,serializeSvgPath,SvgPathCache,SVG_PATH_MAX_COORDINATES,SVG_PATH_MAX_CHARACTERS,SVG_SERIALIZE_BLOCK} from '../dist/svg-path.js';
 
 // Independent original canonical serializer, including all numeric text.
 function original(mark){
@@ -135,4 +135,44 @@ test('candidate-local SVG cache enforces both scalar and text budgets without re
  const real=mark(1024),prepared=prepareSvgPath(real);
  assert.equal(next.retain(real,prepared.cache),true);
  assert.equal(next.retainedCharacters,prepared.cache.chunks.reduce((sum,c)=>sum+c.text.length,0));
+});
+
+
+test('uncached SVG serialization bounds per-command staging and preserves exact large path text',()=>{
+ const n=SVG_SERIALIZE_BLOCK*12+17;
+ const marks=[
+  {type:'polyline',coordinates:Float64Array.from({length:n*2},(_,i)=>i%17===0?-0:Math.sin(i)*1e100),color:'red',lineWidth:1},
+  {type:'polygon',coordinates:Float64Array.from({length:n*2},(_,i)=>Math.cos(i)*1e-100),color:'red'},
+  {type:'dots',coordinates:Float64Array.from({length:n*2},(_,i)=>i/17),color:'red',radius:2.5},
+  {type:'circles',coordinates:Float64Array.from({length:n*3},(_,i)=>i%3===2?i%23+1:i/19),color:'red'}
+ ];
+ for(const mark of marks){
+  const wanted=original(mark),join=Array.prototype.join,staged=[];
+  Array.prototype.join=function(separator){
+   if(separator===''&&typeof this[0]==='string')staged.push(this.length);
+   return join.call(this,separator);
+  };
+  let actual;
+  try{actual=serializeSvgPath(mark);}finally{Array.prototype.join=join;}
+  assert.equal(actual,wanted);
+  assert.ok(staged.length>1);
+  assert.ok(staged.every(length=>length<=SVG_SERIALIZE_BLOCK+1),JSON.stringify(staged));
+ }
+});
+test('bounded retained SVG preparation emits complete text even when the candidate cache cannot fit',()=>{
+ const n=2049,mark=i=>({type:'polyline',color:'red',lineWidth:1,coordinates:Float64Array.from({length:n*2},(_,j)=>(i+(j>>1))*(j%2?-1:1))});
+ const initial=prepareSvgPath(mark(0)),next=mark(1),proof={expired:1,retained:n-1};
+ const unlimited=prepareSvgPath(next,initial.cache,proof);
+ for(const limit of [0,1,100,unlimited.cache.characters-1,unlimited.cache.characters,unlimited.cache.characters+1]){
+  const bounded=prepareSvgPath(next,initial.cache,proof,limit);
+  assert.equal(bounded.d,original(next));
+  assert.equal(bounded.d,unlimited.d);
+  if(limit<unlimited.cache.characters)assert.equal(bounded.cache,undefined);
+  else {assert.deepEqual(bounded.cache,unlimited.cache);verifyShape(bounded.cache);}
+ }
+ assert.equal(initial.d,original(mark(0)));
+ const dots={type:'dots',color:'red',radius:Number.MAX_VALUE,coordinates:new Float64Array(2048)};
+ dots.coordinates[dots.coordinates.length-2]=Number.MAX_VALUE;
+ assert.throws(()=>prepareSvgPath(dots,undefined,undefined,0),/Unrepresentable SVG dot extent/);
+ assert.throws(()=>prepareSvgPath(next,undefined,undefined,-1),/budget/);
 });

@@ -5,6 +5,7 @@ import type {Mark} from './series.js';
 /** Store only bounded chunks of canonical command text. No substring of a
  * large historical path, per-vertex offset table or previous cache link. */
 const BLOCK=256;
+export const SVG_SERIALIZE_BLOCK=1024;
 export const SVG_PATH_MIN_COORDINATES=512;
 export const SVG_PATH_MAX_COORDINATES=1_000_000;
 export const SVG_PATH_MAX_CHARACTERS=16_000_000;
@@ -18,6 +19,7 @@ export interface SerializedPath {
 }
 interface Overlap {readonly expired:number;readonly retained:number}
 interface PreparedPath {readonly d:string;readonly cache:SerializedPath}
+interface PreparedCandidate {readonly d:string;readonly cache:SerializedPath|undefined}
 
 function command(mark:PathMark,i:number):string {
   const c=mark.coordinates;
@@ -37,30 +39,38 @@ function polygonTail(mark:PathMark):string {
   const c=mark.coordinates,n=c.length;
   return `L${c[n-2]!} ${c[n-1]!}Z`;
 }
-/** Preserve the specialized full-render loops. Uncached serialization
- * neither builds block metadata nor calls the generic command per vertex. */
-export function serializeSvgPath(mark:PathMark):string {
+/** Serialize a range of complete original vertices/disks. Keep each
+ * temporary per-command list bounded, without splitting the SVG path. */
+function serializeRange(mark:PathMark,start:number,end:number):string {
   const c=mark.coordinates,commands:string[]=[];
   if(mark.type==='dots'||mark.type==='circles'){
     const stride=mark.type==='circles'?3:2;
-    for(let i=0;i<c.length;i+=stride){
+    for(let i=start*stride;i<end*stride;i+=stride){
       const x=c[i]!,y=c[i+1]!,r=mark.type==='circles'?c[i+2]!:mark.radius,a=x-r,b=x+r;
       if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
       commands.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
     }
   }else if(mark.type==='polyline'||mark.type==='polygon'){
-    for(let i=0;i<c.length;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
-    if(mark.type==='polygon')commands.push('Z');
+    for(let i=start*2;i<end*2;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
+    if(mark.type==='polygon'&&end*2===c.length)commands.push('Z');
   }else throw new TypeError('Unsupported mark');
   return commands.join('');
 }
-function serializeChunk(mark:PathMark,start:number,count:number):CommandChunk {
+/** Uncached serialization retains joined text blocks, not one live
+ * command string per vertex. The final grammar and single path remain exact. */
+export function serializeSvgPath(mark:PathMark):string {
+  const count=mark.coordinates.length/(mark.type==='circles'?3:2);
+  if(count<=SVG_SERIALIZE_BLOCK)return serializeRange(mark,0,count);
+  const parts:string[]=[];
+  for(let start=0;start<count;start+=SVG_SERIALIZE_BLOCK)parts.push(serializeRange(mark,start,Math.min(count,start+SVG_SERIALIZE_BLOCK)));
+  return parts.join('');
+}
+function serializeChunkText(mark:PathMark,start:number,count:number):string {
   const parts=new Array<string>(count);
   for(let i=0;i<count;i++)parts[i]=command(mark,start+i);
-  return Object.freeze({count,text:parts.join('')});
+  return parts.join('');
 }
-function assemble(mark:PathMark,chunks:readonly CommandChunk[]):string {
-  const parts=chunks.map(chunk=>chunk.text);
+function assemble(mark:PathMark,parts:string[]):string {
   if(mark.type==='polyline'&&parts.length)parts[0]='M'+parts[0]!.slice(1);
   if(mark.type==='polygon'){parts.unshift(polygonHead(mark));parts.push(polygonTail(mark));}
   return parts.join('');
@@ -69,13 +79,17 @@ function assemble(mark:PathMark,chunks:readonly CommandChunk[]):string {
  * most two partial boundaries and the new tail; reuse aligned full chunks.
  * First/last chunks may be partial, all interior chunks are BLOCK-sized.
  * No growing list of historical fragments is retained. */
-export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:Overlap):PreparedPath {
+export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:Overlap):PreparedPath;
+export function prepareSvgPath(mark:PathMark,previous:SerializedPath|undefined,overlap:Overlap|undefined,maxCharacters:number):PreparedCandidate;
+export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:Overlap,maxCharacters=Infinity):PreparedCandidate {
+  if(!(maxCharacters>=0))throw new RangeError('Invalid SVG path character budget');
   const count=pathCoreCount(mark);
   const old=previous&&overlap&&previous.kind===mark.type&&
     overlap.expired+overlap.retained===previous.count&&overlap.retained<=count&&overlap.expired>=0&&overlap.retained>0?previous:undefined;
   const phase=old?(old.phase+overlap!.expired)%BLOCK:0;
   const firstSize=old?Math.min(BLOCK-old.phase,old.count):0;
-  const chunks:CommandChunk[]=[];
+  let chunks:CommandChunk[]|undefined=[];
+  const parts:string[]=[];
   let characters=0;
   for(let start=0;start<count;){
     const length=Math.min(BLOCK-(phase+start)%BLOCK,count-start);
@@ -88,16 +102,22 @@ export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:O
       const found=old.chunks[index];
       if(found?.count===length)chunk=found;
     }
-    chunk??=serializeChunk(mark,start,length);
-    chunks.push(chunk);characters+=chunk.text.length;start+=length;
+    const text=chunk?.text??serializeChunkText(mark,start,length);
+    parts.push(text);characters+=text.length;
+    // Once the actual core text exceeds admission capacity, stop
+    // building cache metadata. Continue serialization exactly once;
+    // later commands must still be validated, even on a cache miss.
+    if(characters>maxCharacters)chunks=undefined;
+    if(chunks)chunks.push(chunk??Object.freeze({count:length,text}));
+    start+=length;
   }
-  return {d:assemble(mark,chunks),cache:Object.freeze({kind:mark.type,count,phase,characters,chunks:Object.freeze(chunks)})};
+  return {d:assemble(mark,parts),cache:chunks?Object.freeze({kind:mark.type,count,phase,characters,chunks:Object.freeze(chunks)}):undefined};
 }
 
 /** Candidate-local retention budget. No cross-frame ownership: each
  * render constructs a fresh budget and retains only accepted current marks.
- * The serializer may temporarily build a path larger than the text budget,
- * but that path is never committed to this cache. */
+ * An over-budget path still needs its complete d attribute, but no
+ * further cache metadata is accumulated after the budget is crossed. */
 export class SvgPathCache {
   readonly #paths=new Map<PathMark,SerializedPath>();
   #scalarsLeft=SVG_PATH_MAX_COORDINATES;
@@ -105,6 +125,7 @@ export class SvgPathCache {
   get paths():ReadonlyMap<PathMark,SerializedPath>{return this.#paths;}
   get retainedScalars():number{return SVG_PATH_MAX_COORDINATES-this.#scalarsLeft;}
   get retainedCharacters():number{return SVG_PATH_MAX_CHARACTERS-this.#charactersLeft;}
+  get remainingCharacters():number{return this.#charactersLeft;}
   eligible(mark:Mark):mark is PathMark {
     return isPathMark(mark)&&mark.coordinates.length>=SVG_PATH_MIN_COORDINATES&&mark.coordinates.length<=this.#scalarsLeft&&this.#charactersLeft>0;
   }

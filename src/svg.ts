@@ -198,8 +198,9 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
             }
             old=pathSources.get(proof.previous);
           }
-          const prepared=prepareSvgPath(mark,old,proof);
-          marks.set(mark,markNodes(doc,mark,prepared.d));pathCache.retain(mark,prepared.cache);
+          const prepared=prepareSvgPath(mark,old,proof,pathCache.remainingCharacters);
+          marks.set(mark,markNodes(doc,mark,prepared.d));
+          if(prepared.cache)pathCache.retain(mark,prepared.cache);
         }else marks.set(mark,markNodes(doc,mark));
       }
       const group=previous?.group??element(doc,'g',{'data-plotjs-role':'chart'});
