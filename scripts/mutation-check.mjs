@@ -40,7 +40,7 @@ const mutants=[
     "before": "const ordinal=matches>1?shared++:INDEPENDENT_X;",
     "after": "const ordinal=matches>2?shared++:INDEPENDENT_X;",
     "tests": [
-      "algorithm-oracles.test.mjs"
+      "mutation-targets.test.mjs"
     ]
   },
   {
@@ -131,8 +131,7 @@ const mutants=[
     "before": "a.every((value,index)=>Object.is(value,b[index]));",
     "after": "a.every((value,index)=>index===a.length-1||Object.is(value,b[index]));",
     "tests": [
-      "stack-cache.test.mjs",
-      "stack-stream-grid.test.mjs"
+      "mutation-targets.test.mjs"
     ]
   }
 ];
