@@ -261,3 +261,7 @@
 # CI verification: alpha.47
 
 - 423/423 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47228722664). Comparative run 47228822529 confirmed independent Kahan and geometry parity through three series of 1m rows each. Repeated preparation p50 ms alpha.46 -> alpha.47: aligned 1068.4997 -> 84.8839, shared 1118.6751 -> 86.2444; numeric Map gets and scalar X reads 2969073 -> 0. Shifted 1039.5162 -> 1092.9299, disjoint 1695.5080 -> 1861.6770, late mismatch 1198.9051 -> 1314.3825 regressed. Actual raster drawing and peak RSS not measured.
+
+# Grouped memory diagnostic
+
+Run 47229991209 completed on Node 22/24; geometry and independent hit parity passed. At 1m rows each, alpha.47 frame-20 ArrayBuffers: regular query 197.20 MiB; lazy 250.29; never/off 121.46. Only one old indexed source/geometry survived lazy checkpoints, no historical scene chain. Some destroyed chart objects delayed static-grid reclamation until released. All inputs released returned to 0.02 MiB. See grouped-memory.md for measurement limitations and alpha.48 changes.

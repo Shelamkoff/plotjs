@@ -2,7 +2,8 @@ import {pointAt} from './data.js';
 import {arrayHits,HitList} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import type {ColumnarData} from './data.js';
-import {snapshotOverlap} from './ring-buffer.js';
+import {snapshotOverlap,snapshotPosition,positionOverlap} from './ring-buffer.js';
+import type {SnapshotPosition} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
 import type {DuplicateRuns} from './hit-runs.js';
@@ -242,9 +243,31 @@ interface StreamGrid {
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
 }
-interface CachedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid}
+/** Invariant primitives need only ordinal memberships and the prior
+ * position/count, not the previous source, range, geometry or query closure. */
+interface DetachedStreamSeed {
+  readonly kind:'scatter';
+  readonly position:SnapshotPosition;
+  readonly length:number;
+  readonly base:number;
+  readonly n:number;
+  readonly bins:readonly (Uint32Array|undefined)[];
+  readonly spill:Uint32Array;
+  readonly duplicates:DuplicateRuns;
+}
+interface IndexedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid;readonly seed?:never}
+interface SeedGrid {readonly plot:PlotRect;readonly seed:DetachedStreamSeed;readonly index?:never;readonly stream?:never}
+type CachedGrid=IndexedGrid|SeedGrid;
 export type HitGridCache=WeakMap<readonly unknown[],CachedGrid>;
 const MIN_REUSABLE_TARGETS=128,MAX_REUSABLE_GRIDS=16;
+// Preserve the cheap removed-geometry path for small ranges. At this
+// threshold a stale rectangle/source pair alone can exceed 3 MiB.
+const DETACH_STREAM_MIN=65536;
+function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid {
+  const position=snapshotPosition(stream.source);
+  if(!position||stream.kind!=='scatter')throw new Error('Invalid detached stream seed');
+  return {plot,seed:{kind:'scatter',position,length:stream.targets.length,base:stream.base,n:stream.n,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates}};
+}
 function samePlot(a:PlotRect,b:PlotRect):boolean {
   return Object.is(a.x,b.x)&&Object.is(a.y,b.y)&&Object.is(a.width,b.width)&&Object.is(a.height,b.height);
 }
@@ -315,15 +338,19 @@ function replaceBucket(previous:Uint32Array|undefined,base:number,edit:BucketEdi
 }
 /** One packed FIFO grid strategy for invariant disks and contour vertices.
  * Only actual singleton coverage differences require retained-ID edits. */
-function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRange,plot:PlotRect,old?:StreamGrid):CachedGrid {
-  const ideal=gridResolution(targets.length),overlap=old&&snapshotOverlap(old.source,source);
+function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRange,plot:PlotRect,old?:StreamGrid|DetachedStreamSeed):IndexedGrid {
+  const ideal=gridResolution(targets.length);
+  const overlap=old&&('position' in old?positionOverlap(old.position,source):snapshotOverlap(old.source,source));
   let base=0,n=ideal,retained=0,removed=0;
   if(old&&old.kind===kind&&overlap&&ideal<=old.n*2&&old.n<=ideal*2){
-    removed=streamRank(old.targets,overlap.offset);
     retained=streamRank(targets,overlap.count);
+    const oldLength='position' in old?old.length:old.targets.length;
+    // Invariant native shapes have exactly the same retained visibility
+    // under identical projection keys. Their dense hit ordinals are a suffix.
+    removed='position' in old?oldLength-retained:streamRank(old.targets,overlap.offset);
     // Exclusive end may be 2^32, but every stored ordinal must fit uint32.
-    if(retained>0&&old.targets.length-removed===retained&&old.base+removed+targets.length<=UINT32_MAX+1&&
-      removed+targets.length-retained<Math.max(old.targets.length,targets.length)/2){
+    if(retained>0&&retained<=overlap.count&&removed>=0&&removed<=overlap.offset&&oldLength-removed===retained&&targets.length-retained<=source.length-overlap.count&&old.base+removed+targets.length<=UINT32_MAX+1&&
+      removed+targets.length-retained<Math.max(oldLength,targets.length)/2){
       base=old.base+removed;n=old.n;
     }else old=undefined;
   }else old=undefined;
@@ -336,13 +363,26 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       if(!edit){edit={};edits.set(id,edit);}
       return edit;
     }
-    for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,id=>{editFor(id);});
+    if('position' in old){
+      // Every expired membership is a sorted prefix. Inspect the first
+      // ordinal of each bucket (at most 128^2), not the old geometry.
+      if(removed>0){
+        for(let id=0;id<old.bins.length;id++){
+          const first=old.bins[id]?.[0];
+          if(first!==undefined&&first<base)editFor(id);
+        }
+        if(old.spill.length&&old.spill[0]!<base)editFor(-1);
+      }
+    }else{
+      for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,id=>{editFor(id);});
+    }
     let firstChanged=false,lastChanged=false;
-    if(kind==='line'){
+    if(kind==='line'&&'targets' in old){
+      const prior=old.targets;
       // Interior retained geometry is unchanged. The two boundary rows may
       // switch between singleton disk and polyline point.
       function boundary(i:number):void {
-        const before=old!.targets.geometryAt(removed+i),after=targets.geometryAt(i);
+        const before=prior.geometryAt(removed+i),after=targets.geometryAt(i);
         if(before.kind===after.kind)return;
         if(i===0)firstChanged=true;
         if(i===retained-1)lastChanged=true;
@@ -425,8 +465,14 @@ export function carryStreamGrids(previous:CartesianBuild,next:CartesianBuild,cac
   for(const [id,entry] of next.geometry){
     const before=previous.geometry.get(id);
     if(!entry.streamSource||!before?.streamSource||entry.key===before.key||entry.hitEnd-entry.hitStart<MIN_REUSABLE_TARGETS||!sameProjectionKey(entry.key,before.key))continue;
-    const seed=cache.get(before.key);
-    if(seed?.stream&&snapshotOverlap(before.streamSource,entry.streamSource)&&snapshotOverlap(seed.stream.source,entry.streamSource))cache.set(entry.key,seed);
+    const cached=cache.get(before.key);
+    if(!cached||!samePlot(cached.plot,next.scene.plot)||!snapshotOverlap(before.streamSource,entry.streamSource))continue;
+    if(cached.seed){
+      if(positionOverlap(cached.seed.position,entry.streamSource))cache.set(entry.key,cached);
+    }else if(cached.stream&&snapshotOverlap(cached.stream.source,entry.streamSource)){
+      const stream=cached.stream;
+      cache.set(entry.key,stream.kind==='scatter'&&stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot):cached);
+    }
   }
 }
 
@@ -446,10 +492,10 @@ export function createCachedHitIndex(build:CartesianBuild,cache:HitGridCache):Hi
   for(const {key,hitStart,hitEnd,streamSource,streamKind} of eligible){
     if(cursor<hitStart)grids.push(indexTargets(targets.slice(cursor,hitStart),plot));
     let cached=cache.get(key);
-    if(!cached||!samePlot(cached.plot,plot)||(streamSource!==undefined&&cached.stream!==undefined&&cached.stream.source!==streamSource)){
+    if(!cached?.index||!samePlot(cached.plot,plot)||(streamSource!==undefined&&cached.stream!==undefined&&cached.stream.source!==streamSource)){
       // A slice retains only this range, not the previous scene's complete hit array.
       const slice=targets.slice(hitStart,hitEnd);
-      const seed=cached&&samePlot(cached.plot,plot)?cached.stream:undefined;
+      const seed=cached&&samePlot(cached.plot,plot)?cached.seed??cached.stream:undefined;
       cached=streamSource
         ?indexStream(streamKind??'line',streamSource,slice,plot,seed)
         :{plot,index:indexTargets(slice,plot)};

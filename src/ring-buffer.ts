@@ -4,17 +4,22 @@ import type {DataPoint} from './series.js';
 import {RingSummaryCache} from './ring-summary.js';
 
 // Provenance is weakly keyed and never retains the mutable ring or old snapshots.
-interface SnapshotPosition {readonly epoch:object;readonly end:number}
+export interface SnapshotPosition {readonly epoch:object;readonly end:number;readonly length:number}
 const positions=new WeakMap<ColumnarData,SnapshotPosition>();
 /** Internal: only actual ring snapshots have trusted FIFO provenance. */
 export function isRingSnapshot(data:ColumnarData):boolean{return positions.has(data);}
-/** Internal: logical suffix of an earlier snapshot that survives in the later one. */
-export function snapshotOverlap(previous:ColumnarData,next:ColumnarData):{offset:number;count:number}|undefined {
-  const a=positions.get(previous),b=positions.get(next);
+/** An immutable position token has no reference to a source or ring. */
+export function snapshotPosition(data:ColumnarData):SnapshotPosition|undefined{return positions.get(data);}
+/** Internal: logical suffix of an earlier position that survives in the later snapshot. */
+export function positionOverlap(a:SnapshotPosition|undefined,next:ColumnarData):{offset:number;count:number}|undefined {
+  const b=positions.get(next);
   if(!a||!b||a.epoch!==b.epoch||b.end<=a.end)return undefined;
-  const start=b.end-next.length,oldStart=a.end-previous.length;
+  const start=b.end-b.length,oldStart=a.end-a.length;
   if(start<oldStart||start>=a.end)return undefined;
   return {offset:start-oldStart,count:a.end-start};
+}
+export function snapshotOverlap(previous:ColumnarData,next:ColumnarData):{offset:number;count:number}|undefined {
+  return positionOverlap(positions.get(previous),next);
 }
 
 type EncodedPoint=readonly [x:number,y:number,size:number];
@@ -114,7 +119,7 @@ export class RingBuffer {
     this.#summaries??=new RingSummaryCache(this.capacity);
     const summary=this.#summaries.summarize(this.#x,this.#y,start,this.#length);
     this.#snapshot=copyColumnarWindow({x:this.#x,y:this.#y,size:this.#size},start,this.#length,summary);
-    positions.set(this.#snapshot,{epoch:this.#epoch,end:this.#end});
+    positions.set(this.#snapshot,Object.freeze({epoch:this.#epoch,end:this.#end,length:this.#length}));
     return this.#snapshot;
   }
 }

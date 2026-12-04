@@ -45,13 +45,13 @@ export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   destroy(): void;
 }
 export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): Chart {
-  const grids:HitGridCache=new WeakMap();
-  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>{const candidate=buildCachedScene(next,registry,previous);if(previous)carryStreamGrids(previous,candidate,grids);return candidate;},scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids));
+  let grids:HitGridCache|undefined=new WeakMap();
+  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>{const candidate=buildCachedScene(next,registry,previous);if(previous)carryStreamGrids(previous,candidate,grids!);return candidate;},scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids!),()=>{grids=undefined;});
 }
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
-function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene)):Chart<C,S> {
+function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void):Chart<C,S> {
   let current:B|undefined;
   let busy=false;
   let frame:ChartFrame|undefined;
@@ -93,6 +93,9 @@ function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec
       if(!current) return;
       current=undefined;frame=undefined;index=undefined;busy=true;
       try {
+        // Release weak-cache ownership even if a destroyed chart is kept
+        // alive, or renderer/observer cleanup subsequently throws.
+        release?.();
         let failed=false,cleanup:unknown;
         try{renderer.destroy();}catch(error){failed=true;cleanup=error;}
         const errors=events.emit('destroy',Object.freeze({type:'destroy'}));
