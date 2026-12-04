@@ -29,7 +29,7 @@ function throws(fn,label){let failed=false;try{fn();}catch{failed=true;}check(fa
 try{
  const p=new URLSearchParams(location.search);
  const backend=p.get('backend')??'canvas',kind=p.get('kind')??'line',count=Number(p.get('count')??20000),frames=Number(p.get('frames')??10);
- const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0';
+ const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1';
  check(['canvas','svg','model'].includes(backend),'Invalid backend');
  check(['line','step-line','area','scatter','bubble','bar','grouped','stacked'].includes(kind),'Invalid kind');
  check(Number.isInteger(count)&&count>=256&&count<=1000000&&Number.isInteger(frames)&&frames>=3&&frames<=60,'Invalid workload');
@@ -42,7 +42,7 @@ try{
   return ring;
  });
  let data=rings.map(r=>r.snapshot()),end=count;
- const spec=()=>({width:1000,height:500,orientation,xAxis:{domain:[0,count+(frames+warmup+4)*batch]},yAxis:{domain:[-2,2]},barLayout:composed?kind:'overlay',hitTesting,series:data.map((d,i)=>({id:String(i),kind:composed?'bar':kind,data:d,...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{barWidth:2,radius:2,fill:['#4477aa','#aa4466','#228855'][i],stroke:['#4477aa','#aa4466','#228855'][i]}}))});
+ const spec=()=>({width:1000,height:500,orientation,xAxis:{domain:[0,count+(frames+warmup+4)*batch],...(viewport?{viewport:[count*.495,count*.505]}:{})},yAxis:{domain:[-2,2]},barLayout:composed?kind:'overlay',hitTesting,series:data.map((d,i)=>({id:String(i),kind:composed?'bar':kind,data:d,...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{barWidth:2,radius:2,fill:['#4477aa','#aa4466','#228855'][i],stroke:['#4477aa','#aa4466','#228855'][i]}}))});
  function element(){
   return backend==='svg'?document.createElementNS('http://www.w3.org/2000/svg','svg'):document.createElement('canvas');
  }
@@ -67,6 +67,28 @@ try{
   const v=performance.now();
   if(hitTesting)chart.hitTest(...q);const w=performance.now();
   if(t>=warmup){snapshots.push(u-s);updates.push(v-u);if(hitTesting)queries.push(w-v);}
+ }
+ // Instrument one extra update after all timings. MutationObserver counts
+ // actual child additions/removals, including node moves. Counting Canvas
+ // fillRect calls does not affect the timed workload.
+ let operations;
+ if(probe&&backend!=='model'){
+  for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
+  end+=batch;data=rings.map(r=>r.snapshot());
+  if(backend==='canvas'){
+   const ctx=target.getContext('2d'),fill=ctx.fillRect;let fillRects=0;
+   ctx.fillRect=function(...args){fillRects++;return fill.apply(this,args);};
+   try{chart.update(spec());}finally{delete ctx.fillRect;}
+   operations={fillRects};
+  }else{
+   const observer=new MutationObserver(()=>{});
+   observer.observe(target,{childList:true,subtree:true});
+   try{
+    chart.update(spec());let added=0,removed=0;
+    for(const entry of observer.takeRecords()){added+=entry.addedNodes.length;removed+=entry.removedNodes.length;}
+    operations={addedNodes:added,removedNodes:removed};
+   }finally{observer.disconnect();}
+  }
  }
  const final=spec();
  let queryOracle=false;
@@ -103,7 +125,7 @@ try{
  check(chart.getFrame()===previous,'Failed update replaced frame');
  chart.destroy();throws(()=>chart.getFrame(),'Destroyed chart remained active');
  chart=create(target,{...final,hitTesting:false},cached);chart.destroy();target.remove();
- const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
+ const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(operations?{operations}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
  document.querySelector('#result').textContent=JSON.stringify(report);document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
 </script></body></html>

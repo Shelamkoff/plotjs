@@ -7,9 +7,9 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const args=process.argv.slice(2),full=args.includes('--full');
+const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer');
 const shards=args.filter(a=>a.startsWith('--shard='));
-if(args.some(a=>a!=='--full'&&a!=='--quick'&&!a.startsWith('--shard='))||shards.length>1||(full&&args.includes('--quick')))throw Error('Usage: browser-load.mjs [--quick|--full] [--shard=i/n]');
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer] [--shard=i/n]');
 const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
 const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
 if(!Number.isSafeInteger(shard)||!Number.isSafeInteger(shardCount)||shard<1||shard>shardCount)throw Error('Invalid shard; expected 1 <= i <= n');
@@ -42,7 +42,13 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const port=server.address().port,kinds=['line','step-line','area','scatter','bubble','bar','grouped','stacked'];
 const cases=[];
-for(const backend of ['canvas','svg']){
+if(renderer){
+ // Fixed-domain native FIFO workloads: isolate DOM churn and actual
+ // Canvas clipping. Include a full-domain Canvas control.
+ for(const kind of ['bar','grouped','stacked'])cases.push({backend:'svg',kind,count:10000,frames:12,cached:1,hits:0,probe:1});
+ for(const kind of ['bar','grouped'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:0,hits:0,viewport:1,probe:1});
+ cases.push({backend:'canvas',kind:'bar',count:100000,frames:10,cached:0,hits:0,viewport:0,probe:1});
+}else for(const backend of ['canvas','svg']){
  for(const kind of kinds)cases.push({backend,kind,count:backend==='canvas'?(full?100000:20000):(full?10000:2000),frames:full?12:5,cached:1,hits:1});
 }
 if(full){
@@ -72,5 +78,5 @@ try{
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({mode:full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}
