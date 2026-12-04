@@ -29,7 +29,7 @@ function throws(fn,label){let failed=false;try{fn();}catch{failed=true;}check(fa
 try{
  const p=new URLSearchParams(location.search);
  const backend=p.get('backend')??'canvas',kind=p.get('kind')??'line',count=Number(p.get('count')??20000),frames=Number(p.get('frames')??10);
- const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1',svgProbe=p.get('svgProbe')==='1';
+ const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1',svgProbe=p.get('svgProbe')==='1',stable=p.get('stable')==='1';
  check(['canvas','svg','model'].includes(backend),'Invalid backend');
  check(['line','step-line','area','scatter','bubble','bar','grouped','stacked'].includes(kind),'Invalid kind');
  check(Number.isInteger(count)&&count>=256&&count<=1000000&&Number.isInteger(frames)&&frames>=3&&frames<=60,'Invalid workload');
@@ -55,10 +55,14 @@ try{
  const start=performance.now();let chart=create(target,spec(),cached);const initialMs=performance.now()-start;
  const plot=chart.getFrame().plot,q=[plot.x+plot.width*.42,plot.y+plot.height*.49,6];
  if(hitTesting)chart.hitTest(...q);
+ // Two warmup FIFO changes ensure that a stable workload really starts
+ // with chunked native disk paths, not a cold single-path cache.
  const snapshots=[],updates=[],queries=[];
  for(let t=0;t<frames+warmup;t++){
-  for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
-  end+=batch;
+  if(!stable||t<2){
+   for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
+   end+=batch;
+  }
   const s=performance.now();data=rings.map(r=>r.snapshot());const u=performance.now();chart.update(spec());
   // Canvas readback forces outstanding raster work to complete. SVG layout
   // is flushed explicitly; this does not claim compositor/presentation FPS.
@@ -73,8 +77,10 @@ try{
  // fillRect calls does not affect the timed workload.
  let operations;
  if(probe&&backend!=='model'){
-  for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
-  end+=batch;data=rings.map(r=>r.snapshot());
+  if(!stable){
+   for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
+   end+=batch;data=rings.map(r=>r.snapshot());
+  }
   if(backend==='canvas'){
    const ctx=target.getContext('2d'),fill=ctx.fillRect;let fillRects=0;
    const counters={},restores=[];
@@ -150,7 +156,7 @@ try{
  check(chart.getFrame()===previous,'Failed update replaced frame');
  chart.destroy();throws(()=>chart.getFrame(),'Destroyed chart remained active');
  chart=create(target,{...final,hitTesting:false},cached);chart.destroy();target.remove();
- const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),...(markupBytes!==undefined?{markupBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
+ const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(stable?{stable}:{}),...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),...(markupBytes!==undefined?{markupBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
  document.querySelector('#result').textContent=JSON.stringify(report);document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
 </script></body></html>

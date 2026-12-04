@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths'),svgPathsMode=args.includes('--svg-paths'),diskPathsMode=args.includes('--disk-paths'),measureMemory=args.includes('--memory');
+const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths'),svgPathsMode=args.includes('--svg-paths'),diskPathsMode=args.includes('--disk-paths'),stableDisksMode=args.includes('--stable-disks'),measureMemory=args.includes('--memory');
 const shards=args.filter(a=>a.startsWith('--shard='));
-if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&a!=='--svg-paths'&&a!=='--disk-paths'&&a!=='--memory'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(svgPathsMode)+Number(diskPathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths|--svg-paths|--disk-paths] [--shard=i/n] [--memory]');
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&a!=='--svg-paths'&&a!=='--disk-paths'&&a!=='--stable-disks'&&a!=='--memory'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(svgPathsMode)+Number(diskPathsMode)+Number(stableDisksMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths|--svg-paths|--disk-paths|--stable-disks] [--shard=i/n] [--memory]');
 if(measureMemory&&process.platform!=='linux')throw Error('Browser process-tree RSS sampling requires Linux');
 const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
 const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
@@ -78,7 +78,10 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const port=server.address().port,kinds=['line','step-line','area','scatter','bubble','bar','grouped','stacked'];
 const cases=[];
-if(diskPathsMode){
+if(stableDisksMode){
+ // Prime actual FIFO chunks, then repeatedly publish identical geometry.
+ for(const kind of ['scatter','bubble'])for(const viewport of [1,0])cases.push({backend:'canvas',kind,count:100000,frames:20,cached:1,hits:0,viewport,probe:1,pathProbe:1,stable:1});
+}else if(diskPathsMode){
  // Exact compound path comparison, cached and immediate, with and without
  // a narrow viewport. Cache setup occurs before the measured frames.
  for(const cached of [1,0])for(const viewport of [1,0])for(const kind of ['scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:12,cached,hits:0,viewport,probe:1,pathProbe:1});
@@ -141,5 +144,5 @@ try{
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({mode:diskPathsMode?'disk-paths':svgPathsMode?'svg-paths':pathsMode?'paths':renderer?'renderer':full?'full':'quick',memorySampling:measureMemory,shard,shardCount,cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:stableDisksMode?'stable-disks':diskPathsMode?'disk-paths':svgPathsMode?'svg-paths':pathsMode?'paths':renderer?'renderer':full?'full':'quick',memorySampling:measureMemory,shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}
