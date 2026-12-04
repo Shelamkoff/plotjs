@@ -79,18 +79,18 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     if(!p||!current(owned,frame,token)||!inside(p,frame))return;
     const target=owned.target,id=event.pointerId,candidate={id,last:client};
     drag=candidate;
+    function releaseStale():void {
+      if(drag===candidate)endDrag(target);
+      else if(drag?.id!==id&&target.hasPointerCapture(id))target.releasePointerCapture(id);
+    }
     try{target.setPointerCapture(id);}catch(error){
-      if(drag===candidate){
-        try{endDrag(target);}catch(cleanup){throw new AggregateError([error,cleanup],'Pointer capture and cleanup failed');}
-      }
+      try{releaseStale();}catch(cleanup){throw new AggregateError([error,cleanup],'Pointer capture and cleanup failed');}
       throw error;
     }
     // A custom host may reenter while setting capture. A stale down
     // event cannot leave capture attached after destruction or an update.
     if(drag!==candidate||!current(owned,frame,token)){
-      if(drag===candidate)endDrag(target);
-      else if(drag?.id!==id&&target.hasPointerCapture(id))target.releasePointerCapture(id);
-      return;
+      releaseStale();return;
     }
     if(event.cancelable)event.preventDefault();
   }

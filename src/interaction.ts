@@ -150,28 +150,30 @@ export function mountLegend(chart:Pick<Chart,'getFrame'|'on'>,root:HTMLElement,o
   const doc=root.ownerDocument,list=doc.createElement('ul');
   list.setAttribute('data-plotjs-role','legend');
   Object.assign(list.style,{display:'flex',flexWrap:'wrap',gap:'var(--plotjs-legend-gap, 12px)',margin:'0',padding:'0',listStyle:'none',font:'var(--plotjs-legend-font, 12px system-ui, sans-serif)'});
-  const binding=bindLegend({chart,list,toggle});
-  try{root.append(list);}catch(error){
-    try{binding.destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}
-    throw error;
-  }
-  return binding;
+  return bindLegend({chart,list,toggle},root);
 }
-function bindLegend(owner:LegendOwner|undefined):LegendController {
+function clearLegendButtons(buttons:ReadonlyMap<string,LegendButton>):void {
+  const errors:unknown[]=[];
+  // Sever every callback before invoking any potentially throwing host setter.
+  for(const {click} of buttons.values())click.invoke=undefined;
+  for(const {node} of buttons.values())try{node.onclick=null;}catch(error){errors.push(error);}
+  throwErrors(errors,'Legend button cleanup failed');
+}
+function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendController {
   const cleanups:(()=>void)[]=[];
   let buttons=new Map<string,LegendButton>(),generation=0;
   function detachButtons():void {
     generation++;
     const old=buttons;buttons=new Map();
-    const errors:unknown[]=[];
-    for(const {click,node} of old.values()){click.invoke=undefined;try{node.onclick=null;}catch(error){errors.push(error);}}
-    throwErrors(errors,'Legend button cleanup failed');
+    clearLegendButtons(old);
   }
   function render(frame:ChartFrame):void {
     const owned=owner;if(!owned)return;
     const {chart,list,toggle}=owned,doc=list.ownerDocument;
     const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,LegendButton>();
     const focused=[...buttons].find(([,button])=>button.node===doc.activeElement)?.[0];
+    let published=false;
+    try{
     for(const item of frame.legend){
       const li=doc.createElement('li'),swatch=doc.createElement('span'),label=doc.createElement('span');
       Object.assign(li.style,{display:'inline-flex',alignItems:'center',gap:'6px',opacity:item.visible?'1':'var(--plotjs-legend-hidden-opacity, .55)'});
@@ -189,8 +191,19 @@ function bindLegend(owner:LegendOwner|undefined):LegendController {
     // Invalidate all old click dispatchers even if removing a native
     // handler fails. Newly published handlers remain tracked for cleanup.
     list.replaceChildren(fragment);
-    try{detachButtons();}finally{buttons=nextButtons;}
+    if(owner!==owned||generation!==revision-1){
+      clearLegendButtons(nextButtons);return;
+    }
+    const previous=buttons;
+    generation=revision;buttons=nextButtons;published=true;
+    clearLegendButtons(previous);
     if(focused!==undefined)buttons.get(focused)?.node.focus({preventScroll:true});
+    }catch(error){
+      if(!published){
+        try{clearLegendButtons(nextButtons);}catch(cleanup){throw new AggregateError([error,cleanup],'Legend render and cleanup failed');}
+      }
+      throw error;
+    }
   }
   function destroy():void {
     const owned=owner;if(!owned)return;owner=undefined;
@@ -200,7 +213,7 @@ function bindLegend(owner:LegendOwner|undefined):LegendController {
     try{owned.list.remove();}catch(error){errors.push(error);}
     throwErrors(errors,'Legend cleanup failed');
   }
-  try{const chart=owner!.chart;render(chart.getFrame());cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
+  try{const {chart,list}=owner!;render(chart.getFrame());root.append(list);cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
   catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}throw error;}
   return Object.freeze({destroy});
 }

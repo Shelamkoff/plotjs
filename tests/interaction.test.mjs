@@ -113,3 +113,19 @@ test('retained legend click callback is inert after replacement and manual destr
  const current=root.children[0].children[0].children[0].onclick;current();assert.equal(calls,1);
  binding.destroy();current();old();assert.equal(calls,1);c.update(spec);c.destroy();
 });
+
+test('failed legend DOM replacement detaches unpublished click callbacks and later renders recover',()=>{
+ const c=chart(),root=rootFixture();let calls=0,stale;
+ const binding=mountLegend(c,root,{onToggle(){calls++;}}),list=root.children[0],replace=list.replaceChildren;
+ const before=list.children[0].children[0].onclick;
+ list.replaceChildren=function(fragment){
+  stale=fragment.children[0].children[0].onclick;
+  replace.call(this,fragment);
+  throw Error('host replacement failed');
+ };
+ assert.throws(()=>c.update({...spec,hiddenIds:['a']}),/committed/);
+ stale();before();assert.equal(calls,0);
+ list.replaceChildren=replace;c.update(spec);
+ list.children[0].children[0].onclick();assert.equal(calls,1);
+ binding.destroy();stale();before();assert.equal(calls,1);c.destroy();
+});

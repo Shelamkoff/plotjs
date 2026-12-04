@@ -103,3 +103,11 @@ test('pointer capture that throws after acquiring capture still releases it',()=
  assert.throws(()=>target.fire('pointerdown'),/capture failed/);assert.equal(target.captured.size,0);
  binding.destroy();chart.destroy();
 });
+
+test('capture failure following reentrant destruction also releases acquired capture',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target();
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange(){}});
+ target.setPointerCapture=id=>{binding.destroy();target.captured.add(id);throw Error('capture failed');};
+ assert.throws(()=>target.fire('pointerdown'),/capture failed/);assert.equal(target.captured.size,0);
+ chart.destroy();
+});
