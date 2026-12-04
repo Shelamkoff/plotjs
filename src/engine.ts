@@ -5,7 +5,7 @@ import { buildRadialScene } from './radial.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
-import { createHitIndex,createCachedHitIndex,carryStreamGrids } from './hit.js';
+import { createHitIndex,createCachedHitIndex,carryStreamGrids,validateQuery,insidePlot } from './hit.js';
 import type { HitIndex, HitResult,HitGridCache } from './hit.js';
 import { EventHub } from './events.js';
 import type { LegendItem, PlotRect } from './scene.js';
@@ -85,8 +85,14 @@ function bindEngine<C,S extends RenderScene,B extends {readonly scene:S}>(curren
     },
     getFrame(){active();return frame!;},
     on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
-    hitTest(x,y,tolerance) {
+    hitTest(x,y,tolerance=6) {
       active();
+      // Invalid or outside-plot requests must not trigger potentially
+      // large lazy spatial-index allocations. Disabled/destroyed errors
+      // keep their original precedence.
+      if(!frame!.hitTesting)throw new Error('Hit testing is disabled');
+      validateQuery(x,y,tolerance);
+      if(!insidePlot(x,y,frame!.plot))return undefined;
       index??=owner!.makeIndex(current!);
       return index.hitTest(x,y,tolerance);
     },

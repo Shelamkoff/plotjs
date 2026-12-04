@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildScene,buildRadialScene,ColumnarData,createChartEngine,createHitIndex} from '../dist/index.js';
-import {buildPackedGrid,indexTargets} from '../dist/hit.js';
+import {buildPackedGrid,buildStreamBuckets,indexTargets,MAX_GRID_MEMBERSHIPS} from '../dist/hit.js';
 import {arrayHits} from '../dist/hit-storage.js';
 const plot={x:10,y:20,width:128,height:128};
 function target(i,geometry){return {source:{kind:'cartesian',seriesId:'a',pointIndex:i,point:{x:i,y:0}},geometry};}
@@ -115,4 +115,60 @@ test('packed radial grids preserve angular containment and later slice at an exa
   assert.equal(hit.source.datumIndex,i);assert.equal(hit.distance,0);
  }
  assert.equal(index.hitTest(cx+mid,cy,0).source.datumIndex,4199);
+});
+
+test('packed construction rejects excessive membership budgets before allocating ordinal storage; coarsened queries stay exact',()=>{
+ const n=4200,items=Array.from({length:n},(_,i)=>target(i,{kind:'rect',x:10+(i*17%100),y:20+(i*31%100),width:7.5,height:7.5}));
+ const range=arrayHits(items),limit=n*2;
+ assert.equal(buildPackedGrid(range,plot,128,undefined,limit),undefined);
+ assert.equal(buildStreamBuckets(range,plot,128,undefined,limit),undefined);
+ assert.equal(buildPackedGrid({length:MAX_GRID_MEMBERSHIPS+1},plot,128),undefined);
+ const original=globalThis.Uint32Array,allocations=[];
+ globalThis.Uint32Array=new Proxy(original,{construct(target,args){if(typeof args[0]==='number')allocations.push(args[0]);return Reflect.construct(target,args);}});
+ let index;
+ try{index=indexTargets(range,plot,limit);}finally{globalThis.Uint32Array=original;}
+ assert.ok(allocations.includes(n));assert.ok(allocations.every(size=>size<=limit+1));
+ assert.equal(allocations.filter(size=>size===n).length,1,'coverage scratch must be shared between retries');
+ for(let i=0;i<80;i++){
+  const q=[plot.x+(i*17%129),plot.y+(i*31%129),[0,1,6,100][i%4]];
+  assert.deepEqual(index.hitTest(...q),oracle(items,plot,...q));
+ }
+});
+test('exact scan fallback performs no construction reads or typed-buffer allocations and keeps clipping and ties',()=>{
+ const items=[
+  target(0,{kind:'rect',x:10,y:20,width:2,height:2}),
+  target(1,{kind:'circle',x:74,y:84,radius:5}),
+  target(2,{kind:'point',x:81,y:84}),
+  target(3,{kind:'circle',x:89,y:84,radius:3}),
+  target(4,{kind:'point',x:9,y:20}),
+  target(5,{kind:'point',x:9,y:20}),
+  target(6,{kind:'point',x:81,y:84})
+ ];
+ let reads=0;const range={...arrayHits(items),geometryAt(i){reads++;return items[i].geometry;}};
+ const original=globalThis.Uint32Array;let allocations=0;
+ globalThis.Uint32Array=new Proxy(original,{construct(target,args){allocations++;return Reflect.construct(target,args);}});
+ try{
+  const index=indexTargets(range,plot,items.length-1);
+  assert.equal(reads,0);
+  assert.throws(()=>index.hitTest(NaN,1),/Invalid hit query/);
+  assert.equal(index.hitTest(9,20,100),undefined);assert.equal(reads,0);
+  for(const q of [[10,20,0],[10,20,100],[74,84,0],[81,84,0],[85,84,5],[100,100,Number.MAX_VALUE],[138,148,1]]){
+   assert.deepEqual(index.hitTest(...q),oracle(items,plot,...q));
+  }
+  assert.equal(allocations,0);
+ }finally{globalThis.Uint32Array=original;}
+});
+test('invalid and outside-plot chart queries never construct a lazy hit grid',()=>{
+ const data=new ColumnarData({x:Float64Array.from({length:5000},(_,i)=>i),y:new Float64Array(5000).fill(1)});
+ const chart=createChartEngine({width:800,height:450,xAxis:{domain:[0,5000]},yAxis:{domain:[0,2]},hitTesting:true,series:[{id:'a',kind:'scatter',data}]},{render(){},destroy(){}});
+ const original=globalThis.Uint32Array;let allocations=0;
+ globalThis.Uint32Array=new Proxy(original,{construct(target,args){allocations++;return Reflect.construct(target,args);}});
+ try{
+  assert.throws(()=>chart.hitTest(NaN,20),/Invalid hit query/);
+  assert.throws(()=>chart.hitTest(100,100,-1),/Invalid hit query/);
+  assert.throws(()=>chart.hitTest(100,100,null),/Invalid hit query/);
+  assert.equal(chart.hitTest(-1,20,Number.MAX_VALUE),undefined);
+  assert.equal(allocations,0);
+  chart.hitTest(300,200,6);assert.ok(allocations>0);
+ }finally{globalThis.Uint32Array=original;chart.destroy();}
 });
