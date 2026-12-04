@@ -107,7 +107,11 @@ const line: SeriesDefinition = {
  * endpoint using exactly the same binary64 arithmetic in fresh and FIFO builds. */
 export function writeStep(coordinates:Float64Array,out:number,mode:StepMode,x0:number,y0:number,x:number,y:number):number {
   if(mode==='middle'){
-    const mid=x0+(x-x0)/2;
+    const delta=x-x0;
+    // For opposite-sign finite endpoints, their difference can overflow
+    // although the midpoint is finite. Preserve the usual rounding path
+    // and halve the operands only in this exceptional case.
+    const mid=Number.isFinite(delta)?x0+delta/2:x0/2+x/2;
     coordinates[out++]=mid;coordinates[out++]=y0;
     coordinates[out++]=mid;coordinates[out++]=y;
   }else{

@@ -1,6 +1,7 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
 import type {SeriesScale} from './series.js';
+import {exactAffine} from './affine-fallback.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
 /** All domains ascend; range follows the physical orientation of the logical axis. */
@@ -62,8 +63,13 @@ export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
     if(view.kind==='time'&&!Number.isInteger(value))throw new RangeError('Expected integral UTC epoch milliseconds');
     const t=log?logDelta(a,value)/span:outsideFraction(value,a,b);
     const p=c+(d-c)*t;
-    if(!Number.isFinite(p))throw new UnrepresentableProjectionError();
-    return p;
+    if(Number.isFinite(p))return p;
+    // A quotient or product can overflow even though the final physical
+    // coordinate is finite (tiny output range or cancellation at c).
+    // Only the exceptional path uses exact binary64 rational arithmetic.
+    const recovered=log?(Number.isFinite(t)?exactAffine(t,0,1,c,d):NaN):exactAffine(value,a,b,c,d);
+    if(!Number.isFinite(recovered))throw new UnrepresentableProjectionError();
+    return recovered;
   }});
 }
 function normalizedView(axis:AxisView):{full:NumericScale;a:number;b:number} {

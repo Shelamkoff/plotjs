@@ -103,7 +103,7 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
           out=writeStep(coordinates,out,mode,x0,y0,x,y);
           x0=x;y0=y;
         }
-        // Midpoint arithmetic itself can overflow even with finite endpoints.
+        // The shared midpoint writer handles opposite-sign extremes.
         // Validate only new coordinates, and transpose only the new logical tail.
         for(let i=tailStart;i<out;i+=2){
           const x=coordinates[i]!,y=coordinates[i+1]!;

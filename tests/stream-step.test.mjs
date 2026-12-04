@@ -70,7 +70,7 @@ test('step projections preserve horizontal time/log axes, nonlinear midpoint and
  assert.throws(()=>chart.update(spec()),/committed/);equivalent(chart,spec());unsubscribe();
  ring.append({x:15,y:9});chart.update(spec());equivalent(chart,spec());chart.destroy();
 });
-test('step incremental midpoint overflow rejects candidate just like full projection',()=>{
+test('step incremental midpoint handles finite extreme endpoints while genuine projection overflow remains atomic',()=>{
  // Finite projected endpoints at opposite extremes can still overflow x-x0.
  for(const orientation of ['vertical','horizontal']){
   const extra={orientation,width:400,height:400,yAxis:{domain:[0,100]}};
@@ -84,9 +84,13 @@ test('step incremental midpoint overflow rejects candidate just like full projec
   extreme.append({x:-m,y:1});
   const domain={...extra,xAxis:{domain:[-m,m],viewport:[-.1,.1]}};
   const c=createChartEngine(config(extreme.snapshot(),'middle',domain),recorder()),saved=c.getScene();
-  extreme.append({x:m,y:2});const bad=config(extreme.snapshot(),'middle',domain);
-  assert.throws(()=>buildScene(bad),/Nonfinite coordinate/);
-  assert.throws(()=>c.update(bad),/Nonfinite coordinate/);assert.deepEqual(c.getScene(),saved);c.destroy();
+  extreme.append({x:m,y:2});const nextExtreme=config(extreme.snapshot(),'middle',domain);
+  c.update(nextExtreme);const actual=c.getScene(),expected=buildScene(nextExtreme);
+  assert.deepEqual(actual,expected);
+  const coords=actual.marks[0].coordinates,axis=orientation==='horizontal'?1:0;
+  assert.ok(coords.every(Number.isFinite));assert.equal(coords[2+axis],coords[axis]/2+coords[6+axis]/2);
+  assert.equal(coords[4+axis],coords[2+axis]);
+  assert.equal(saved.marks[0].type,'dots');c.destroy();
  }
 });
 test('culled, fragmented, reverse and foreign step sources safely fall back; custom names are not trusted',()=>{
