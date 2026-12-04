@@ -265,3 +265,7 @@
 # Grouped memory diagnostic
 
 Run 47229991209 completed on Node 22/24; geometry and independent hit parity passed. At 1m rows each, alpha.47 frame-20 ArrayBuffers: regular query 197.20 MiB; lazy 250.29; never/off 121.46. Only one old indexed source/geometry survived lazy checkpoints, no historical scene chain. Some destroyed chart objects delayed static-grid reclamation until released. All inputs released returned to 0.02 MiB. See grouped-memory.md for measurement limitations and alpha.48 changes.
+
+# CI verification: alpha.48
+
+- 431/431 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke passed (run 47232648777). Comparative run 47232787191 confirmed exact geometry and scalar query parity through 1m rows per series. Grouped 1m lazy frame-20 ArrayBuffers 250.29 -> 197.19 MiB; no historical moving source or obsolete rectangle survived. Regular query 197.20 MiB unchanged; never/off 121.46 MiB unchanged. At 100k lazy 22.17 -> 16.86 MiB. First-query p50 at 1m gapped Scatter 3.7314 -> 3.7449, Bubble 1.0919 -> 3.0693, Bar 1.9213 -> 2.3859 ms. Some destruction checkpoints still varied with GC, though cache ownership is explicitly released. All-input release returned ArrayBuffers to baseline. Actual drawing and peak RSS not measured.

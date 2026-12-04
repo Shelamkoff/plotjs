@@ -1,7 +1,7 @@
-import {pointAt} from './data.js';
+import {pointAt,columnarSummary} from './data.js';
 import {arrayHits,HitList} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
-import type {ColumnarData} from './data.js';
+import type {ColumnarData,DataRun} from './data.js';
 import {snapshotOverlap,snapshotPosition,positionOverlap} from './ring-buffer.js';
 import type {SnapshotPosition} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
@@ -243,10 +243,10 @@ interface StreamGrid {
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
 }
-/** Invariant primitives need only ordinal memberships and the prior
- * position/count, not the previous source, range, geometry or query closure. */
-interface DetachedStreamSeed {
-  readonly kind:'scatter';
+/** Detached memberships need no old source, range, geometry or query
+ * closure. Contours additionally need bounded run metadata for the two
+ * retained boundaries, which may change between a point and a disk. */
+interface DetachedMemberships {
   readonly position:SnapshotPosition;
   readonly length:number;
   readonly base:number;
@@ -255,6 +255,10 @@ interface DetachedStreamSeed {
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
 }
+type DetachedStreamSeed=DetachedMemberships&(
+  {readonly kind:'scatter'}|
+  {readonly kind:'line';readonly runs:readonly DataRun[];readonly singletonRadius:number}
+);
 interface IndexedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid;readonly seed?:never}
 interface SeedGrid {readonly plot:PlotRect;readonly seed:DetachedStreamSeed;readonly index?:never;readonly stream?:never}
 type CachedGrid=IndexedGrid|SeedGrid;
@@ -263,10 +267,39 @@ const MIN_REUSABLE_TARGETS=128,MAX_REUSABLE_GRIDS=16;
 // Preserve the cheap removed-geometry path for small ranges. At this
 // threshold a stale rectangle/source pair alone can exceed 3 MiB.
 const DETACH_STREAM_MIN=65536;
-function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid {
+function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
   const position=snapshotPosition(stream.source);
-  if(!position||stream.kind!=='scatter')throw new Error('Invalid detached stream seed');
-  return {plot,seed:{kind:'scatter',position,length:stream.targets.length,base:stream.base,n:stream.n,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates}};
+  if(!position)throw new Error('Invalid detached stream seed');
+  const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates};
+  if(stream.kind==='scatter')return {plot,seed:{kind:'scatter',...shared}};
+  const runs=columnarSummary(stream.source).runs;
+  // Fragmented contours have no bounded run proof. Keep their live seed.
+  if(runs===undefined)return undefined;
+  let singletonRadius=0;
+  const singleton=runs.find(run=>run.end-run.start===1);
+  if(singleton){
+    const ordinal=streamRank(stream.targets,singleton.start);
+    const g=stream.targets.geometryAt(ordinal);
+    if(stream.targets.rowAt(ordinal)!==singleton.start||g.kind!=='circle')return undefined;
+    singletonRadius=g.radius;
+  }
+  return {plot,seed:{kind:'line',...shared,runs,singletonRadius}};
+}
+/** In a proven overlap, native original vertex coordinates are invariant.
+ * Only their shape may change: a singleton is the original-radius disk,
+ * otherwise the vertex is a point. Recover the old shape by source row. */
+function priorContourGeometry(seed:Extract<DetachedStreamSeed,{kind:'line'}>,row:number,after:HitGeometry):HitGeometry {
+  const {runs}=seed;
+  let lo=0,hi=runs.length;
+  while(lo<hi){
+    const mid=lo+Math.floor((hi-lo)/2);
+    if(runs[mid]!.end<=row)lo=mid+1;else hi=mid;
+  }
+  const run=runs[lo];
+  if(!run||row<run.start||(after.kind!=='point'&&after.kind!=='circle'))throw new Error('Invalid detached contour boundary');
+  const singleton=run.end-run.start===1;
+  if(singleton)return after.kind==='circle'?after:{kind:'circle',x:after.x,y:after.y,radius:seed.singletonRadius};
+  return after.kind==='point'?after:{kind:'point',x:after.x,y:after.y};
 }
 function samePlot(a:PlotRect,b:PlotRect):boolean {
   return Object.is(a.x,b.x)&&Object.is(a.y,b.y)&&Object.is(a.width,b.width)&&Object.is(a.height,b.height);
@@ -345,8 +378,9 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
   if(old&&old.kind===kind&&overlap&&ideal<=old.n*2&&old.n<=ideal*2){
     retained=streamRank(targets,overlap.count);
     const oldLength='position' in old?old.length:old.targets.length;
-    // Invariant native shapes have exactly the same retained visibility
-    // under identical projection keys. Their dense hit ordinals are a suffix.
+    // Native original vertices and invariant primitives have exactly the
+    // same retained visibility with identical projection keys. A contour
+    // singleton may change shape but never creates/removes a hit ordinal.
     removed='position' in old?oldLength-retained:streamRank(old.targets,overlap.offset);
     // Exclusive end may be 2^32, but every stored ordinal must fit uint32.
     if(retained>0&&retained<=overlap.count&&removed>=0&&removed<=overlap.offset&&oldLength-removed===retained&&targets.length-retained<=source.length-overlap.count&&old.base+removed+targets.length<=UINT32_MAX+1&&
@@ -377,12 +411,15 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,id=>{editFor(id);});
     }
     let firstChanged=false,lastChanged=false;
-    if(kind==='line'&&'targets' in old){
-      const prior=old.targets;
+    if(old.kind==='line'){
+      const prior=old,offset=overlap!.offset;
       // Interior retained geometry is unchanged. The two boundary rows may
       // switch between singleton disk and polyline point.
       function boundary(i:number):void {
-        const before=prior.geometryAt(removed+i),after=targets.geometryAt(i);
+        const after=targets.geometryAt(i);
+        const before='position' in prior
+          ?priorContourGeometry(prior,offset+targets.rowAt(i),after)
+          :prior.targets.geometryAt(removed+i);
         if(before.kind===after.kind)return;
         if(i===0)firstChanged=true;
         if(i===retained-1)lastChanged=true;
@@ -471,7 +508,7 @@ export function carryStreamGrids(previous:CartesianBuild,next:CartesianBuild,cac
       if(positionOverlap(cached.seed.position,entry.streamSource))cache.set(entry.key,cached);
     }else if(cached.stream&&snapshotOverlap(cached.stream.source,entry.streamSource)){
       const stream=cached.stream;
-      cache.set(entry.key,stream.kind==='scatter'&&stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot):cached);
+      cache.set(entry.key,stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached);
     }
   }
 }
