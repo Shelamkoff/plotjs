@@ -322,3 +322,18 @@ Comparative scatter run 47255756784: one million source rows, 100 appended per f
 These are model-update timings, not end-to-end rendering or cross-device performance guarantees; the small sample count and separate runs limit conclusions about minor changes.
 
 Remaining mutation retry 47245515043: ordered-touch and ordered-zero succeeded; ordered-shared and stack-exact-lineage repeatedly received runner shutdown signals after passing their baselines. Their outcomes remain unverified; 12 of 14 targeted mutants are confirmed from earlier runs, not a whole-library mutation percentage.
+
+# Integrated alpha.57 verification
+
+Overlay and grouped fragmented FIFO optimization 59fbd47c245db3768a6ab2da583d50cec769b7ed passed 491/491 tests on Node 22/24, strict TypeScript/public types and Chromium smoke (47261332079). The test-only commit 2263abe97b47226e692cefa692e395b3fd78e4f1 passed 493/493 with the same gates (47261682224). Both are integrated into master.
+
+Comparative benchmark 47261398667: one million rows per member, one overlay or two grouped members, 100 appended rows per member per frame; five measured samples after three warmups. All cases passed exact fresh geometry and hit-enabled cases passed independent scalar query parity. Projection counts were measured in a separate frame.
+- Fragmented overlay hits: alpha.56 -> alpha.57 update p50 85.2740 -> 9.4197 ms, p95 90.8838 -> 11.9069; projections 1000011 -> 111; first query p50 1.7945 -> 1.2573 ms; retained ArrayBuffers 79.06 -> 77.29 MiB.
+- Fragmented overlay no hits: update p50 46.5974 -> 2.3451 ms, p95 50.5753 -> 5.8010; retained ArrayBuffers unchanged at 61.05 MiB.
+- Fragmented grouped hits: update p50 120.6001 -> 7.3421 ms, p95 128.2615 -> 17.0204; projections 2000012 -> 212; first query p50 1.9206 -> 1.9363 ms; ArrayBuffers 164.13 -> 160.58 MiB.
+- Fragmented grouped no hits: update p50 146.9590 -> 11.9103 ms, p95 150.0565 -> 16.1311; ArrayBuffers unchanged at 122.09 MiB.
+- Continuous grouped hits initial control: update p50 10.9985 -> 41.0760 ms, p95 37.5856 -> 53.2044; projections 412 and ArrayBuffers 229.05 MiB unchanged. This outlier triggered a separate repeated control.
+
+Repeated control 47261567580: three independent same-runner baseline/candidate pairs per hit mode, 15 measured samples after eight warmups, one pair reverses execution order. Hit-enabled paired p50 (baseline -> candidate): 16.2853 -> 15.1027, 15.4665 -> 15.9632, 10.5970 -> 14.6208 ms. No-hits: 8.8348 -> 13.5428, 14.2681 -> 14.6191, 8.6213 -> 8.4043 ms. All six pairs retained identical projection counts (412) and numeric memory per mode, and passed fresh geometry/query oracles. Median paired update ratio approximately 1.03 in each mode; the initial 3.73x slowdown was not reproduced. Material variance in individual pairs/p95 remains; minor performance regressions are not ruled out. No rasterization or peak RSS measurement.
+
+Curated mutation witnesses 47261705408 on alpha.57: both previously interrupted mutants, ordered-shared and stack-exact-lineage, passed unmutated baselines and were killed by named deterministic failing assertions. The broad algorithm-oracle/stack integration suites remain in the full check. This completes the historical 14-mutant verification set across the tested revisions; the other 12 have not been rerun on alpha.57 in this pass. It is not a whole-library mutation coverage percentage.

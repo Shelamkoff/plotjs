@@ -1,5 +1,5 @@
-// Small, deterministic witnesses for mutation jobs that otherwise exhaust
-// runner resources while formatting large failures. Broad oracle and engine
+// Small, deterministic witnesses for mutation jobs previously interrupted
+// by runner shutdowns during broad suites. Broad oracle and engine
 // integration suites remain part of the normal test gate.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
