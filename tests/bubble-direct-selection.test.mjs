@@ -134,7 +134,7 @@ test('all positive sizes with zero computed radii require no coordinate or selec
  assert.deepEqual(build.scene,buildScene(spec));
 });
 test('mixed subnormal visibility counts match independent radius oracle through changed style, domain and ring overlap',async()=>{
- const {columnarVisibleBubbleCount,columnarBubbleSizes}=await import('../dist/bubble-size.js');
+ const {columnarVisibleBubbleCount,columnarBubbleSizes,columnarBubbleVisibility}=await import('../dist/bubble-size.js');
  const sizes=[0,-0,Number.MIN_VALUE,1e-310,1e-200,1e-100,1,1e100,1e200,Number.MAX_VALUE];
  const ring=new RingBuffer(3300);
  const row=i=>({x:i%100,y:i%17===0?null:i%100,size:i<1024?Number.MIN_VALUE:i<2048?Number.MAX_VALUE:sizes[i%sizes.length]});
@@ -148,6 +148,10 @@ test('mixed subnormal visibility counts match independent radius oracle through 
    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null&&radius*(Math.sqrt(data.sizeAt(i))/root)>0)count++;
    assert.equal(columnarVisibleBubbleCount(data,root,radius),count);
    assert.equal(columnarVisibleBubbleCount(data,root,radius),count);
+   const plan=columnarBubbleVisibility(data,root,radius);assert.equal(plan.count,count);
+   for(let i=0;i<data.length;i++)if(data.yAt(i)!==null&&data.sizeAt(i)>0){
+    assert.equal(data.sizeAt(i)>plan.skipThrough,radius*(Math.sqrt(data.sizeAt(i))/root)>0);
+   }
   }
   const prior=data;ring.appendMany(Array.from({length:37},(_,i)=>row(3300+t*37+i)));
   data=ring.snapshot();columnarBubbleSizes(data,prior);
@@ -155,4 +159,16 @@ test('mixed subnormal visibility counts match independent radius oracle through 
   const scene=buildScene(cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}));
   assert.equal((scene.marks[0]?.coordinates.length??0)/3,c);
  }
+});
+
+
+test('mixed immutable Bubble classifies repetitive underflow sizes without per-row square roots',()=>{
+ const n=100000,data=new ColumnarData({x:new Float64Array(n).fill(1),y:new Float64Array(n).fill(1),size:Float64Array.from({length:n},(_,i)=>i%10000===0?Number.MAX_VALUE:Number.MIN_VALUE)});
+ const spec=cfg(data,{}, {sizeDomainMax:Number.MAX_VALUE,style:{radius:1e-100}}),sqrt=Math.sqrt;
+ let calls=0,built;
+ Math.sqrt=function(v){calls++;return sqrt(v);};
+ try{built=buildCachedScene(spec,createRegistry());}finally{Math.sqrt=sqrt;}
+ assert.equal(built.scene.marks[0].coordinates.length,30);
+ assert.ok(calls<100,'unnecessary square roots: '+calls);
+ assert.deepEqual(built.scene,buildScene(spec));
 });

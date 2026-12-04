@@ -5,7 +5,8 @@ import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns} from './data.j
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
-import {columnarBubbleSizes,validBubbleSize ,columnarVisibleBubbleCount,bubbleRadius} from './bubble-size.js';
+import {columnarBubbleSizes,validBubbleSize,columnarBubbleVisibility,bubbleRadius} from './bubble-size.js';
+import type {BubbleVisibility} from './bubble-size.js';
 export {bubbleRadius} from './bubble-size.js';
 import {collectRowSelection} from './row-mask.js';
 import type {RowSelection} from './row-mask.js';
@@ -174,12 +175,12 @@ export function bubbleExtent(series:SeriesSpec,previous?:ColumnarData):{max:numb
 }
 /** Immutable sources know the exact drawable count before allocating.
  * Mutable rows keep the established per-observation upper-bound path. */
-function drawableBubbleCount(series:SeriesSpec,domain:number,count:number,radius:number):number {
-  return count&&series.data instanceof ColumnarData?columnarVisibleBubbleCount(series.data,Math.sqrt(domain),radius):count;
+function drawableBubblePlan(series:SeriesSpec,domain:number,count:number,radius:number):BubbleVisibility {
+  return count&&series.data instanceof ColumnarData?columnarBubbleVisibility(series.data,Math.sqrt(domain),radius):{count,skipThrough:0};
 }
 /** Shared native projection; an internal row sink replaces the explicit
  * pick mapping only when the cached scene requests compact provenance. */
-function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,count:number,select?:(row:number)=>void):Circles|undefined {
+function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,count:number,select?:(row:number)=>void,skipThrough=0):Circles|undefined {
   if(!count)return undefined;
   const coordinates=new Float64Array(count*3);
   let i=0;
@@ -198,7 +199,9 @@ function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,c
       const y=data.yAt(index)!;
       if(y===null)continue;
       const size=data.sizeAt(index)!;
-      if(size!==0)append(index,data.xAt(index)!,y,size);
+      // A proven invisible size bound avoids computing radii or mapping X
+      // for underflowed rows. Visible radii still use the original formula.
+      if(size>skipThrough)append(index,data.xAt(index)!,y,size);
     }
   }else for(let index=0;index<data.length;index++){
     const p=pointAt(data,index)!;
@@ -211,10 +214,10 @@ function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,c
  * and immutable columns. Never changes the public registry builder contract. */
 export function buildMaskedBubble(series:SeriesSpec,context:SeriesContext):{mark:Circles;selection:RowSelection}|undefined {
   if(!(series.data instanceof ColumnarData))throw new TypeError('Expected immutable bubble source');
-  const extent=bubbleExtent(series),domain=extent.domain,count=drawableBubbleCount(series,domain,extent.count,context.style.radius);
+  const extent=bubbleExtent(series),domain=extent.domain,{count,skipThrough}=drawableBubblePlan(series,domain,extent.count,context.style.radius);
   if(!count)return undefined;
   let mark:Circles|undefined;
-  const selection=collectRowSelection(series.data.length,count,add=>{mark=buildBubbleMark(series,context,domain,count,add);});
+  const selection=collectRowSelection(series.data.length,count,add=>{mark=buildBubbleMark(series,context,domain,count,add,skipThrough);});
   return mark?{mark,selection}:undefined;
 }
 const bubble:SeriesDefinition={
@@ -224,7 +227,8 @@ const bubble:SeriesDefinition={
     return {xPadding:padding,yPadding:padding};
   },
   build(series,context){
-    const {domain,count}=bubbleExtent(series),mark=buildBubbleMark(series,context,domain,drawableBubbleCount(series,domain,count,context.style.radius));
+    const extent=bubbleExtent(series),{domain}=extent,{count,skipThrough}=drawableBubblePlan(series,domain,extent.count,context.style.radius);
+    const mark=buildBubbleMark(series,context,domain,count,undefined,skipThrough);
     return mark?[mark]:[];
   }
 };

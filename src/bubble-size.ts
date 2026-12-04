@@ -80,7 +80,8 @@ export function columnarBubbleSizes(data:ColumnarData,previous?:ColumnarData):Bu
 export function bubbleRadius(size:number,rootDomain:number,radius:number):number {
   return radius*(Math.sqrt(size)/rootDomain);
 }
-interface VisibilityCount {readonly rootDomain:number;readonly radius:number;readonly count:number}
+export interface BubbleVisibility {readonly count:number;readonly skipThrough:number}
+interface VisibilityCount extends BubbleVisibility {readonly rootDomain:number;readonly radius:number}
 // One scalar result per immutable source. Do not retain parameter histories,
 // per-row radii, selections or previous-source references.
 const visibilityCounts=new WeakMap<ColumnarData,VisibilityCount>();
@@ -88,25 +89,37 @@ const visibilityCounts=new WeakMap<ColumnarData,VisibilityCount>();
  * Valid positive operands make the existing radius function nondecreasing;
  * endpoint classification is exact, including subnormal rounding to zero.
  * The caller has already validated sizes and the effective size domain.
- * Only blocks with mixed representability require a scalar scan. */
-export function columnarVisibleBubbleCount(data:ColumnarData,rootDomain:number,radius:number):number {
+ * A mixed scan tightens proven invisible/visible size bounds, evaluating
+ * sqrt only for as-yet unclassified sizes. */
+export function columnarBubbleVisibility(data:ColumnarData,rootDomain:number,radius:number):BubbleVisibility {
   const summary=columnarBubbleSizes(data);
   if(summary.invalid)throw new RangeError('Bubble size must be finite and nonnegative');
-  function classified(s:BubbleSizeSummary):number|undefined {
-    if(!s.count||bubbleRadius(s.max,rootDomain,radius)===0)return 0;
-    if(bubbleRadius(s.minPositive,rootDomain,radius)>0)return s.count;
+  if(!summary.count||bubbleRadius(summary.max,rootDomain,radius)===0)return {count:0,skipThrough:summary.max};
+  if(bubbleRadius(summary.minPositive,rootDomain,radius)>0)return {count:summary.count,skipThrough:0};
+  const cached=visibilityCounts.get(data);
+  if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached;
+  // The full-summary endpoint tests proved these two initial bounds.
+  let invisibleMax=summary.minPositive,visibleMin=summary.max;
+  function classifyBlock(s:BubbleSizeSummary):number|undefined {
+    if(!s.count||s.max<=invisibleMax)return 0;
+    if(s.minPositive>=visibleMin)return s.count;
+    if(bubbleRadius(s.max,rootDomain,radius)===0){
+      invisibleMax=Math.max(invisibleMax,s.max);return 0;
+    }
+    if(bubbleRadius(s.minPositive,rootDomain,radius)>0){
+      visibleMin=Math.min(visibleMin,s.minPositive);return s.count;
+    }
     return undefined;
   }
-  const whole=classified(summary);
-  if(whole!==undefined)return whole;
-  const cached=visibilityCounts.get(data);
-  if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached.count;
   function scanVisible(start:number,end:number):number {
     let count=0;
     for(let i=start;i<end;i++){
       if(data.yAt(i)===null)continue;
       const size=data.sizeAt(i)!;
-      if(size>0&&bubbleRadius(size,rootDomain,radius)>0)count++;
+      if(size<=invisibleMax)continue;
+      if(size>=visibleMin){count++;continue;}
+      if(bubbleRadius(size,rootDomain,radius)>0){visibleMin=size;count++;}
+      else invisibleMax=size;
     }
     return count;
   }
@@ -116,10 +129,14 @@ export function columnarVisibleBubbleCount(data:ColumnarData,rootDomain:number,r
     let start=0;
     for(const block of layout.blocks){
       const end=Math.min(data.length,start+layout.size-(layout.phase+start)%layout.size);
-      count+=classified(block)??scanVisible(start,end);
+      count+=classifyBlock(block)??scanVisible(start,end);
       start=end;
     }
   }else count=scanVisible(0,data.length);
-  visibilityCounts.set(data,Object.freeze({rootDomain,radius,count}));
-  return count;
+  const result=Object.freeze({rootDomain,radius,count,skipThrough:invisibleMax});
+  visibilityCounts.set(data,result);
+  return result;
+}
+export function columnarVisibleBubbleCount(data:ColumnarData,rootDomain:number,radius:number):number {
+  return columnarBubbleVisibility(data,rootDomain,radius).count;
 }
