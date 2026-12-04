@@ -73,7 +73,8 @@
     "benchmark:stack-fifo": "npm run build && node --expose-gc benchmarks/stack-fifo.mjs",
     "benchmark:stack-stream-grid": "npm run build && node --expose-gc benchmarks/stack-stream-grid.mjs",
     "benchmark:ordered-stack": "npm run build && node --expose-gc benchmarks/stack-alignment.mjs",
-    "benchmark:hit-directory": "npm run build && node benchmarks/hit-directory.mjs"
+    "benchmark:hit-directory": "npm run build && node benchmarks/hit-directory.mjs",
+    "test:mutation": "node scripts/mutation-check.mjs"
   },
   "engines": {
     "node": ">=22"
