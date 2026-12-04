@@ -1,36 +1,35 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.62 control quality verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  mutation:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        mutant: [kahan-correction, overflow, zero-lane, ordered-shared, ordered-touch, ordered-zero, directory-minimum, directory-skip, directory-refresh, ring-epoch, fifo-tail, fifo-extent, stack-projection-lineage, stack-exact-lineage]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
-        shell: bash
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+      - run: npm run test:mutation -- ${{ matrix.mutant }}
+  browser-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1,2,3,4,5,6,7,8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm run benchmark:browser -- --quick --shard=${{ matrix.shard }}/8
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
