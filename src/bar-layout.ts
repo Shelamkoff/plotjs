@@ -9,6 +9,8 @@ import {restoreStackPrefix} from './stack-prefix.js';
 import {alignedStack,alignedStackOverlap} from './stack-alignment.js';
 import type {StackFifoOverlap} from './stack-alignment.js';
 import {extendStackEndpoints} from './stack-fifo.js';
+import {orderedStack,INDEPENDENT_X,writeIndependent} from './ordered-stack.js';
+import type {OrderedStackPlan} from './ordered-stack.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -20,6 +22,7 @@ interface Slot {
   readonly width: number;
   offset: number;
   totals?:StackTotals;
+  ordered?:OrderedStackPlan;
 }
 interface SegmentBar {
   readonly kind:'segments';
@@ -200,7 +203,16 @@ export function prepareBars(
         const endpoints=new Float64Array(count*2);
         // Empty members neither initialize totals nor require prefix replay
         // unless they start a changed suffix (whose later members may need it).
-        const totals=slot.totals??=new StackTotals(alignedStack(groups?.get(axis)?.get(key),data,count));
+        if(!slot.totals){
+          const group=groups?.get(axis)?.get(key);
+          const aligned=alignedStack(group,data,count);
+          // Prefix restoration deliberately keeps the existing strategy:
+          // the new sorted mapping describes the complete current group.
+          const ordered=!aligned&&memberPlan?.resumeRows===undefined?orderedStack(group,previousSources):undefined;
+          if(ordered)slot.ordered=ordered;
+          slot.totals=new StackTotals(aligned||ordered!==undefined);
+        }
+        const totals=slot.totals,ordered=slot.ordered,ordinals=ordered?.rows.get(data);
         if(memberPlan?.resumeRows!==undefined){
           // Every reused prefix member has already passed this candidate's
           // ordinary validation. Restore only scratch compensation state.
@@ -212,7 +224,11 @@ export function prepareBars(
         for(let i=0;i<data.length;i++){
           const y=data.yAt(i)!;
           if(y===null)continue;
-          if(totals.aligned)totals.append(undefined,y,endpoints,out,i);
+          if(ordered){
+            const ordinal=ordinals?.[i]??INDEPENDENT_X;
+            if(ordinal===INDEPENDENT_X)writeIndependent(y,endpoints,out);
+            else totals.append(undefined,y,endpoints,out,ordinal);
+          }else if(totals.aligned)totals.append(undefined,y,endpoints,out,i);
           else{
             const x=data.xAt(i)!;
             seed?.(x);
@@ -267,7 +283,7 @@ export function prepareBars(
     if (!Number.isFinite(next) || next <= span) throw new RangeError('Unrepresentable bar span');
     span = next;
     // The accumulation maps are scratch storage, not retained scene state.
-    slot.totals?.clear();
+    slot.totals?.clear();delete slot.ordered;
   }
   const half = span / 2;
   for (const slot of slots) slot.offset -= half;
