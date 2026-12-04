@@ -83,10 +83,14 @@ function rectangleClip(scene:RenderScene,sx:number,sy:number):RectClip|undefined
   if(scene.coordinateSystem!=='cartesian')return undefined;
   const zoomed=(v:AxisView)=>v.domain[0]!==v.fullDomain[0]||v.domain[1]!==v.fullDomain[1];
   if(!zoomed(scene.navigation.x)&&!scene.navigation.yAxes.some(zoomed))return undefined;
-  const {x,y,width,height}=scene.plot,gx=4/sx,gy=4/sy,limitX=2**20/sx,limitY=2**20/sy;
+  // Native implementations may narrow user-space coordinates as well as
+  // device-space coordinates. Never infer clipping at exotic scales or
+  // outside a conservative range in either space.
+  if(sx<2**-20||sy<2**-20||sx>2**20||sy>2**20)return undefined;
+  const {x,y,width,height}=scene.plot,gx=4/sx,gy=4/sy,limitX=Math.min(2**20,2**20/sx),limitY=Math.min(2**20,2**20/sy);
   const left=x-gx,right=x+width+gx,top=y-gy,bottom=y+height+gy;
-  // For a conservative float32-safe device range, the four-pixel guard
-  // exceeds possible endpoint rounding. Exotic transforms fall back.
+  // The four-pixel guard exceeds ordinary float32 endpoint rounding in
+  // the bounded logical and device ranges. Exotic transforms fall back.
   if(!Number.isFinite(limitX)||!Number.isFinite(limitY)||!Number.isFinite(left)||!Number.isFinite(right)||
     !Number.isFinite(top)||!Number.isFinite(bottom)||left< -limitX||right>limitX||top< -limitY||bottom>limitY||
     !(gx>0&&gy>0))return undefined;

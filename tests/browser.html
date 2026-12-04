@@ -165,6 +165,17 @@ try {
   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
   check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Viewport Canvas rectangle raster parity '+orientation+' '+pixelRatio);
  }
+ // Extreme user-space scale must use the native fallback even when the
+ // backing allocation is small. Compare actual raster bytes.
+ {
+  const scene=buildScene({width:1e12,height:1e12,series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}});
+  const nav=scene.navigation,mark={type:'rects',color:'rgba(80,40,120,.5)',coordinates:Float64Array.of(-1e12,2e11,1e9,1e9,2e11,2e11,1e9,1e9,1e11,1e11,3e11,3e11)};
+  const candidate={...scene,marks:[mark]},ref={...candidate,navigation:{...nav,x:{...nav.x,fullDomain:nav.x.domain}}};
+  const plain=document.createElement('canvas');
+  renderCanvas(canvas,candidate,1e-9);renderCanvas(plain,ref,1e-9);
+  const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+  check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Extreme Canvas transform fallback parity');
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

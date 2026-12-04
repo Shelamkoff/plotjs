@@ -115,3 +115,21 @@ test('Canvas viewport culling responds to named value axes and horizontal orient
   chart.destroy();
  }
 });
+
+test('Canvas rectangle clipping keeps the native path at extreme logical coordinates or backing scales',()=>{
+ const s=buildScene(spec({series:[],width:1000,height:500,xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ // Device bounds are small enough at this ratio, but logical x is outside
+ // the conservative range. It must still be forwarded to the native host.
+ const rects=[[-(2**21),200,20,20],[-100,200,20,20],[100,200,20,20]];
+ const mark={type:'rects',coordinates:Float64Array.from(rects.flat()),color:'red'};
+ const scene={...s,marks:[mark]},f=fixture();
+ renderCanvas(f.canvas,scene,.125);
+ const draw=()=>f.calls.slice(f.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect').map(c=>c.slice(1));
+ assert.deepEqual(draw(),[rects[0],rects[2]]);
+ // Backing size is representable despite a very small transform.
+ const huge=buildScene(spec({series:[],width:1e12,height:1e12,xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const far=[[-1e12,2e11,1e9,1e9],[2e11,2e11,1e9,1e9]];
+ const g=fixture();renderCanvas(g.canvas,{...huge,marks:[{...mark,coordinates:Float64Array.from(far.flat())}]},1e-9);
+ assert.equal(g.canvas.width,1000);assert.equal(g.canvas.height,1000);
+ assert.deepEqual(g.calls.slice(g.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect').map(c=>c.slice(1)),far);
+});
