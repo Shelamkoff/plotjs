@@ -14,7 +14,7 @@ const chart=createChartEngine(spec(rings.map(r=>r.snapshot())),{render(scene){co
 const p=chart.getFrame().plot,q=[p.x+p.width*.42,p.y+p.height*.54,6],updates=[],queries=[],snapshots=[];
 let initialQueryMs,projections=0,projectionCount=0;
 if(hitTesting){const t=performance.now();chart.hitTest(...q);initialQueryMs=performance.now()-t;}
-const warmup=3,iterations=5;let data;
+const warmup=8,iterations=15;let data;
 function stats(values){values.sort((a,b)=>a-b);return {p50:+values[Math.floor(values.length*.5)].toFixed(4),p95:+values[Math.ceil(values.length*.95)-1].toFixed(4)};}
 for(let t=0;t<warmup+iterations;t++){
  for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:100},(_,i)=>row(n+t*100+i,j)));
