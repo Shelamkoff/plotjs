@@ -51,38 +51,52 @@ export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: S
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
+interface EngineOwner<C,S extends RenderScene,B extends {readonly scene:S}> {
+  readonly renderer:Renderer<S>;
+  readonly build:(spec:C,previous?:B)=>B;
+  readonly snapshot:(scene:S)=>S;
+  readonly makeIndex:(build:B)=>HitIndex;
+  readonly release:(()=>void)|undefined;
+}
+/** Initialization is deliberately separate from the returned chart closure.
+ * The initial spec and factory parameters cannot become retained history. */
 function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void):Chart<C,S> {
-  let current:B|undefined;
-  let busy=false;
-  let frame:ChartFrame|undefined;
-  const events=new EventHub<ChartEvents>();
-  let index:HitIndex|undefined;
-  const active=():S=>{if(!current) throw new Error('Chart has been destroyed');return current.scene;};
   try {
     const initial=build(spec);
     renderer.render(initial.scene);
-    current=initial;frame=frameOf(initial.scene);
+    return bindEngine<C,S,B>(initial,{renderer,build,snapshot,makeIndex,release});
   } catch (error) {
-    try {renderer.destroy();} catch (cleanup) {throw new AggregateError([error,cleanup],'Chart initialization and cleanup failed');}
+    const cleanupErrors:unknown[]=[];
+    try{release?.();}catch(cleanup){cleanupErrors.push(cleanup);}
+    try{renderer.destroy();}catch(cleanup){cleanupErrors.push(cleanup);}
+    if(cleanupErrors.length)throw new AggregateError([error,...cleanupErrors],'Chart initialization and cleanup failed');
     throw error;
   }
+}
+function bindEngine<C,S extends RenderScene,B extends {readonly scene:S}>(current:B|undefined,owner:EngineOwner<C,S,B>|undefined):Chart<C,S> {
+  let busy=false;
+  let frame:ChartFrame|undefined=frameOf(current!.scene);
+  const events=new EventHub<ChartEvents>();
+  let index:HitIndex|undefined;
+  const active=():S=>{if(!current) throw new Error('Chart has been destroyed');return current.scene;};
   return {
     getScene() {
-      return snapshot(active());
+      const scene=active();return owner!.snapshot(scene);
     },
     getFrame(){active();return frame!;},
     on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
     hitTest(x,y,tolerance) {
       active();
-      index??=makeIndex(current!);
+      index??=owner!.makeIndex(current!);
       return index.hitTest(x,y,tolerance);
     },
     update(next) {
       if(busy) throw new Error('Chart is busy');
       active();busy=true;
+      const owned=owner!;
       try {
-        const candidate=build(next,current);
-        renderer.render(candidate.scene);
+        const candidate=owned.build(next,current);
+        owned.renderer.render(candidate.scene);
         current=candidate;frame=frameOf(candidate.scene);index=undefined;
         const errors=events.emit('update',Object.freeze({type:'update',frame}));
         if(errors.length)throw new ChartEventError('update',errors);
@@ -91,16 +105,19 @@ function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec
     destroy() {
       if(busy) throw new Error('Chart is busy');
       if(!current) return;
-      current=undefined;frame=undefined;index=undefined;busy=true;
+      const owned=owner!;
+      // Detach every engine-owned dependency before invoking any cleanup.
+      // A retained destroyed chart must not pin the renderer/target,
+      // registry, builders, initial specs, or committed data and caches.
+      owner=undefined;current=undefined;frame=undefined;index=undefined;busy=true;
       try {
-        // Release weak-cache ownership even if a destroyed chart is kept
-        // alive, or renderer/observer cleanup subsequently throws.
-        release?.();
-        let failed=false,cleanup:unknown;
-        try{renderer.destroy();}catch(error){failed=true;cleanup=error;}
+        const cleanupErrors:unknown[]=[];
+        try{owned.release?.();}catch(error){cleanupErrors.push(error);}
+        try{owned.renderer.destroy();}catch(error){cleanupErrors.push(error);}
         const errors=events.emit('destroy',Object.freeze({type:'destroy'}));
-        if(failed&&errors.length)throw new AggregateError([cleanup,...errors],'Chart destroyed; renderer cleanup and listeners failed');
-        if(failed)throw cleanup;
+        if(cleanupErrors.length&&errors.length)throw new AggregateError([...cleanupErrors,...errors],'Chart destroyed; renderer cleanup and listeners failed');
+        if(cleanupErrors.length===1)throw cleanupErrors[0];
+        if(cleanupErrors.length>1)throw new AggregateError(cleanupErrors,'Chart cleanup failed');
         if(errors.length)throw new ChartEventError('destroy',errors);
       }finally{events.clear();busy=false;}
     }

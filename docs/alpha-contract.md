@@ -17,3 +17,7 @@ This is the historical alpha.1 baseline; [alpha.2 changes](scale-svg-contract.md
 
 ## Verification
 Existing tests plus regressions for buffer aliasing, registered callback stability, reentrancy, exclusive canvas ownership, invalid paint, baseline/domain, order, bar clipping and zero height, and renderer failure/cleanup. TypeScript strict build, Node tests and a reproducible core benchmark. Browser rendering, accessibility, SVG, horizontal/categorical/stacked bars, time/log scales and real-world performance remain separate gates; no release or npm publication in this slice.
+
+## Lifecycle retention clarification (alpha.63)
+
+Initialization no longer shares the returned chart's closure with the original spec and renderer factory parameters. Destruction clears the committed build, frame, lazy hit index and the entire engine owner record before cleanup callbacks, including the renderer, registry-capturing builder and index factories. Cleanup still runs once, attempts every owned resource, and aggregates errors in the established order. A retained destroyed chart handle remains terminal and does not intentionally retain those dependencies. This is a structural reference-release guarantee; collection timing is implementation-dependent. The optional isolated V8 probe `node --expose-gc scripts/engine-release-probe.mjs` checks collectability while retaining destroyed Cartesian/radial handles, including cleanup failures. Renderer/DOM binding handles retained separately by application code are outside this guarantee.

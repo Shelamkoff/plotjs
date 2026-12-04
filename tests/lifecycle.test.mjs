@@ -33,3 +33,18 @@ test('destroy observer failures are collected and other cleanup still occurs',()
  const c=createChartEngine(spec,{render(){},destroy(){throw Error('renderer')}});let count=0;const off=c.on('destroy',()=>{throw Error('listener')});c.on('destroy',()=>count++);
  assert.throws(()=>c.destroy(),e=>e instanceof AggregateError&&e.errors.length===2);assert.equal(count,1);off();c.destroy();
 });
+
+test('destroy detaches owned engine dependencies before invoking renderer and observer cleanup',()=>{
+ for(const radial of [false,true]){
+  let chart,rendered=0,destroyed=0,notified=0;
+  const renderer={render(){rendered++;},destroy(){
+   destroyed++;assert.throws(()=>chart.getFrame(),/destroyed/);assert.throws(()=>chart.getScene(),/destroyed/);
+   assert.throws(()=>chart.update({}),/busy/);throw Error('cleanup');
+  }};
+  const cfg=radial?{width:400,height:300,kind:'pie',data:[{id:'a',value:1}]}:spec;
+  chart=radial?createRadialChartEngine(cfg,renderer):createChartEngine(cfg,renderer);
+  chart.on('destroy',()=>{notified++;assert.throws(()=>chart.hitTest(1,1),/destroyed/);assert.throws(()=>chart.destroy(),/busy/);});
+  assert.throws(()=>chart.destroy(),/cleanup/);chart.destroy();
+  assert.equal(rendered,1);assert.equal(destroyed,1);assert.equal(notified,1);
+ }
+});
