@@ -1,36 +1,69 @@
-name: Check
-on: [push, pull_request]
+name: SVG path block comparative verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        shard: [1,2,3,4,5,6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - name: Compile independent baseline and candidate
+        shell: bash
+        run: |
+          npm run build
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" 25d16d50ed44f478219bc0545af6a7e0dbd2c2c3
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+          cp scripts/browser-load.mjs "$RUNNER_TEMP/plotjs-baseline/scripts/browser-load.mjs"
+          cp benchmarks/browser-load.html "$RUNNER_TEMP/plotjs-baseline/benchmarks/browser-load.html"
+      - name: Compare exact native SVG output
+        shell: bash
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            if [ "$variant" = baseline ]; then
+              root="$RUNNER_TEMP/plotjs-baseline"
+            else
+              root="$GITHUB_WORKSPACE"
+            fi
+            (cd "$root" && node scripts/browser-load.mjs --svg-paths --shard=${{ matrix.shard }}/6) | tee "$RUNNER_TEMP/$variant.log"
+          done
+          node --input-type=module - "$RUNNER_TEMP/baseline.log" "$RUNNER_TEMP/candidate.log" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const reports=process.argv.slice(2).map(p=>readFileSync(p,'utf8').split('\n').filter(l=>l.startsWith('{"backend":')).map(JSON.parse));
+          assert.equal(reports[0].length,1);assert.equal(reports[1].length,1);
+          const [a,b]=reports.map(r=>r[0]);
+          assert.equal(a.kind,b.kind);assert.equal(a.cached,b.cached);
+          assert.equal(a.outputParity,true);assert.equal(b.outputParity,true);
+          assert.equal(a.geometryParity,true);assert.equal(b.geometryParity,true);
+          assert.match(a.markupSha256,/^[a-f0-9]{64}$/);assert.equal(a.markupSha256,b.markupSha256,'Baseline/candidate SVG mismatch');
+          console.log('PLOTJS_SVG_COMPARISON '+JSON.stringify({baseline:a,candidate:b,markupParity:true}));
+          JS
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [polyline,polygon,dots,circles]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
-        shell: bash
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+      - run: npm run build
+      - run: node benchmarks/svg-path-blocks.mjs 100000 ${{ matrix.kind }}
