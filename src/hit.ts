@@ -5,6 +5,7 @@ import type {ColumnarData,DataRun} from './data.js';
 import {snapshotOverlap,snapshotPosition,positionOverlap} from './ring-buffer.js';
 import type {SnapshotPosition} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
+import {DIRECTORY_BLOCK,buildBucketDirectory,refreshBucketDirectory,visitExpiredBuckets} from './hit-directory.js';
 import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
 import type {DuplicateRuns} from './hit-runs.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
@@ -242,6 +243,7 @@ interface StreamGrid {
   readonly bins:readonly (Uint32Array|undefined)[];
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
+  readonly directory?:Uint32Array;
 }
 /** Detached memberships need no old source, range, geometry or query
  * closure. Contours additionally need bounded run metadata for the two
@@ -254,6 +256,7 @@ interface DetachedMemberships {
   readonly bins:readonly (Uint32Array|undefined)[];
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
+  readonly directory?:Uint32Array;
 }
 type DetachedStreamSeed=DetachedMemberships&(
   {readonly kind:'scatter'}|
@@ -270,7 +273,7 @@ const DETACH_STREAM_MIN=65536;
 function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
   const position=snapshotPosition(stream.source);
   if(!position)throw new Error('Invalid detached stream seed');
-  const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates};
+  const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates,...(stream.directory?{directory:stream.directory}:{})};
   if(stream.kind==='scatter')return {plot,seed:{kind:'scatter',...shared}};
   const runs=columnarSummary(stream.source).runs;
   // Fragmented contours have no bounded run proof. Keep their live seed.
@@ -388,7 +391,7 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       base=old.base+removed;n=old.n;
     }else old=undefined;
   }else old=undefined;
-  let bins:(Uint32Array|undefined)[],spill:Uint32Array,duplicates:DuplicateRunBuilder;
+  let bins:(Uint32Array|undefined)[],spill:Uint32Array,duplicates:DuplicateRunBuilder,directory:Uint32Array|undefined;
   if(old){
     const edits=new Map<number,BucketEdit>(),right=plot.x+plot.width,bottom=plot.y+plot.height;
     const code=(g:HitGeometry)=>coverage(g,plot,n,right,bottom);
@@ -398,13 +401,10 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       return edit;
     }
     if('position' in old){
-      // Every expired membership is a sorted prefix. Inspect the first
-      // ordinal of each bucket (at most 128^2), not the old geometry.
+      // Exact block minima skip unaffected bucket ranges. Spill has
+      // its own first ordinal and never enters the cell directory.
       if(removed>0){
-        for(let id=0;id<old.bins.length;id++){
-          const first=old.bins[id]?.[0];
-          if(first!==undefined&&first<base)editFor(id);
-        }
+        visitExpiredBuckets(old.bins,old.directory,base,id=>{editFor(id);});
         if(old.spill.length&&old.spill[0]!<base)editFor(-1);
       }
     }else{
@@ -441,17 +441,24 @@ function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRang
       visitCoverage(code(g),n,id=>{(editFor(id).tail??=[]).push(ordinal);});
     }
     bins=old.bins.slice();spill=old.spill;
+    const dirty=targets.length>=DETACH_STREAM_MIN?new Set<number>():undefined;
     for(const [id,edit] of edits){
       const previous=id===-1?spill:bins[id],bucket=replaceBucket(previous,base,edit);
-      if(id===-1)spill=bucket??new Uint32Array(0);else bins[id]=bucket;
+      if(id===-1)spill=bucket??new Uint32Array(0);
+      else{
+        bins[id]=bucket;
+        if(bucket!==previous)dirty?.add(Math.floor(id/DIRECTORY_BLOCK));
+      }
     }
+    if(dirty)directory=refreshBucketDirectory(old.directory,bins,dirty);
   }else{
     duplicates=new DuplicateRunBuilder();
     const built=buildStreamBuckets(targets,plot,n,duplicates);
     if(!built)return {plot,index:indexTargets(targets,plot)};
     ({bins,spill}=built);
+    if(targets.length>=DETACH_STREAM_MIN)directory=buildBucketDirectory(bins);
   }
-  const stream:StreamGrid={kind,source,targets,base,n,bins,spill,duplicates:duplicates.finish(base+targets.length)};
+  const stream:StreamGrid={kind,source,targets,base,n,bins,spill,duplicates:duplicates.finish(base+targets.length),...(directory?{directory}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.
