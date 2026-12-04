@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.60",
+  "version": "0.1.0-alpha.61",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -76,7 +76,8 @@
     "benchmark:ordered-stack": "npm run build && node --expose-gc benchmarks/stack-alignment.mjs",
     "benchmark:hit-directory": "npm run build && node benchmarks/hit-directory.mjs",
     "test:mutation": "node scripts/mutation-check.mjs",
-    "benchmark:browser": "npm run build && node scripts/browser-load.mjs"
+    "benchmark:browser": "npm run build && node scripts/browser-load.mjs",
+    "benchmark:svg-path-blocks": "npm run build && node benchmarks/svg-path-blocks.mjs"
   },
   "engines": {
     "node": ">=22"

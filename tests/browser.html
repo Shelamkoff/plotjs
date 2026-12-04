@@ -197,6 +197,22 @@ try {
   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
   check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Viewport Canvas disk and contour parity '+orientation+' '+pixelRatio);
  }
+ // Actual native SVG parsing of canonical FIFO paths, with no change to
+ // command grammar, winding, baseline closure or single-path composition.
+ for(const kind of ['line','step-line','area','scatter','bubble'])for(const orientation of ['vertical','horizontal']){
+  const n=1024,ring=new RingBuffer(n),row=i=>({x:i/100,y:i%97===0?null:i%9-4,size:i%13===0?0:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>({width:401,height:241,orientation,xAxis:{domain:[0,20]},yAxis:{domain:[-10,10]},series:[{id:'a',kind,data:ring.snapshot(),...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(10,30,60,.4)',stroke:'rgba(60,30,10,.5)',radius:4}}]});
+  const chart=createSvgChart(svg,make(),{incremental:true});
+  for(let t=0;t<3;t++){
+   ring.appendMany(Array.from({length:17},(_,i)=>row(n+t*17+i)));
+   const next=make();chart.update(next);
+   const fresh=document.createElementNS('http://www.w3.org/2000/svg','svg'),ref=createSvgChart(fresh,next);
+   check(svg.firstChild.outerHTML===fresh.firstChild.outerHTML,'FIFO SVG canonical path parity '+kind+' '+orientation);
+   ref.destroy();
+  }
+  chart.destroy();
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

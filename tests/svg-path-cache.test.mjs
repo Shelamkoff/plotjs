@@ -1,0 +1,138 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,RingBuffer,createRegistry,buildScene} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
+import {isPathMark,pathCoreCount,pathToken,pathTransition} from '../dist/path-transition.js';
+import {prepareSvgPath,serializeSvgPath,SvgPathCache,SVG_PATH_MAX_COORDINATES,SVG_PATH_MAX_CHARACTERS} from '../dist/svg-path.js';
+
+// Independent original canonical serializer, including all numeric text.
+function original(mark){
+ const c=mark.coordinates,parts=[];
+ if(mark.type==='dots'||mark.type==='circles'){
+  const stride=mark.type==='circles'?3:2;
+  for(let i=0;i<c.length;i+=stride){
+   const x=c[i],y=c[i+1],r=mark.type==='circles'?c[i+2]:mark.radius,a=x-r,b=x+r;
+   if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
+   parts.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
+  }
+ }else{
+  for(let i=0;i<c.length;i+=2)parts.push(`${i===0?'M':'L'}${c[i]} ${c[i+1]}`);
+  if(mark.type==='polygon')parts.push('Z');
+ }
+ return parts.join('');
+}
+const row=i=>({x:i/100,y:i%19===0?-0:(i*17%21)-10,size:i%13===0?0:1+i%30});
+function spec(data,kind,orientation='vertical',step='middle',extra={}){
+ return {width:800,height:450,xAxis:{domain:[0,200]},yAxis:{domain:[-20,20]},hitTesting:true,orientation,series:[{id:'a',kind,data,step,sizeDomainMax:30,style:{radius:5,stroke:'rgba(1,2,3,.4)',fill:'rgba(3,2,1,.4)'}}].map(s=>{if(kind!=='bubble')delete s.sizeDomainMax;if(kind!=='step-line')delete s.step;return s;}),...extra};
+}
+function verifyShape(cache){
+ assert.ok(cache.phase>=0&&cache.phase<256);
+ assert.equal(cache.chunks.reduce((n,c)=>n+c.count,0),cache.count);
+ assert.equal(cache.chunks.reduce((n,c)=>n+c.text.length,0),cache.characters);
+ assert.ok(cache.chunks.length<=Math.ceil(cache.count/256)+1);
+ for(let i=1;i<cache.chunks.length-1;i++)assert.equal(cache.chunks[i].count,256);
+}
+test('canonical SVG command blocks equal the independent serializer for every path type and numeric edge',()=>{
+ const marks=[
+  {type:'polyline',coordinates:Float64Array.of(-0,0,1e-100,1e100,-1e-200,-1e100),color:'red',lineWidth:1},
+  {type:'polygon',coordinates:Float64Array.of(0,0,-0,1e-100,1e100,2,1e100,0),color:'red'},
+  {type:'dots',coordinates:Float64Array.of(-0,0,1e100,-1e-100),color:'red',radius:1e-100},
+  {type:'circles',coordinates:Float64Array.of(1,2,3,1e100,-1e100,1e-100),color:'red'}
+ ];
+ for(const mark of marks){
+  const prepared=prepareSvgPath(mark);
+  assert.equal(serializeSvgPath(mark),original(mark));assert.equal(prepared.d,original(mark));verifyShape(prepared.cache);
+ }
+ const bad={type:'dots',coordinates:Float64Array.of(Number.MAX_VALUE,0),color:'red',radius:Number.MAX_VALUE};
+ assert.throws(()=>serializeSvgPath(bad),/Unrepresentable SVG dot extent/);
+ assert.throws(()=>prepareSvgPath(bad),/Unrepresentable SVG dot extent/);
+});
+test('native FIFO transitions reuse canonical blocks for line, step, area, scatter and bubble',()=>{
+ for(const [kind,step] of [['line','middle'],['step-line','before'],['step-line','after'],['step-line','middle'],['area','middle'],['scatter','middle'],['bubble','middle']])for(const orientation of ['vertical','horizontal']){
+  const n=2048,ring=new RingBuffer(n),registry=createRegistry();
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>spec(ring.snapshot(),kind,orientation,step);
+  let built=buildCachedScene(make(),registry),caches=new Map(built.scene.marks.filter(isPathMark).map(m=>[m,prepareSvgPath(m).cache]));
+  let end=n;
+  for(let t=0;t<24;t++){
+   const batch=1+t%17;
+   ring.appendMany(Array.from({length:batch},(_,i)=>row(end+i)));end+=batch;
+   const next=buildCachedScene(make(),registry,built),nextCaches=new Map();
+   for(const mark of next.scene.marks.filter(isPathMark)){
+    const proof=pathTransition(mark),prior=[...caches.keys()].find(m=>pathToken(m)===proof?.previous);
+    assert.ok(proof);assert.ok(prior);
+    const old=caches.get(prior),result=prepareSvgPath(mark,old,proof);
+    assert.equal(result.d,original(mark));
+    assert.equal(result.d,serializeSvgPath(mark));
+    assert.equal(proof.expired+proof.retained,pathCoreCount(prior));
+    verifyShape(result.cache);
+    const shared=result.cache.chunks.filter(c=>old.chunks.includes(c));
+    assert.ok(shared.length>=old.chunks.length-3,'too many rebuilt blocks '+kind);
+    nextCaches.set(mark,result.cache);
+   }
+   if(t%8===0)assert.deepEqual(next.scene,buildScene(make()));
+   built=next;caches=nextCaches;
+  }
+ }
+});
+test('path transitions remain exact across missing rows, singleton changes, growth and source replacement',()=>{
+ const ring=new RingBuffer(1200),registry=createRegistry();
+ const makeRow=i=>({...row(i),y:i%97===0?null:i%21-10});
+ ring.appendMany(Array.from({length:500},(_,i)=>makeRow(i)));
+ let end=500,built,cache=new Map();
+ for(let t=0;t<36;t++){
+  const cfg=spec(ring.snapshot(),'area');
+  const next=buildCachedScene(cfg,registry,built),nextCache=new Map();
+  for(const mark of next.scene.marks.filter(isPathMark)){
+   const proof=pathTransition(mark),prior=proof&&[...cache.keys()].find(m=>pathToken(m)===proof.previous);
+   const p=prepareSvgPath(mark,prior?cache.get(prior):undefined,proof);
+   assert.equal(p.d,original(mark));verifyShape(p.cache);nextCache.set(mark,p.cache);
+  }
+  assert.deepEqual(next.scene,buildScene(cfg));built=next;cache=nextCache;
+  const batch=1+t*3;ring.appendMany(Array.from({length:batch},(_,i)=>makeRow(end+i)));end+=batch;
+ }
+ const current=spec(ring.snapshot(),'area'),changed=buildCachedScene({...current,width:900},registry,built);
+ for(const mark of changed.scene.marks.filter(isPathMark))assert.equal(pathTransition(mark),undefined);
+ const foreign=new ColumnarData({x:Float64Array.of(0,1),y:Float64Array.of(1,2)});
+ const other=buildCachedScene(spec(foreign,'area'),registry,built);
+ for(const mark of other.scene.marks.filter(isPathMark))assert.equal(pathTransition(mark),undefined);
+});
+test('chunk phase stays bounded after thousands of one-command FIFO shifts without retaining historical fragments',()=>{
+ const n=1025,make=i=>({type:'polyline',color:'red',lineWidth:1,coordinates:Float64Array.from({length:n*2},(_,j)=>j%2?i+(j>>1):i+(j>>1))});
+ let p=prepareSvgPath(make(0));
+ for(let i=1;i<=1800;i++){
+  const mark=make(i),previous=p.cache;
+  p=prepareSvgPath(mark,previous,{expired:1,retained:n-1});
+  verifyShape(p.cache);assert.ok(p.cache.chunks.filter(c=>previous.chunks.includes(c)).length>=previous.chunks.length-2);
+  if(i%11===0)assert.equal(p.d,original(mark));
+ }
+ assert.equal(p.d,original(make(1800)));
+});
+
+test('candidate-local SVG cache enforces both scalar and text budgets without retaining rejected marks',()=>{
+ // Exercise budget arithmetic without allocating enormous command strings:
+ // the serializer independently verifies real chunk/count/text consistency.
+ const mark=n=>({type:'polyline',coordinates:new Float64Array(n),color:'red',lineWidth:1});
+ const entry=(m,characters)=>({kind:m.type,count:pathCoreCount(m),phase:0,characters,chunks:[]});
+ const small=mark(510),a=mark(600000),b=mark(400000),c=mark(512),cache=new SvgPathCache();
+ assert.equal(cache.eligible(small),false);
+ assert.equal(cache.retain(small,entry(small,1)),false);
+ assert.equal(cache.retain(a,entry(a,10)),true);
+ assert.equal(cache.retain(a,entry(a,10)),false);
+ assert.equal(cache.retain(b,entry(b,10)),true);
+ assert.equal(cache.retainedScalars,SVG_PATH_MAX_COORDINATES);
+ assert.equal(cache.eligible(c),false);assert.equal(cache.retain(c,entry(c,10)),false);
+ assert.deepEqual([...cache.paths.keys()],[a,b]);
+ const text=new SvgPathCache(),large=mark(512);
+ assert.equal(text.retain(large,entry(large,SVG_PATH_MAX_CHARACTERS+1)),false);
+ assert.equal(text.retainedCharacters,0);assert.equal(text.retainedScalars,0);
+ assert.equal(text.retain(large,entry(large,SVG_PATH_MAX_CHARACTERS-1)),true);
+ assert.equal(text.retain(c,entry(c,2)),false);
+ assert.equal(text.retainedCharacters,SVG_PATH_MAX_CHARACTERS-1);
+ assert.equal(text.paths.size,1);
+ const next=new SvgPathCache();
+ assert.equal(next.retainedScalars,0);assert.equal(next.retainedCharacters,0);
+ const real=mark(1024),prepared=prepareSvgPath(real);
+ assert.equal(next.retain(real,prepared.cache),true);
+ assert.equal(next.retainedCharacters,prepared.cache.chunks.reduce((sum,c)=>sum+c.text.length,0));
+});
