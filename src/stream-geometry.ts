@@ -6,6 +6,7 @@ import type {Scene} from './scene.js';
 import {areaPolygon,bubbleRadius,validateMark,writeBarRect,writeStep} from './series.js';
 import {writeComposedRect} from './bar-layout.js';
 import {recordRectTransition} from './rect-transition.js';
+import {recordPathTransition} from './path-transition.js';
 import type {Circles,Dots,Polyline,Polygon,Rects,SeriesContext,StepMode} from './series.js';
 import {BubbleHitRange} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
@@ -112,9 +113,12 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
       }
       if(area&&length>1){
         if(!Number.isFinite(projectedBase))throw new RangeError('Nonfinite coordinate');
-        marks.push(Object.freeze({type:'polygon',coordinates:areaPolygon(coordinates,projectedBase,horizontal),color:context.style.fill}));
+        const fill:Polygon=Object.freeze({type:'polygon',coordinates:areaPolygon(coordinates,projectedBase,horizontal),color:context.style.fill});
+        if(priorFill)recordPathTransition(fill,priorFill,from*stride/2,coordinateLength(retained)/2);
+        marks.push(fill);
       }
       mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});
+      if(prior?.type==='polyline'&&mark.type==='polyline')recordPathTransition(mark,prior,from*stride/2,coordinateLength(retained)/2);
     }
     marks.push(mark);
   }
@@ -192,7 +196,10 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
       for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
     }
     if(out!==coordinates.length)throw new Error('Invalid native scatter extension count');
-    return [Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius})];
+    const result:Dots=Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
+    if(mark.type!=='dots')throw new Error('Invalid prior scatter mark');
+    recordPathTransition(result,mark,prior.before,current.before);
+    return [result];
   }
   let projectedBase=groupedOffset===undefined?context.y.map(base!):undefined;
   const width=context.style.barWidth,tail=out;
@@ -284,5 +291,8 @@ export function tryExtendBubble(data:ColumnarData,key:readonly unknown[],old:Geo
     if(!Number.isFinite(x-radius)||!Number.isFinite(x+radius)||!Number.isFinite(y-radius)||!Number.isFinite(y+radius))throw new RangeError('Invalid circle extent');
     coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;coordinates[out++]=radius;
   }
-  return result(Object.freeze({type:'circles',coordinates,color:context.style.fill}));
+  if(out!==coordinates.length)throw new Error('Invalid native bubble extension count');
+  const next:Circles=Object.freeze({type:'circles',coordinates,color:context.style.fill});
+  recordPathTransition(next,mark,removed,retained);
+  return result(next);
 }

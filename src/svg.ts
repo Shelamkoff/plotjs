@@ -5,6 +5,10 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Rects, SeriesRegistry } from './series.js';
 import {rectToken,rectTransition} from './rect-transition.js';
+import {isPathMark,pathToken,pathTransition} from './path-transition.js';
+import type {PathMark} from './path-transition.js';
+import {serializeSvgPath,prepareSvgPath,SVG_PATH_MIN_COORDINATES,SVG_PATH_MAX_COORDINATES,SVG_PATH_MAX_CHARACTERS} from './svg-path.js';
+import type {SerializedPath} from './svg-path.js';
 
 const NS='http://www.w3.org/2000/svg';
 type Attributes=Readonly<Record<string,string|number>>;
@@ -49,21 +53,15 @@ function drawRectNodes(doc:Document,mark:Rects,start:number,append:(node:SVGElem
     paint(rect,mark.color,'fill');append(rect);
   }
 }
-function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void):void {
+function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void,preparedD?:string):void {
   const c=mark.coordinates;
   if(mark.type==='rects') {
     drawRectNodes(doc,mark,0,append);
     return;
   }
-  const commands:string[]=[];
-  if(mark.type==='dots'||mark.type==='circles') {
-    const stride=mark.type==='circles'?3:2;
-    for(let i=0;i<c.length;i+=stride){
-      const x=c[i]!,y=c[i+1]!,r=mark.type==='circles'?c[i+2]!:mark.radius,a=x-r,b=x+r;
-      if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
-      commands.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
-    }
-  } else if(mark.type==='sector') {
+  let d=preparedD;
+  if(mark.type==='sector'){
+    const commands:string[]=[];
     const x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
     if(sweep===2*Math.PI){
       const full=(r:number,clockwise:number):string=>`M${x+r} ${y}A${r} ${r} 0 1 ${clockwise} ${x-r} ${y}A${r} ${r} 0 1 ${clockwise} ${x+r} ${y}Z`;
@@ -80,19 +78,18 @@ function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void):void {
       if(inner>0){commands.push(`L${point(inner,end)}`);if(sweep>Math.PI)commands.push(arc(inner,mid,0));commands.push(arc(inner,start,0),'Z');}
       else commands.push(`L${x} ${y}Z`);
     }
-  } else {
-    for(let i=0;i<c.length;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
-    if(mark.type==='polygon')commands.push('Z');
-    else if(mark.type!=='polyline')throw new TypeError('Unsupported mark');
+    d=commands.join('');
+  }else if(d===undefined){
+    d=serializeSvgPath(mark);
   }
-  const path=element(doc,'path',{d:commands.join(''),'data-plotjs-role':mark.type});
+  const path=element(doc,'path',{d:d!,'data-plotjs-role':mark.type});
   if(mark.type==='polyline') {
     path.setAttribute('fill','none');path.setAttribute('stroke-width',String(mark.lineWidth));path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','butt');paint(path,mark.color,'stroke');
   } else paint(path,mark.color,'fill');
   append(path);
 }
-function markNodes(doc:Document,mark:Mark):readonly SVGElement[] {
-  const nodes:SVGElement[]=[];drawMark(doc,mark,node=>nodes.push(node));return nodes;
+function markNodes(doc:Document,mark:Mark,preparedD?:string):readonly SVGElement[] {
+  const nodes:SVGElement[]=[];drawMark(doc,mark,node=>nodes.push(node),preparedD);return nodes;
 }
 function checkTarget(svg:SVGSVGElement):void {
   if(svg?.namespaceURI!==NS||svg.localName!=='svg')throw new TypeError('Expected an SVG element');
@@ -137,6 +134,7 @@ interface RetainedSvg {
   readonly bg:SVGRectElement;readonly backgroundKey:readonly (string|number)[];
   readonly axes:SVGGElement|undefined;readonly axesKey:readonly (string|number)[]|undefined;
   readonly plotKey:readonly number[];readonly marks:ReadonlyMap<Mark,readonly SVGElement[]>;
+  readonly paths:ReadonlyMap<PathMark,SerializedPath>;
 }
 /** Engine-only renderer: identity implies immutable, validated geometry. */
 function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;destroy():void} {
@@ -150,7 +148,17 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       // All potentially invalid colors/fonts and geometry are checked on detached nodes.
       const bg=previous&&equalKey(previous.backgroundKey,bk)?previous.bg:background(doc,scene);
       const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene)):undefined;
-      const marks=new Map<Mark,readonly SVGElement[]>();
+      const marks=new Map<Mark,readonly SVGElement[]>(),paths=new Map<PathMark,SerializedPath>();
+      let scalarsLeft=SVG_PATH_MAX_COORDINATES,charactersLeft=SVG_PATH_MAX_CHARACTERS;
+      let pathSources:Map<object,SerializedPath>|undefined;
+      function eligible(mark:Mark):mark is PathMark {
+        return isPathMark(mark)&&mark.coordinates.length>=SVG_PATH_MIN_COORDINATES&&mark.coordinates.length<=scalarsLeft&&charactersLeft>0;
+      }
+      function retain(mark:PathMark,cache:SerializedPath):void {
+        if(cache.characters<=charactersLeft){
+          paths.set(mark,cache);scalarsLeft-=mark.coordinates.length;charactersLeft-=cache.characters;
+        }
+      }
       // A replacement may borrow only the proven retained suffix of an
       // immediately committed native rectangle block. A detached token
       // authenticates the exact predecessor without retaining its geometry.
@@ -158,7 +166,14 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       let sources:Map<object,Rects>|undefined,current:ReadonlySet<Mark>|undefined;
       for(const mark of scene.marks){
         const same=previous?.marks.get(mark);
-        if(same){marks.set(mark,same);prefix.set(mark,same.length);continue;}
+        if(same){
+          marks.set(mark,same);prefix.set(mark,same.length);
+          if(eligible(mark)){
+            const cache=previous?.paths.get(mark);
+            if(cache)retain(mark,cache);
+          }
+          continue;
+        }
         const transition=mark.type==='rects'?rectTransition(mark):undefined;
         if(previous&&mark.type==='rects'&&transition){
           if(!sources){
@@ -179,7 +194,22 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
             continue;
           }
         }
-        marks.set(mark,markNodes(doc,mark));
+        if(eligible(mark)){
+          const proof=pathTransition(mark);
+          let old:SerializedPath|undefined;
+          if(proof&&previous){
+            if(!pathSources){
+              pathSources=new Map();
+              for(const [prior,cache] of previous.paths){
+                const token=pathToken(prior);
+                if(token)pathSources.set(token,cache);
+              }
+            }
+            old=pathSources.get(proof.previous);
+          }
+          const prepared=prepareSvgPath(mark,old,proof);
+          marks.set(mark,markNodes(doc,mark,prepared.d));retain(mark,prepared.cache);
+        }else marks.set(mark,markNodes(doc,mark));
       }
       const group=previous?.group??element(doc,'g',{'data-plotjs-role':'chart'});
       const plot=previous?.plot??element(doc,'svg',plotAttributes(scene));
@@ -216,7 +246,7 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
           if(previous.backgroundKey[0]!==scene.width||previous.backgroundKey[1]!==scene.height)sizeTarget(svg,scene);
         }
       }catch(error){committed=undefined;throw error;}
-      committed={doc,group,plot,bg,backgroundKey:bk,axes:nextAxes,axesKey:ak,plotKey:pk,marks};
+      committed={doc,group,plot,bg,backgroundKey:bk,axes:nextAxes,axesKey:ak,plotKey:pk,marks,paths};
     },
     destroy(){committed=undefined;}
   };

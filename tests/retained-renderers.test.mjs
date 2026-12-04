@@ -212,3 +212,18 @@ test('Canvas clipped Path2D cache retains fully invisible and partially visible 
  f.calls.length=0;chart.update(changed);assert.deepEqual(paintCalls(f.calls),paintCalls(fresh.calls));
  chart.destroy();
 });
+
+test('retained SVG native FIFO path serialization matches fresh markup in both orientations and all contour/disk kinds',()=>{
+ const n=1400,batch=11;
+ for(const kind of ['line','step-line','area','scatter','bubble'])for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(n),row=i=>({x:i/100,y:i%101===0?null:i%10,size:i%17===0?0:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>config([{id:'a',kind,data:ring.snapshot(),...(kind==='step-line'?{step:'middle'}:{}),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(10,20,30,.4)',stroke:'rgba(20,30,40,.5)',radius:4}}],{orientation});
+  const {svg}=svgFixture(),chart=createSvgChart(svg,make(),{incremental:true});
+  for(let t=0;t<6;t++){
+   ring.appendMany(Array.from({length:batch},(_,i)=>row(n+t*batch+i)));
+   const next=make();chart.update(next);assert.deepEqual(tree(svg),fullTree(next));assert.deepEqual(chart.getScene(),buildScene(next));
+  }
+  const next={...make(),width:900};chart.update(next);assert.deepEqual(tree(svg),fullTree(next));chart.destroy();
+ }
+});
