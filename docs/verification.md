@@ -413,3 +413,18 @@ Separate sampled aggregate Chromium process-tree RSS high-water figures in MiB (
 The disk cases showed approximately 1.6–2.9% larger sampled aggregate RSS. No general reduction in native browser memory is established. The probe samples every 100 ms from launch through exit, can double-count shared pages, and includes output verification and cleanup. Exact peak, PSS and cross-browser memory have not been established. The optimization is restricted to the existing opt-in cachePaths mode and retains a single fill; no FPS or native-byte guarantee.
 
 Control quality run 47339970376: all 14 curated mutation jobs succeeded on alpha.62, and all 16 quick real-browser workloads (eight chart kinds on Canvas and SVG) passed geometry, output, independent fresh-query and ownership checks. This is a targeted mutation set, not whole-library mutation coverage. The extended full load suite is a separate gate; no complete independent source audit is claimed here.
+
+## Alpha.62 full browser load control
+
+Full browser suite 47347216159 (verification commit 1189cc4eb7690c5fb2d59010c60e6b06cd2689e6; same production code as integrated 5c48bcda55085c6e927cf61a2555d0d4cbc0231e) passed all 28 cases across seven shards. All cases passed fresh geometry, fresh hit-query and ownership checks; all 24 rendered cases additionally passed the applicable Canvas byte-for-byte raster or SVG exact-markup comparison. The four model-only cases have no raster output. Workloads include eight Cartesian chart kinds on Canvas and SVG, full-domain one-million-row-per-series line, step-line, area and stacked cases on Canvas and model-only engines, and horizontal uncached Canvas/SVG controls.
+
+Observed median and p95 update+flush latency (ms) in the one-million-row cases:
+
+| Kind | Model p50 / p95 | Canvas p50 / p95 |
+| --- | ---: | ---: |
+| Line | 0.9 / 1.3 | 290.2 / 291.7 |
+| Step Line | 1.6 / 3.1 | 1189.6 / 1208.1 |
+| Area | 1.2 / 1.4 | 482.3 / 493.5 |
+| Stacked (3 members) | 88.4 / 90.4 | 1848.6 / 2064.5 |
+
+These cases use different runner/browser processes; do not subtract times or claim a controlled isolated rasterization measurement. The results nevertheless identify substantial native drawing cost in large full-domain workloads. They do not establish interactive frame rates for every chart. Further work should prioritize optional approximation/viewport reduction where appropriate, or exact native renderer improvements validated against pixel parity; do not alter default mathematical or hit semantics to obtain faster timing. This is a full configured browser regression run, not exhaustive independent source review, cross-browser conformance, or evidence that all possible workloads are stable.
