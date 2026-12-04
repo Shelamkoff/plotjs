@@ -1,0 +1,189 @@
+import {spawnSync} from 'node:child_process';
+import {cpSync,existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+// A deliberately small, reproducible set of correctness-critical mutants.
+// This is not a whole-library mutation coverage percentage.
+const mutants=[
+  {
+    "id": "kahan-correction",
+    "path": "src/stack-totals.ts",
+    "before": "const adjusted=Math.abs(value)-page[lane+1]!;",
+    "after": "const adjusted=Math.abs(value);",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "overflow",
+    "path": "src/stack-totals.ts",
+    "before": "if(!Number.isFinite(next))throw new RangeError('Stack total must be finite (overflow)');",
+    "after": "if(false&&!Number.isFinite(next))throw new RangeError('Stack total must be finite (overflow)');",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "zero-lane",
+    "path": "src/stack-totals.ts",
+    "before": "const negative=value<0,lane=row*LANES+(negative?2:0);",
+    "after": "const negative=value<=0,lane=row*LANES+(negative?2:0);",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "ordered-shared",
+    "path": "src/ordered-stack.ts",
+    "before": "const ordinal=matches>1?shared++:INDEPENDENT_X;",
+    "after": "const ordinal=matches>2?shared++:INDEPENDENT_X;",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "ordered-touch",
+    "path": "src/ordered-stack.ts",
+    "before": "ranges[i-1]!.max<range.min",
+    "after": "ranges[i-1]!.max<=range.min",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "ordered-zero",
+    "path": "src/ordered-stack.ts",
+    "before": "out[offset+1]=value===0?0:value;",
+    "after": "out[offset+1]=value;",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "directory-minimum",
+    "path": "src/hit-directory.ts",
+    "before": "first<min)min=first;",
+    "after": "first>min)min=first;",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "directory-skip",
+    "path": "src/hit-directory.ts",
+    "before": "known[block]!>=base",
+    "after": "known[block]!<base",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "directory-refresh",
+    "path": "src/hit-directory.ts",
+    "before": "for(const block of dirty)next[block]=minimum(bins,block);",
+    "after": "for(const block of dirty)next[block]=previous[block]!;",
+    "tests": [
+      "algorithm-oracles.test.mjs"
+    ]
+  },
+  {
+    "id": "ring-epoch",
+    "path": "src/ring-buffer.ts",
+    "before": "a.epoch!==b.epoch||b.end<=a.end",
+    "after": "b.end<=a.end",
+    "tests": [
+      "algorithm-oracles.test.mjs",
+      "detached-stream-seed.test.mjs"
+    ]
+  },
+  {
+    "id": "fifo-tail",
+    "path": "src/stack-alignment.ts",
+    "before": "for(let j=overlap.count;j<first.length;j++)",
+    "after": "for(let j=first.length;j<first.length;j++)",
+    "tests": [
+      "stack-fifo.test.mjs"
+    ]
+  },
+  {
+    "id": "fifo-extent",
+    "path": "src/stack-fifo.ts",
+    "before": "if(expired===0&&old.extent){",
+    "after": "if(old.extent){",
+    "tests": [
+      "stack-fifo.test.mjs"
+    ]
+  },
+  {
+    "id": "stack-projection-lineage",
+    "path": "src/geometry-cache.ts",
+    "before": "index===0||Object.is(value,b[index])",
+    "after": "index===0||index===a.length-1||Object.is(value,b[index])",
+    "tests": [
+      "stack-stream-grid.test.mjs"
+    ]
+  },
+  {
+    "id": "stack-exact-lineage",
+    "path": "src/geometry-cache.ts",
+    "before": "a.every((value,index)=>Object.is(value,b[index]));",
+    "after": "a.every((value,index)=>index===a.length-1||Object.is(value,b[index]));",
+    "tests": [
+      "stack-cache.test.mjs",
+      "stack-stream-grid.test.mjs"
+    ]
+  }
+];
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const ids=process.argv.slice(2);
+if(ids.includes('--list')){console.log(mutants.map(m=>m.id).join('\n'));process.exit(0);}
+for(const id of ids)if(!mutants.some(m=>m.id===id))throw Error('Unknown mutant '+id);
+const selected=ids.length?mutants.filter(m=>ids.includes(m.id)):mutants;
+const tsc=process.env.PLOTJS_TSC?resolve(process.env.PLOTJS_TSC):join(root,'node_modules/typescript/bin/tsc');
+if(!existsSync(tsc))throw Error('Install dev dependencies (npm install), or provide PLOTJS_TSC');
+const temp=mkdtempSync(join(tmpdir(),'plotjs-mutations-'));
+const tests=[...new Set(selected.flatMap(m=>m.tests))];
+function run(args,timeout){
+ const child=spawnSync(process.execPath,args,{cwd:temp,encoding:'utf8',timeout,maxBuffer:16*1024*1024,env:{...process.env,FORCE_COLOR:'0'}});
+ return {status:child.status,signal:child.signal,error:child.error,log:(child.stdout??'')+(child.stderr??'')};
+}
+function compile(){return run([tsc,'-p','tsconfig.json'],120000);}
+function test(paths){return run(['--test','--test-concurrency=1','--test-reporter=tap',...paths.map(p=>'tests/'+p)],180000);}
+function passed(r){return !r.error&&!r.signal&&r.status===0;}
+function outcome(r){
+ if(r.error||r.signal)return 'infrastructure';
+ if(r.status===0)return 'survived';
+ // A compiler failure, timeout, or missing test process is not a kill.
+ const tests=Number(r.log.match(/^# tests (\d+)$/m)?.[1]??0),fail=Number(r.log.match(/^# fail (\d+)$/m)?.[1]??0);
+ return r.status===1&&tests>0&&fail>0?'killed':'infrastructure';
+}
+const results=[];
+try{
+ cpSync(join(root,'src'),join(temp,'src'),{recursive:true});
+ cpSync(join(root,'tsconfig.json'),join(temp,'tsconfig.json'));
+ writeFileSync(join(temp,'package.json'),JSON.stringify({type:'module'}));
+ mkdirSync(join(temp,'tests'));
+ for(const path of tests)cpSync(join(root,'tests',path),join(temp,'tests',path));
+ const baseline=compile();
+ if(!passed(baseline))throw Error('Baseline compilation failed\n'+baseline.log);
+ const before=test(tests);
+ if(!passed(before))throw Error('Baseline tests failed\n'+before.log);
+ console.log('Baseline passed: '+(before.log.match(/^# tests \d+$/m)?.[0]??'selected tests'));
+ for(const m of selected){
+  const path=join(temp,m.path),source=readFileSync(path,'utf8');
+  if(source.split(m.before).length!==2){results.push({id:m.id,outcome:'invalid',reason:'non-unique source match'});continue;}
+  writeFileSync(path,source.replace(m.before,m.after));
+  try{
+   const built=compile();
+   if(!passed(built)){results.push({id:m.id,outcome:built.error||built.signal?'infrastructure':'invalid',reason:built.log.slice(-1000)});continue;}
+   const r=test(m.tests),status=outcome(r);
+   results.push({id:m.id,outcome:status,failures:r.log.split('\n').filter(l=>/^not ok /.test(l)).slice(0,8),...(r.error?{error:String(r.error)}:{})});
+  }finally{writeFileSync(path,source);}
+  console.log(JSON.stringify(results.at(-1)));
+ }
+ const summary={selected:selected.length,killed:results.filter(r=>r.outcome==='killed').length,survived:results.filter(r=>r.outcome==='survived').length,invalid:results.filter(r=>r.outcome==='invalid').length,infrastructure:results.filter(r=>r.outcome==='infrastructure').length};
+ console.log(JSON.stringify({summary,results},null,2));
+ if(summary.killed!==selected.length)process.exitCode=1;
+}finally{rmSync(temp,{recursive:true,force:true});}
