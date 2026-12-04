@@ -5,11 +5,12 @@ import {tmpdir} from 'node:os';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer');
+const args=process.argv.slice(2),full=args.includes('--full'),renderer=args.includes('--renderer'),pathsMode=args.includes('--paths');
 const shards=args.filter(a=>a.startsWith('--shard='));
-if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer] [--shard=i/n]');
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&a!=='--renderer'&&a!=='--paths'&&!a.startsWith('--shard='))||shards.length>1||Number(full)+Number(renderer)+Number(pathsMode)+Number(args.includes('--quick'))>1)throw Error('Usage: browser-load.mjs [--quick|--full|--renderer|--paths] [--shard=i/n]');
 const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
 const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
 if(!Number.isSafeInteger(shard)||!Number.isSafeInteger(shardCount)||shard<1||shard>shardCount)throw Error('Invalid shard; expected 1 <= i <= n');
@@ -42,7 +43,12 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const port=server.address().port,kinds=['line','step-line','area','scatter','bubble','bar','grouped','stacked'];
 const cases=[];
-if(renderer){
+if(pathsMode){
+ // Separate cached and immediate paths, with a full-domain dense control.
+ for(const kind of ['line','step-line','area','scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:0,hits:0,viewport:1,probe:1,pathProbe:1});
+ for(const kind of ['scatter','bubble'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:1,hits:0,viewport:1,probe:1,pathProbe:1});
+ cases.push({backend:'canvas',kind:'scatter',count:100000,frames:10,cached:0,hits:0,viewport:0,probe:1,pathProbe:1});
+}else if(renderer){
  // Fixed-domain native FIFO workloads: isolate DOM churn and actual
  // Canvas clipping. Include a full-domain Canvas control.
  for(const kind of ['bar','grouped','stacked'])cases.push({backend:'svg',kind,count:10000,frames:12,cached:1,hits:0,probe:1});
@@ -75,8 +81,15 @@ try{
    assert.ok(r.stdout.includes('data-status="pass"'),String(report??r.stdout.slice(-3000)));
    assert.ok(report,'Missing browser report');
    const result=JSON.parse(report.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));
+   if(c.pathProbe){
+    assert.equal(typeof result.pixelBytes,'string','Missing RGBA bytes');
+    const rgba=Buffer.from(result.pixelBytes,'base64');
+    assert.equal(rgba.length,1000*500*4,'Invalid RGBA byte count');
+    result.pixelSha256=createHash('sha256').update(rgba).digest('hex');
+    delete result.pixelBytes;
+   }
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({mode:renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:pathsMode?'paths':renderer?'renderer':full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}
