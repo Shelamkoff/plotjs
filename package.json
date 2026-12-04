@@ -31,7 +31,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --test tests/*.test.mjs",
-    "check": "npm run build && npm run test:types && npm test",
+    "check": "npm run build && npm run test:types && npm test && node benchmarks/verify-detached-contours.mjs",
     "benchmark": "npm run build && node benchmarks/core.mjs",
     "test:types": "tsc -p tests/tsconfig.json",
     "benchmark:hit": "npm run build && node benchmarks/hit.mjs",
