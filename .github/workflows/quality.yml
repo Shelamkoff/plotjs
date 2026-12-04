@@ -71,3 +71,21 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
+
+  browser-retention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [canvas-line,canvas-scatter,canvas-bubble,svg-bubble,svg-full-bubble,svg-bar]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/browser-retention.mjs ${{ matrix.workload }}

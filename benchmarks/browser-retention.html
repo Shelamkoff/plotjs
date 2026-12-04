@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>PlotJS browser retention probe</title>
+<body><main id="root"></main><script type="module">
+import {RingBuffer,ColumnarData} from '../dist/index.js';
+import {createChart as canvasChart} from '../dist/canvas.js';
+import {createChart as svgChart} from '../dist/svg.js';
+import {mountChartOverlay,mountLegend} from '../dist/interaction.js';
+
+const root=document.querySelector('#root');
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+let live,workload,completed=0;
+const oldSources=[],oldNodes=[],destroyedTargets=[],destroyedSources=[],destroyedHandles=[];
+let oracleChecks=0,ownershipChecks=0;
+function row(i,kind){
+ const x=(i%10007)/10007,y=(i*17%1019)/1019;
+ return {x,y:kind==='line'&&i%101===0?null:y,size:i%30+1};
+}
+function source(n,kind){
+ const ring=new RingBuffer(n);
+ ring.appendMany(new ColumnarData({
+  x:Float64Array.from({length:n},(_,i)=>row(i,kind).x),
+  y:Float64Array.from({length:n},(_,i)=>row(i,kind).y??NaN),
+  size:Float64Array.from({length:n},(_,i)=>row(i,kind).size)
+ }));
+ return ring;
+}
+function targetFor(backend){
+ return backend==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+}
+function config(w,data,serial=0){
+ return {width:640,height:360,xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},hitTesting:true,
+  series:[{id:'a',kind:w.kind,data,label:'Series '+serial,...(w.kind==='bubble'?{sizeDomainMax:30}:{}),
+   style:{stroke:'rgba(30,60,150,.7)',fill:'rgba(50,90,160,.35)',radius:2,barWidth:3}}]};
+}
+function make(w,n=w.rows,bindings=false){
+ const ring=source(n,w.kind),data=ring.snapshot(),target=targetFor(w.backend);
+ const host=document.createElement('section');host.style.position='relative';host.append(target);root.append(host);
+ const create=w.backend==='canvas'?canvasChart:svgChart,opts=w.backend==='canvas'?{cachePaths:w.cached,pixelRatio:1}:{incremental:w.cached};
+ const chart=create(target,config(w,data),opts);
+ const controllers=bindings?[mountChartOverlay(chart,target,host),mountLegend(chart,host,{onToggle(){}})]:[];
+ return {ring,data,target,host,chart,controllers,create,opts,n,next:n,serial:0};
+}
+function query(state){
+ const p=state.chart.getFrame().plot;
+ return state.chart.hitTest(p.x+p.width*.47,p.y+p.height*.53,12);
+}
+function tick(s,w,track=false){
+ if(track){
+  oldSources.push(new WeakRef(s.data));
+  if(w.backend==='svg'){
+   const node=s.target.querySelector('[data-plotjs-role="plot"]')?.firstElementChild;
+   if(node)oldNodes.push(new WeakRef(node));
+  }
+ }
+ s.ring.appendMany(Array.from({length:w.batch},(_,j)=>row(s.next+j,w.kind)));
+ s.next+=w.batch;s.data=s.ring.snapshot();s.serial++;
+ s.chart.update(config(w,s.data,s.serial));
+ query(s);
+ // Flush actual SVG layout or Canvas rasterization, not merely JS geometry.
+ if(w.backend==='canvas')s.target.getContext('2d').getImageData(320,180,1,1);
+ else s.target.getBoundingClientRect();
+}
+function parity(s,w){
+ const node=targetFor(w.backend),fresh=s.create(node,config(w,s.data,s.serial),s.opts);
+ try{
+  check(JSON.stringify(query(s))===JSON.stringify(query({...s,chart:fresh})),'Hit query mismatch');
+  if(w.backend==='canvas'){
+   const a=s.target.getContext('2d').getImageData(0,0,s.target.width,s.target.height).data;
+   const b=node.getContext('2d').getImageData(0,0,node.width,node.height).data;
+   check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Canvas byte parity failure');
+  }else check(s.target.firstChild.outerHTML===node.firstChild.outerHTML,'SVG markup parity failure');
+  oracleChecks++;
+ }finally{fresh.destroy();}
+}
+function dispose(s,w,retain){
+ const target=s.target,host=s.host,chart=s.chart;
+ if(retain){
+  destroyedTargets.push(new WeakRef(target),new WeakRef(host));
+  destroyedSources.push(new WeakRef(s.data));
+  destroyedHandles.push(chart,...s.controllers);
+ }
+ chart.destroy();
+ check(!host.querySelector('[data-plotjs-role="overlay"]')&&!host.querySelector('[data-plotjs-role="legend"]'),'Binding cleanup failed');
+ // Destroy deliberately leaves the rendered image; verify ownership
+ // can be acquired again without preserving the former chart object.
+ const other=s.create(target,config(w,s.data,s.serial),s.opts);other.destroy();ownershipChecks++;
+ host.remove();
+}
+function survivors(refs){let count=0;for(const ref of refs)if(ref.deref()!==undefined)count++;return count;}
+window.probe={
+ setup(w){check(!live,'Already initialized');workload=w;live=make(w);query(live);parity(live,w);},
+ async advance(count){
+  const start=performance.now();
+  for(let i=0;i<count;i++){
+   tick(live,workload,completed%19===0);completed++;
+   // Yield to the real browser periodically so deferred painting and
+   // native reclamation can run. Checkpoint GC is driven separately.
+   if(i%8===7)await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+  return {completed,elapsedMs:performance.now()-start};
+ },
+ verify(){parity(live,workload);},
+ destroy(){dispose(live,workload,true);live=undefined;},
+ async churn(count){
+  for(let i=0;i<count;i++){
+   const s=make(workload,Math.min(workload.rows,2048),true);
+   tick(s,workload);tick(s,workload);dispose(s,workload,true);
+   if(i%4===3)await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+ },
+ stats(){return {completed,oracleChecks,ownershipChecks,liveDomNodes:root.querySelectorAll('*').length,
+  oldSourceRefs:oldSources.length,oldSourcesAlive:survivors(oldSources),
+  oldNodeRefs:oldNodes.length,oldNodesAlive:survivors(oldNodes),
+  destroyedSourceRefs:destroyedSources.length,destroyedSourcesAlive:survivors(destroyedSources),
+  destroyedTargetRefs:destroyedTargets.length,destroyedTargetsAlive:survivors(destroyedTargets),
+  retainedDestroyedHandles:destroyedHandles.length};}
+};
+document.body.dataset.status='ready';
+</script></body></html>
