@@ -482,3 +482,39 @@ Verification:
 - Reproduce the synthetic probe: npm run build; node --expose-gc benchmarks/hit-grid-budget.mjs broad; node --expose-gc benchmarks/hit-grid-budget.mjs point.
 
 No public API or runtime dependency change. Remaining resource review includes source/geometry and serialization allocation amplification, aggregate chart budgets if explicitly specified, and long-duration native browser heap profiling. The Firefox/WebKit smoke results from alpha.64 are historical; this pass repeated Chromium checks and the complete configured load matrix, not the three-engine suite.
+
+# Integrated alpha.66 immutable Bubble and SVG allocation review
+
+The geometry audit found an avoidable positive-size upper-bound allocation for immutable Bubble inputs: positive sizes can produce a radius of zero under the original binary64 radius expression. Commit 92a165d02a6a89c985b1500a6459e51261ef2625 adds immutable minimum-positive-size summaries, exact visible counts and exact-size coordinate/selection allocation. Commit bfff0a77af200573170cae3124e0cbb296d74648 tightens proven invisible/visible size bounds during the mixed count scan and skips known invisible sizes during projection. A bounded weak last-result record holds only the current scalar parameters/count/invisible bound. No radius arithmetic, visible geometry, source provenance, validation precedence or public contract change. Mutable rows retain their established upper-bound/trim behavior; the new proof depends on immutable columns.
+
+Commit bcfba2efb150afd104e4892b085c4774543bde68 bounds full SVG per-command staging to 1024 vertices/disks plus a polygon closure token. Retained path preparation abandons cache metadata once the actual character budget is exceeded, but continues complete validation and assembly of a single identical path. Final commit b97f01718a1d602695563d22e19b50610a7fcbcd restores the ordinary retained chunk-list assembly fast path and switches to plain text blocks only on budget overflow. No split fills, altered ordering, numeric formatting changes, partial path publication or runtime dependency.
+
+Comparative immutable Bubble benchmark (1,000,000 rows, 47438953136, final Bubble implementation):
+- Underflow, 99 visible disks: maximum coordinate allocation 23,752,584 -> 2,376 bytes; instrumented uint32 constructor allocations 141,028 -> 396 bytes. Cold model build 90.1288 -> 67.6287 ms; warm rebuild p50/p95 22.5451/32.0248 -> 9.3950/14.7540 ms. Initial candidate 47438562575 had slower cold underflow build (127.4191 -> 208.6260 ms); the bound-classification refinement addresses that observed overhead in the final pair.
+- Sparse, 99 visible: coordinate allocation 2,376 bytes and uint32 allocation 396 bytes unchanged; cold 57.5759 -> 51.4482 ms; p50/p95 7.5075/12.0830 -> 6.5476/12.1684 ms.
+- Dense, 957,765 visible: coordinate allocation 22,986,360 bytes and uint32 allocation 140,632 bytes unchanged; cold 254.6666 -> 240.5728 ms; p50/p95 149.7251/157.8449 -> 152.9959/160.7014 ms. A roughly 2.2% warm median increase in this single comparison remains; no universal speedup claim.
+All three final workloads passed fresh geometry and independent hit/radius checks. Timings are runner-specific model timings, not browser rendering latency. Constructor counters do not measure total transient process memory.
+
+SVG isolated full-path serialization (200,000 elements, 47438562575; the full serializer is unchanged in the final assembly revision):
+- Polyline: 121.303 -> 103.466 ms; RSS high-water 106,732 -> 89,880 KiB.
+- Polygon: 126.232 -> 103.232 ms; RSS high-water 108,548 -> 91,688 KiB.
+- Dots: 401.221 -> 179.067 ms; RSS high-water 263,640 -> 151,972 KiB.
+- Circles: 339.740 -> 163.632 ms; RSS high-water 290,232 -> 191,720 KiB.
+All four SHA-256 digests and character counts matched across versions. Largest per-command join input fell from 200,000 (200,001 for polygon) to 1024 in the measured workloads. The measured RSS high-water includes process startup and source allocation, not isolated serializer bytes, native DOM memory or an exact browser peak. Final contiguous SVG text remains necessary.
+
+Native SVG browser comparison: six workloads (20,000 rows, 100 appended per frame, 10 measured updates) matched independent full markup digests in both initial run 47439011779 and final assembly run 47439295606. Initial retained timing pairs suggested across-the-board median increases, motivating the final fast-path refinement. Final p50/p95 update+layout flush (alpha.65 -> alpha.66, ms):
+- Retained line 2.0/2.5 -> 2.3/3.5.
+- Retained step-line 6.8/10.9 -> 6.0/15.9.
+- Retained area 4.9/5.6 -> 5.5/6.4.
+- Retained scatter 17.6/21.3 -> 14.6/15.5.
+- Retained bubble 25.6/28.0 -> 29.2/31.2.
+- Nonretained bubble 46.9/49.4 -> 37.4/43.2.
+Execution order was reversed for even-numbered shards. The final retained medians are mixed: line/area/bubble remain approximately 12–15% higher in these pairs, scatter/step-line improve, step-line p95 increases. Do not claim removal of all regressions, universal acceleration, or compositor FPS. Exact output and bounded staging take priority.
+
+Verification scope:
+- 47439220203: final production assembly revision, 545/545 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke.
+- 47439295606: final revision passed all six native SVG comparisons and smoke in Chromium 141.0.7390.37, Firefox 142.0.1 and WebKit 26.0 (Playwright 1.56.1, Ubuntu 24.04).
+- 47438953136: immediately preceding production revision bfff0a77af200573170cae3124e0cbb296d74648 passed all 20 extended jobs: three Bubble allocation controls, 14 curated mutation checks in five groups, all 28 configured full load scenarios, both Node-version independent oracles/release probes, and all three browser smoke engines. The only subsequent production change is the SVG retained assembly refinement; ordinary CI and six SVG comparisons/three browser smoke engines were repeated on that final change, not the entire extended matrix.
+- 47438562575: all seven initial allocation comparison jobs passed, including four unchanged full SVG serializer workloads.
+
+Reproduction: npm run build; node benchmarks/bubble-build.mjs 1000000 underflow; node --expose-gc benchmarks/svg-serialization-memory.mjs circles 200000. Next resource-review scope: long-duration native browser heap profiling, aggregate chart resource bounds and remaining renderer latency variation. Current results do not prove absence of all memory leaks or resource exhaustion for unbounded caller-supplied data.
