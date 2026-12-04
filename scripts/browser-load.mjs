@@ -2,13 +2,17 @@ import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {dirname,join,resolve,relative} from 'node:path';
+import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),full=args.includes('--full');
-if(args.some(a=>a!=='--full'&&a!=='--quick'))throw Error('Usage: browser-load.mjs [--quick|--full]');
+const shards=args.filter(a=>a.startsWith('--shard='));
+if(args.some(a=>a!=='--full'&&a!=='--quick'&&!a.startsWith('--shard='))||shards.length>1||(full&&args.includes('--quick')))throw Error('Usage: browser-load.mjs [--quick|--full] [--shard=i/n]');
+const match=(shards[0]??'--shard=1/1').match(/^--shard=(\d+)\/(\d+)$/);
+const shard=Number(match?.[1]),shardCount=Number(match?.[2]);
+if(!Number.isSafeInteger(shard)||!Number.isSafeInteger(shardCount)||shard<1||shard>shardCount)throw Error('Invalid shard; expected 1 <= i <= n');
 await access(join(root,'dist/index.js'));
 const candidates=process.env.CHROMIUM?[process.env.CHROMIUM]:['google-chrome','chromium','chromium-browser'];
 function processResult(executable,args,timeout){
@@ -30,7 +34,7 @@ const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
   if(req.method!=='GET'||(path!=='/benchmarks/browser-load.html'&&!/^\/dist\/[a-zA-Z0-9._/-]+\.js$/.test(path))){res.writeHead(404);res.end();return;}
-  const file=resolve(root,'.'+path),rel=relative(root,file);
+  const file=resolve(root,'.'+path),rel=relative(root,file).split(sep).join('/');
   if(rel.startsWith('..')||(!rel.startsWith('dist/')&&rel!=='benchmarks/browser-load.html')){res.writeHead(404);res.end();return;}
   const bytes=await readFile(file);res.writeHead(200,{'Content-Type':path.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store'});res.end(bytes);
  }catch{res.writeHead(404);res.end();}
@@ -48,9 +52,11 @@ if(full){
  }
  for(const backend of ['canvas','svg'])for(const kind of ['line','stacked'])cases.push({backend,kind,count:backend==='canvas'?100000:10000,frames:12,cached:0,hits:1,orientation:'horizontal'});
 }
+const selected=cases.filter((_,index)=>index%shardCount===shard-1);
 const results=[];
 try{
- for(const c of cases){
+ if(!selected.length)throw Error('Empty browser shard');
+ for(const c of selected){
   const profile=await mkdtemp(join(tmpdir(),'plotjs-browser-profile-'));
   try{
    const url='http://127.0.0.1:'+port+'/benchmarks/browser-load.html?'+new URLSearchParams(Object.entries(c).map(([k,v])=>[k,String(v)]));
@@ -66,5 +72,5 @@ try{
    results.push(result);console.log(JSON.stringify(result));
   }finally{await rm(profile,{recursive:true,force:true});}
  }
- console.log(JSON.stringify({cases:results.length,passed:results.length,results}));
+ console.log(JSON.stringify({mode:full?'full':'quick',shard,shardCount,cases:results.length,passed:results.length,results}));
 }finally{await new Promise(resolve=>server.close(resolve));}

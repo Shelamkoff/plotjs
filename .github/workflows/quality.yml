@@ -7,22 +7,30 @@ jobs:
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ["kahan-correction overflow zero-lane","ordered-shared ordered-touch ordered-zero","directory-minimum directory-skip directory-refresh","ring-epoch fifo-tail fifo-extent","stack-projection-lineage stack-exact-lineage"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run test:mutation
+      - run: npm run test:mutation -- ${{ matrix.group }}
   browser-load:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run benchmark:browser -- --full
+      - run: npm run benchmark:browser -- --full --shard=${{ matrix.shard }}/7
         env:
           PLOTJS_CHROME_NO_SANDBOX: '1'
