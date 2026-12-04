@@ -46,8 +46,8 @@ if(renderer){
  // Fixed-domain native FIFO workloads: isolate DOM churn and actual
  // Canvas clipping. Include a full-domain Canvas control.
  for(const kind of ['bar','grouped','stacked'])cases.push({backend:'svg',kind,count:10000,frames:12,cached:1,hits:0,probe:1});
- for(const kind of ['bar','grouped'])cases.push({backend:'canvas',kind,count:100000,frames:10,cached:0,hits:0,viewport:1,probe:1});
- cases.push({backend:'canvas',kind:'bar',count:100000,frames:10,cached:0,hits:0,viewport:0,probe:1});
+ for(const kind of ['bar','grouped'])cases.push({backend:'canvas',kind,count:100000,frames:25,cached:0,hits:0,viewport:1,probe:1});
+ cases.push({backend:'canvas',kind:'bar',count:100000,frames:25,cached:0,hits:0,viewport:0,probe:1});
 }else for(const backend of ['canvas','svg']){
  for(const kind of kinds)cases.push({backend,kind,count:backend==='canvas'?(full?100000:20000):(full?10000:2000),frames:full?12:5,cached:1,hits:1});
 }
