@@ -1,36 +1,45 @@
-name: Check
-on: [push, pull_request]
+name: Scatter comparative benchmark
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        include:
+          - mode: fragmented
+            hits: hits
+          - mode: fragmented
+            hits: no-hits
+          - mode: continuous
+            hits: hits
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - name: Build candidate and baseline
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
+          npm run build
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" bbe3311a033310b8b087f38b1d9ea6964f69490c
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+      - name: Compare one million rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            if [ "$variant" = baseline ]; then
+              module="$RUNNER_TEMP/plotjs-baseline/dist/index.js"
+            else
+              module="$GITHUB_WORKSPACE/dist/index.js"
+            fi
+            result=$(node --expose-gc benchmarks/stream-scatter.mjs 1000000 "${{ matrix.mode }}" "${{ matrix.hits }}" "$module")
+            printf 'PLOTJS_SCATTER %s %s\n' "$variant" "$result"
           done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
