@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.48",
+  "version": "0.1.0-alpha.49",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -68,7 +68,8 @@
     "benchmark:composed-summary": "npm run build && node --expose-gc benchmarks/composed-summary.mjs",
     "benchmark:stack-prefix": "npm run build && node --expose-gc benchmarks/stack-prefix.mjs",
     "benchmark:stack-alignment": "npm run build && node --expose-gc benchmarks/stack-alignment.mjs",
-    "benchmark:grouped-memory": "npm run build && node --expose-gc benchmarks/grouped-memory.mjs"
+    "benchmark:grouped-memory": "npm run build && node --expose-gc benchmarks/grouped-memory.mjs",
+    "benchmark:contour-memory": "npm run build && node --expose-gc benchmarks/contour-memory.mjs"
   },
   "engines": {
     "node": ">=22"

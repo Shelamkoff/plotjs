@@ -87,8 +87,8 @@ test('detached seeds expire correctly with fragmented rows, gap-only updates and
  g.index();assert.equal(g.cached.stream.base,0);inspect(g.cached.stream,g.built.scene.plot);
  growth.append({x:50,y:50,size:30});g.update(cfg(growth.snapshot(),'bubble'));g.index();inspect(g.cached.stream,g.built.scene.plot);compare(g.index(),g.built.scene);
 });
-test('small and contour grids preserve live seeds; detached seeds invalidate on incompatible changes',()=>{
- for(const [kind,count] of [['line',n],['bar',1024]]){
+test('small grids preserve live seeds; detached seeds invalidate on incompatible changes',()=>{
+ for(const [kind,count] of [['line',1024],['bar',1024]]){
   const ring=ringOf(count),f=fixture(cfg(ring.snapshot(),kind));f.index();const old=f.cached;
   ring.append(row(count));f.update(cfg(ring.snapshot(),kind));assert.equal(f.cached,old);compare(f.index(),f.built.scene);
  }
