@@ -5,7 +5,7 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Rects, SeriesRegistry } from './series.js';
 import {rectToken,rectTransition} from './rect-transition.js';
-import {pathToken,pathTransition} from './path-transition.js';
+import {pathToken,pathTransition,pathReuse} from './path-transition.js';
 import type {PathMark} from './path-transition.js';
 import {serializeSvgPath,prepareSvgPath,SvgPathCache} from './svg-path.js';
 import type {SerializedPath} from './svg-path.js';
@@ -159,7 +159,7 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
         const same=previous?.marks.get(mark);
         if(same){
           marks.set(mark,same);prefix.set(mark,same.length);
-          if(pathCache.eligible(mark)){
+          if(pathReuse(mark)==='fifo'&&pathCache.eligible(mark)){
             const cache=previous?.paths.get(mark);
             if(cache)pathCache.retain(mark,cache);
           }
@@ -185,7 +185,7 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
             continue;
           }
         }
-        if(pathCache.eligible(mark)){
+        if(pathReuse(mark)==='fifo'&&pathCache.eligible(mark)){
           const proof=pathTransition(mark);
           let old:SerializedPath|undefined;
           if(proof&&previous){

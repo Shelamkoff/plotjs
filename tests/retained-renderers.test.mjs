@@ -251,3 +251,17 @@ test('Canvas FIFO disk blocks prime only on native transitions and preserve one 
   chart.destroy();
  }
 });
+
+test('rebuilt mutable Canvas paths preserve native Path2D selection and command parity',()=>{
+ const rows=Array.from({length:96},(_,i)=>({x:i,y:i%10,size:1+i%30}));
+ const make=()=>config([{id:'mutable',kind:'bubble',data:rows,sizeDomainMax:30,style:{radius:3,fill:'rgba(1,2,3,.4)'}}]);
+ const f=canvasFixture(),chart=createCanvasChart(f.canvas,make(),{cachePaths:true});
+ assert.equal(f.built.length,1);
+ for(let t=0;t<3;t++){
+  rows[t].y=9;f.calls.length=0;chart.update(make());
+  assert.equal(f.built.length,t+2);
+  const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(make()));
+  assert.deepEqual(paintCalls(f.calls),paintCalls(plain.calls));
+ }
+ chart.destroy();
+});

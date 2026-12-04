@@ -1,4 +1,4 @@
-import type {Dots,Circles,Polyline,Polygon} from './series.js';
+import type {Dots,Circles,Polyline,Polygon,Mark} from './series.js';
 
 export type PathMark=Polyline|Polygon|Dots|Circles;
 export function isPathMark(mark:{readonly type:string}):mark is PathMark {
@@ -30,4 +30,17 @@ export function recordPathTransition(mark:PathMark,prior:PathMark,expired:number
   let token=tokens.get(prior);
   if(!token){token=Object.freeze({});tokens.set(prior,token);}
   transitions.set(mark,Object.freeze({previous:token,expired,retained}));
+}
+
+/** The native Cartesian builder knows whether a mark may survive a frame.
+ * No public snapshot, extension mark or mutable-row mark acquires this
+ * admission proof. Weak keys do not retain geometry or frame history. */
+export type PathReuse='identity'|'fifo';
+export const PATH_REUSE_MIN_COORDINATES=64;
+const reuse=new WeakMap<PathMark,PathReuse>();
+export function recordPathReuse(mark:Mark,fifo:boolean):void {
+  if(isPathMark(mark)&&mark.coordinates.length>=PATH_REUSE_MIN_COORDINATES)reuse.set(mark,fifo?'fifo':'identity');
+}
+export function pathReuse(mark:Mark):PathReuse|undefined {
+  return isPathMark(mark)?reuse.get(mark):undefined;
 }

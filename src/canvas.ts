@@ -6,8 +6,8 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Dots, Circles, Polyline, Polygon, SeriesRegistry } from './series.js';
 import { positive } from './theme.js';
-import {pathToken,pathTransition} from './path-transition.js';
-import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath,traceDisks} from './canvas-disk-path.js';
+import {pathToken,pathTransition,pathReuse,PATH_REUSE_MIN_COORDINATES} from './path-transition.js';
+import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath} from './canvas-disk-path.js';
 import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
 
 const MAX_AXIS = 8192;
@@ -110,8 +110,11 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>,clip?:RenderC
       path.closePath();
     }
   } else {
+    const stride=mark.type==='circles'?3:2;
     if(clip&&outsideDisks(mark,clip))return false;
-    traceDisks(path,mark);
+    // Keep the established immediate-mode command loop. Chunk tracing
+    // specializes the disk range separately, without affecting this path.
+    for(let i=0;i<coords.length;i+=stride){const x=coords[i]!,y=coords[i+1]!,r=mark.type==='circles'?coords[i+2]!:mark.radius;path.moveTo(x+r,y);path.arc(x,y,r,0,Math.PI*2);}
   }
   return true;
 }
@@ -169,10 +172,10 @@ function renderMark(ctx: CanvasRenderingContext2D,mark:Mark,path?:Path2D|null,cl
 }
 // Limit native path storage by the count of coordinate scalars, not an
 // unverifiable estimate of browser-native bytes. Small marks use immediate mode.
-const PATH_MIN_COORDINATES=64,PATH_MAX_COORDINATES=2_000_000;
+const PATH_MAX_COORDINATES=2_000_000;
 // null records a completely invisible mark, not a missing cache entry.
 type PathCache={readonly pathConstructor:typeof Path2D;readonly clip:RenderClip|undefined;readonly paths:ReadonlyMap<Mark,Path2D|null>;readonly disks:ReadonlyMap<DiskMark,DiskBlocks>};
-interface PreparedPaths {readonly cache:PathCache;readonly draw:ReadonlyMap<Mark,Path2D|null>}
+interface PreparedPaths {readonly cache:PathCache;readonly transient:ReadonlyMap<Mark,Path2D|null>|undefined}
 function sameClip(a:RenderClip|undefined,b:RenderClip|undefined):boolean {
   return a===b||a!==undefined&&b!==undefined&&a.left===b.left&&a.right===b.right&&a.top===b.top&&a.bottom===b.bottom&&a.limitX===b.limitX&&a.limitY===b.limitY;
 }
@@ -180,18 +183,22 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
   const Constructor=canvas.ownerDocument?.defaultView?.Path2D;
   if(typeof Constructor!=='function')return undefined;
   const compatible=previous?.pathConstructor===Constructor&&sameClip(previous.clip,clip)?previous:undefined;
-  const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskBlocks>(),draw=new Map<Mark,Path2D|null>();
-  let sources:Map<object,DiskBlocks>|undefined,remaining=PATH_MAX_COORDINATES;
+  const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskBlocks>();
+  let transient:Map<Mark,Path2D|null>|undefined,sources:Map<object,DiskBlocks>|undefined,remaining=PATH_MAX_COORDINATES;
+  function drawOnce(mark:Mark,path:Path2D|null):void {
+    (transient??=new Map()).set(mark,path);
+  }
   const supportsBlocks=typeof Constructor.prototype.addPath==='function';
   for(const mark of scene.marks){
     const length=mark.coordinates.length;
-    if(mark.type==='rects'||length<PATH_MIN_COORDINATES||length>remaining)continue;
+    if(mark.type==='rects'||length<PATH_REUSE_MIN_COORDINATES||length>remaining)continue;
+    const admission=pathReuse(mark);
     let path=compatible?.paths.get(mark);
-    if(path===undefined&&supportsBlocks&&isDiskMark(mark)&&length>=DISK_PATH_MIN_COORDINATES){
+    if(path===undefined&&admission==='fifo'&&supportsBlocks&&isDiskMark(mark)&&length>=DISK_PATH_MIN_COORDINATES){
       const same=compatible?.disks.get(mark);
       if(same){
         // No retained duplicate of the assembled path.
-        draw.set(mark,assembleDiskPath(Constructor,same));disks.set(mark,same);remaining-=length;continue;
+        drawOnce(mark,assembleDiskPath(Constructor,same));disks.set(mark,same);remaining-=length;continue;
       }
       const proof=pathTransition(mark);
       if(proof&&proof.retained>=diskMarkCount(mark)/2){
@@ -207,15 +214,18 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
           // static marks still use a single native path.
           const prepared=prepareDiskPath(Constructor,mark,sources.get(proof.previous),proof);
           if(prepared){
-            draw.set(mark,prepared.path);disks.set(mark,prepared.blocks);remaining-=length;continue;
+            drawOnce(mark,prepared.path);disks.set(mark,prepared.blocks);remaining-=length;continue;
           }
         }
       }
     }
     if(path===undefined){const candidate=new Constructor();path=traceMark(candidate,mark,clip)?candidate:null;}
-    paths.set(mark,path);draw.set(mark,path);remaining-=length;
+    // Preserve Path2D vs immediate-mode selection even for rebuilt
+    // geometry, but do not retain a path with no possible next-frame reuse.
+    if(admission)paths.set(mark,path);else drawOnce(mark,path);
+    remaining-=length;
   }
-  return {cache:{pathConstructor:Constructor,clip,paths,disks},draw};
+  return {cache:{pathConstructor:Constructor,clip,paths,disks},transient};
 }
 function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
   const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis]);
@@ -263,7 +273,10 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
-      for(const mark of scene.marks)renderMark(ctx,mark,candidate?.draw.get(mark),clip);
+      for(const mark of scene.marks){
+        const path=candidate?.transient?.get(mark);
+        renderMark(ctx,mark,path===undefined?candidate?.cache.paths.get(mark):path,clip);
+      }
     } finally {ctx.restore();}
   } finally {ctx.restore();}
   return candidate?.cache;

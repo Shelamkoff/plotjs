@@ -18,6 +18,7 @@ import {resolveHiddenIds} from './visibility.js';
 import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble,tryExtendBar,tryExtendStackedBar} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
+import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
@@ -357,7 +358,13 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
-    if(key)geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource,streamKind:streamKind!}:{})});
+    if(key){
+      geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource,streamKind:streamKind!}:{})});
+      if(!reused){
+        const fifo=series.data instanceof ColumnarData&&isRingSnapshot(series.data)&&!series.viewportCulling&&series.sampling===undefined;
+        for(let i=markStart;i<marks.length;i++)recordPathReuse(marks[i]!,fifo);
+      }
+    }
   }
   const hits=cache&&hitTesting?new HitList(ranges):undefined;
   const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};
