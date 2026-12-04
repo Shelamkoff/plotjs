@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
 import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
-import {createChart,createRadialChart} from '../dist/canvas.js';
+import {createChart,createRadialChart,renderCanvas} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -149,6 +149,21 @@ try {
    check(svg.firstChild.outerHTML===fresh.firstChild.outerHTML,'FIFO SVG markup parity');ref.destroy();
   }
   chart.destroy();
+ }
+ // Compare the clipped optimization against the same physical geometry
+ // with only the internal viewport-culling eligibility removed. The
+ // reference still performs the real native clip and every fillRect.
+ for(const orientation of ['vertical','horizontal'])for(const pixelRatio of [0.75,1,1.25,2.5]){
+  const rows=Array.from({length:1600},(_,i)=>({x:(i%800)/10,y:(i*17%151)/5-15}));
+  const spec={width:401,height:241,orientation,xAxis:{domain:[0,80],viewport:[39.9,40.5]},yAxis:{domain:[-20,20],viewport:[-3,4]},theme:{background:'rgba(255,255,255,.7)'},hitTesting:true,series:[{id:'bars',kind:'bar',data:rows,style:{fill:'rgba(40,100,180,.23)',barWidth:3.75}},{id:'other',kind:'bar',data:rows.slice(80,240),baseline:10,style:{fill:'rgba(190,60,30,.41)',barWidth:5.25}}]};
+  const scene=buildScene(spec),p=scene.plot;
+  const edge={type:'rects',color:'rgba(255,0,0,.4)',coordinates:Float64Array.of(p.x-100,p.y+5,10,10,p.x-1.5,p.y+4,3.2,5.25,p.x+p.width+.1,p.y+7,2,4,p.x+4,p.y-2,5,3,p.x+8,p.y+p.height-1,10,4,-(2**24),p.y+5,10,10,p.x+5,p.y+10,0,5)};
+  const candidate={...scene,marks:[...scene.marks,edge]},nav=scene.navigation;
+  const reference={...candidate,navigation:{...nav,x:{...nav.x,fullDomain:nav.x.domain},yAxes:nav.yAxes.map(v=>({...v,fullDomain:v.domain}))}};
+  const plain=document.createElement('canvas');
+  renderCanvas(canvas,candidate,pixelRatio);renderCanvas(plain,reference,pixelRatio);
+  const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+  check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Viewport Canvas rectangle raster parity '+orientation+' '+pixelRatio);
  }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}

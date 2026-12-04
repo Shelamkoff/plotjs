@@ -76,3 +76,42 @@ test('Canvas secondary value axes draw their own lines and labels without second
     const gridStart=calls.findIndex(c=>c[0]==='strokeStyle'&&c[1]===s.theme.grid);const gridEnd=calls.findIndex((c,i)=>i>gridStart&&c[0]==='stroke');assert.equal(calls.slice(gridStart,gridEnd).filter(c=>c[0]==='moveTo').length,s.xTicks.length+s.yTicks.length);
   }
 });
+
+test('zoomed Canvas skips only safely separated rectangles and keeps independent draw order',()=>{
+ const s=buildScene(spec({series:[],xAxis:{domain:[0,100],viewport:[40,60]},yAxis:{domain:[0,100]}}));
+ const {x,y,width,height}=s.plot,right=x+width,bottom=y+height;
+ // The visible/crossing/near-edge rows, including zero width/height and
+ // repeated translucent rectangles, must still be sent to Canvas.
+ const rows=[
+  [x-100,y+10,5,10],[x-1,y+10,5,10],[x+10,y+10,5,10],
+  [right+100,y+10,5,10],[right+1,y+10,5,10],
+  [x+20,y-100,5,10],[x+20,y-2,5,5],
+  [x+30,bottom+100,5,10],[x+30,bottom+1,5,10],
+  [x+10,y+10,5,10],[x+20,y+20,0,5],[x+30,y+30,5,0],
+  [-(2**22),y+10,5,10],[x+10,2**22,5,10],
+  [x-100,y+10,width+200,10]
+ ];
+ const mark={type:'rects',coordinates:Float64Array.from(rows.flat()),color:'rgba(1,2,3,.4)'};
+ const scene={...s,marks:[mark]};
+ const f=fixture();renderCanvas(f.canvas,scene,1.25);
+ const draw=f.calls.slice(f.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect').map(c=>c.slice(1));
+ assert.deepEqual(draw,rows.filter((_,i)=>![0,3,5,7].includes(i)));
+ const unzoomed={...scene,navigation:{...s.navigation,x:{...s.navigation.x,fullDomain:s.navigation.x.domain}}};
+ const plain=fixture();renderCanvas(plain.canvas,unzoomed,1.25);
+ assert.deepEqual(plain.calls.slice(plain.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect').map(c=>c.slice(1)),rows);
+});
+test('Canvas viewport culling responds to named value axes and horizontal orientation without changing scene hits',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  const rows=Array.from({length:1000},(_,i)=>({x:i/10,y:i%100}));
+  const cfg=spec({orientation,hitTesting:true,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},
+   yAxes:[{id:'secondary',domain:[0,100],viewport:[40,60]}],
+   series:[{id:'a',kind:'bar',data:rows,yAxis:'secondary',baseline:50,style:{barWidth:2}}]});
+  const f=fixture(),chart=createChart(f.canvas,cfg);
+  // Bars begin at a visible baseline, so even offscreen endpoints can
+  // cross the clip; they must not be discarded based on the endpoint alone.
+  const scene=chart.getScene();assert.deepEqual(scene,buildScene(cfg));
+  const rects=f.calls.slice(f.calls.findIndex(c=>c[0]==='clip')+1).filter(c=>c[0]==='fillRect');
+  assert.equal(rects.length,rows.length);
+  chart.destroy();
+ }
+});

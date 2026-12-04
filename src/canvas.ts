@@ -1,6 +1,7 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { Chart } from './engine.js';
 import type { ChartSpec, Scene } from './scene.js';
+import type {AxisView} from './viewport.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, SeriesRegistry } from './series.js';
@@ -70,12 +71,42 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>):void {
     for(let i=0;i<coords.length;i+=stride){const x=coords[i]!,y=coords[i+1]!,r=mark.type==='circles'?coords[i+2]!:mark.radius;path.moveTo(x+r,y);path.arc(x,y,r,0,Math.PI*2);}
   }
 }
-function renderMark(ctx: CanvasRenderingContext2D,mark:Mark,path?:Path2D):void {
+interface RectClip {
+  readonly left:number;readonly right:number;readonly top:number;readonly bottom:number;
+  readonly limitX:number;readonly limitY:number;
+}
+/** Only zoomed views use the clipping fast path. Four backing pixels
+ * separate culled rectangles from the native clip, and extreme projected
+ * coordinates are left to the host. This deliberately does not round,
+ * merge, batch, reorder or otherwise change the surviving rectangles. */
+function rectangleClip(scene:RenderScene,sx:number,sy:number):RectClip|undefined {
+  if(scene.coordinateSystem!=='cartesian')return undefined;
+  const zoomed=(v:AxisView)=>v.domain[0]!==v.fullDomain[0]||v.domain[1]!==v.fullDomain[1];
+  if(!zoomed(scene.navigation.x)&&!scene.navigation.yAxes.some(zoomed))return undefined;
+  const {x,y,width,height}=scene.plot,gx=4/sx,gy=4/sy,limitX=2**20/sx,limitY=2**20/sy;
+  const left=x-gx,right=x+width+gx,top=y-gy,bottom=y+height+gy;
+  // For a conservative float32-safe device range, the four-pixel guard
+  // exceeds possible endpoint rounding. Exotic transforms fall back.
+  if(!Number.isFinite(limitX)||!Number.isFinite(limitY)||!Number.isFinite(left)||!Number.isFinite(right)||
+    !Number.isFinite(top)||!Number.isFinite(bottom)||left< -limitX||right>limitX||top< -limitY||bottom>limitY||
+    !(gx>0&&gy>0))return undefined;
+  return {left,right,top,bottom,limitX,limitY};
+}
+function renderMark(ctx: CanvasRenderingContext2D,mark:Mark,path?:Path2D,clip?:RectClip):void {
   const coords=mark.coordinates;
   if(mark.type==='rects') {
     ctx.fillStyle=mark.color;
     // Draw independently; overlapping bars composite in source order.
-    for(let i=0;i<coords.length;i+=4)ctx.fillRect(coords[i]!,coords[i+1]!,coords[i+2]!,coords[i+3]!);
+    if(!clip){
+      for(let i=0;i<coords.length;i+=4)ctx.fillRect(coords[i]!,coords[i+1]!,coords[i+2]!,coords[i+3]!);
+    }else{
+      const {left,right,top,bottom,limitX,limitY}=clip;
+      for(let i=0;i<coords.length;i+=4){
+        const x=coords[i]!,y=coords[i+1]!,w=coords[i+2]!,h=coords[i+3]!,r=x+w,b=y+h;
+        if((x>right||r<left||y>bottom||b<top)&&x>=-limitX&&r<=limitX&&y>=-limitY&&b<=limitY)continue;
+        ctx.fillRect(x,y,w,h);
+      }
+    }
     return;
   }
   if(!path){ctx.beginPath();traceMark(ctx,mark);}
@@ -105,7 +136,8 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
   return {pathConstructor:Constructor,paths};
 }
 function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
-  const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis,...s.marks.map(m=>m.color)]);
+  const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis]);
+  for(const mark of s.marks)paints.add(mark.color);
   ctx.save();
   try {
     // Canvas silently ignores unsupported values; two sentinels disambiguate
@@ -140,7 +172,9 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
 
   ctx.save();
   try {
-    ctx.setTransform(width/scene.width,0,0,height/scene.height,0,0);
+    const sx=width/scene.width,sy=height/scene.height;
+    const rectClip=rectangleClip(scene,sx,sy);
+    ctx.setTransform(sx,0,0,sy,0,0);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.setLineDash([]);ctx.lineCap='butt';ctx.lineJoin='round';
     ctx.clearRect(0,0,scene.width,scene.height);
     ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);
@@ -148,7 +182,7 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
-      for(const mark of scene.marks)renderMark(ctx,mark,candidate?.paths.get(mark));
+      for(const mark of scene.marks)renderMark(ctx,mark,candidate?.paths.get(mark),rectClip);
     } finally {ctx.restore();}
   } finally {ctx.restore();}
   return candidate;
