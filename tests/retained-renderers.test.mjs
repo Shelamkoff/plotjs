@@ -193,3 +193,22 @@ test('retained SVG FIFO preparation failure keeps prior nodes and a host failure
  plot.insertBefore=insert;chart.update(make());assert.notEqual(svg.firstChild,root);
  assert.deepEqual(tree(svg),fullTree(make()));chart.destroy();
 });
+
+test('Canvas clipped Path2D cache retains fully invisible and partially visible marks, invalidating on viewport changes',()=>{
+ const n=160,x=Float64Array.from({length:n},(_,i)=>i),y=new Float64Array(n).fill(5);
+ const invisible=new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i/10),y});
+ const crossing=new ColumnarData({x,y,size:new Float64Array(n).fill(1)});
+ const series=[{id:'hidden-line',kind:'line',data:invisible,style:{stroke:'red'}},{id:'dots',kind:'scatter',data:crossing,style:{fill:'blue',radius:3}},{id:'bubble',kind:'bubble',data:crossing,style:{fill:'green',radius:3}}];
+ const first=config(series,{xAxis:{domain:[0,160],viewport:[60,80]},yAxis:{domain:[0,10]},hitTesting:true});
+ const f=canvasFixture(),chart=createCanvasChart(f.canvas,first,{cachePaths:true});
+ assert.equal(f.built.length,3);assert.equal(f.built[0].commands.length,0);
+ for(const path of f.built.slice(1))assert.equal(path.commands.filter(c=>c[0]==='arc').length,n);
+ f.calls.length=0;chart.update({...first,series:series.map(s=>({...s,label:s.id+' renamed'}))});
+ assert.equal(f.built.length,3);assert.equal(f.calls.filter(c=>c[0]==='fill').length,2);
+ const changed={...first,xAxis:{domain:[0,160],viewport:[0,20]}};
+ chart.update(changed);assert.equal(f.built.length,6);assert.ok(f.built[3].commands.length>0);
+ const fresh=canvasFixture();renderCanvas(fresh.canvas,buildScene(changed));
+ assert.deepEqual(chart.getScene(),buildScene(changed));
+ f.calls.length=0;chart.update(changed);assert.deepEqual(paintCalls(f.calls),paintCalls(fresh.calls));
+ chart.destroy();
+});
