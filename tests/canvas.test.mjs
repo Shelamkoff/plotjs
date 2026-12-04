@@ -213,3 +213,15 @@ test('Canvas endpoint rejection never substitutes for checking interior contour 
  assert.equal(draw.filter(c=>c[0]==='fill').length,3);
  assert.equal(draw.filter(c=>c[0]==='arc').length,6);
 });
+
+test('Canvas clears its transient current path after successful and failed drawing',()=>{
+ const f=fixture(),begin=f.ctx.beginPath;
+ let current=false;
+ f.ctx.beginPath=()=>{current=false;begin?.();};
+ const arc=f.ctx.arc;f.ctx.arc=(...args)=>{current=true;arc?.(...args);};
+ const chart=createChart(f.canvas,spec());assert.equal(current,false);
+ const fill=f.ctx.fill;
+ f.ctx.fill=()=>{throw Error('fill failure');};
+ assert.throws(()=>chart.update(spec()),/fill failure/);assert.equal(current,false);
+ f.ctx.fill=fill;chart.update(spec());assert.equal(current,false);chart.destroy();
+});

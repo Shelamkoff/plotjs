@@ -231,6 +231,34 @@ try {
   }
   chart.destroy();
  }
+ // Current path is independent of save/restore, and must not keep the
+ // last immediate compound geometry after a successful frame or destroy.
+ const releaseSpec={width:400,height:240,xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},series:[{id:'release',kind:'scatter',data:[{x:.5,y:.5}],style:{radius:10,fill:'red'}}]};
+ const releaseChart=createChart(canvas,releaseSpec);
+ const [releaseX,releaseY]=releaseChart.getScene().marks[0].coordinates,releaseCtx=canvas.getContext('2d');
+ check(!releaseCtx.isPointInPath(releaseX,releaseY),'Canvas retained the transient current path');
+ const releasePixel=releaseCtx.getImageData(releaseX,releaseY,1,1).data;
+ check(releasePixel[0]===255&&releasePixel[1]===0&&releasePixel[2]===0,'Current path cleanup changed rendered pixels');
+ releaseChart.destroy();
+ check(!releaseCtx.isPointInPath(releaseX,releaseY),'Destroyed Canvas retained current path');
+ // Real exact-identity promotion, followed by new FIFO geometry.
+ for(const kind of ['scatter','bubble']){
+  const ring=new RingBuffer(2300),row=i=>({x:i%100,y:i%10,size:1+i%30});
+  ring.appendMany(Array.from({length:2300},(_,i)=>row(i)));
+  const make=()=>({width:401,height:241,xAxis:{domain:[0,100]},yAxis:{domain:[0,10]},series:[{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(40,100,180,.23)',radius:3}}]});
+  const chart=createChart(canvas,make(),{cachePaths:true,pixelRatio:1.25});
+  ring.appendMany(Array.from({length:17},(_,i)=>row(2300+i)));
+  chart.update(make());
+  for(let t=0;t<5;t++){
+   if(t>=3)ring.appendMany(Array.from({length:17},(_,i)=>row(2317+(t-3)*17+i)));
+   const next=make();chart.update(next);
+   const plain=document.createElement('canvas'),fresh=createChart(plain,next,{cachePaths:true,pixelRatio:1.25});
+   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+   check(a.every((v,i)=>v===b[i]),'Canvas promoted path parity '+kind+' '+t);
+   fresh.destroy();
+  }
+  chart.destroy();
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

@@ -197,8 +197,11 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
     if(path===undefined&&admission==='fifo'&&supportsBlocks&&isDiskMark(mark)&&length>=DISK_PATH_MIN_COORDINATES){
       const same=compatible?.disks.get(mark);
       if(same){
-        // No retained duplicate of the assembled path.
-        drawOnce(mark,assembleDiskPath(Constructor,same));disks.set(mark,same);remaining-=length;continue;
+        // An exact-identity update does not need a FIFO assembly on
+        // every subsequent unchanged frame. Promote to a single native
+        // path, dropping the chunks on successful commit. Never retain
+        // both representations or mutate the previous cache.
+        paths.set(mark,assembleDiskPath(Constructor,same));remaining-=length;continue;
       }
       const proof=pathTransition(mark);
       if(proof&&proof.retained>=diskMarkCount(mark)/2){
@@ -278,7 +281,12 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
         renderMark(ctx,mark,path===undefined?candidate?.cache.paths.get(mark):path,clip);
       }
     } finally {ctx.restore();}
-  } finally {ctx.restore();}
+  } finally {
+    // The current path is NOT part of Canvas save/restore state. Release
+    // the transient immediate-mode path (or plot clip path) even when
+    // drawing failed, without touching the last rendered pixels.
+    try{ctx.beginPath();}finally{ctx.restore();}
+  }
   return candidate?.cache;
 }
 export function renderCanvas(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio=1):void {render(canvas,scene,pixelRatio,false);}

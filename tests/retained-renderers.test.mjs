@@ -265,3 +265,44 @@ test('rebuilt mutable Canvas paths preserve native Path2D selection and command 
  }
  chart.destroy();
 });
+
+test('unchanged FIFO disk marks promote once to a single native path and resume streaming exactly',()=>{
+ for(const kind of ['scatter','bubble']){
+  const n=2300,ring=new RingBuffer(n),row=i=>({x:i%100,y:i%10,size:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>config([{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(1,2,3,.4)',radius:3}}]);
+  const f=canvasFixture(),Constructor=f.canvas.ownerDocument.defaultView.Path2D;
+  let arcs=0,adds=0;
+  const arc=Constructor.prototype.arc;
+  Constructor.prototype.arc=function(...a){arcs++;arc.apply(this,a);};
+  Constructor.prototype.addPath=function(path){adds++;this.commands.push(...path.commands);};
+  const chart=createCanvasChart(f.canvas,make(),{cachePaths:true});
+  ring.appendMany(Array.from({length:10},(_,i)=>row(n+i)));
+  chart.update(make());assert.ok(adds>0);
+  // A failed promotion must not replace the previous committed chunks.
+  const fill=f.ctx.fill;let fail=true;
+  f.ctx.fill=function(path){if(fail&&path)throw Error('promotion failed');return fill.call(this,path);};
+  arcs=0;adds=0;
+  assert.throws(()=>chart.update(make()),/promotion failed/);
+  assert.ok(adds>0);assert.equal(arcs,0);
+  fail=false;
+  adds=0;chart.update(make());assert.ok(adds>0);
+  const promoted=f.built.length;
+  for(let i=0;i<5;i++){
+   adds=0;arcs=0;f.calls.length=0;chart.update(make());
+   assert.equal(adds,0);assert.equal(arcs,0);assert.equal(f.built.length,promoted);
+   const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(make()));
+   assert.deepEqual(paintCalls(f.calls),paintCalls(plain.calls));
+  }
+  // The next changed geometry primes chunks again; following FIFO
+  // updates can reuse them. No stale full path may be used.
+  for(let t=0;t<2;t++){
+   ring.appendMany(Array.from({length:10},(_,i)=>row(n+10+t*10+i)));
+   adds=0;arcs=0;f.calls.length=0;chart.update(make());
+   assert.ok(adds>0);assert.ok(t===0?arcs===n:arcs<1100);
+   const plain=canvasFixture();renderCanvas(plain.canvas,buildScene(make()));
+   assert.deepEqual(paintCalls(f.calls),paintCalls(plain.calls));
+  }
+  chart.destroy();
+ }
+});
