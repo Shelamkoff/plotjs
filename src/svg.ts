@@ -3,7 +3,8 @@ import type { Chart } from './engine.js';
 import type { Scene, ChartSpec } from './scene.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
-import type { Mark, SeriesRegistry } from './series.js';
+import type { Mark, Rects, SeriesRegistry } from './series.js';
+import {rectToken,rectTransition} from './rect-transition.js';
 
 const NS='http://www.w3.org/2000/svg';
 type Attributes=Readonly<Record<string,string|number>>;
@@ -41,10 +42,17 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   }
   group.append(labels);return group;
 }
+function drawRectNodes(doc:Document,mark:Rects,start:number,append:(node:SVGElement)=>void):void {
+  const c=mark.coordinates;
+  for(let i=start*4;i<c.length;i+=4){
+    const rect=element(doc,'rect',{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!});
+    paint(rect,mark.color,'fill');append(rect);
+  }
+}
 function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void):void {
   const c=mark.coordinates;
   if(mark.type==='rects') {
-    for(let i=0;i<c.length;i+=4){const rect=element(doc,'rect',{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!});paint(rect,mark.color,'fill');append(rect);}
+    drawRectNodes(doc,mark,0,append);
     return;
   }
   const commands:string[]=[];
@@ -143,7 +151,36 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       const bg=previous&&equalKey(previous.backgroundKey,bk)?previous.bg:background(doc,scene);
       const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene)):undefined;
       const marks=new Map<Mark,readonly SVGElement[]>();
-      for(const mark of scene.marks)marks.set(mark,previous?.marks.get(mark)??markNodes(doc,mark));
+      // A replacement may borrow only the proven retained suffix of an
+      // immediately committed native rectangle block. A detached token
+      // authenticates the exact predecessor without retaining its geometry.
+      const expired=new Map<Mark,number>(),prefix=new Map<Mark,number>();
+      let sources:Map<object,Rects>|undefined,current:ReadonlySet<Mark>|undefined;
+      for(const mark of scene.marks){
+        const same=previous?.marks.get(mark);
+        if(same){marks.set(mark,same);prefix.set(mark,same.length);continue;}
+        const transition=mark.type==='rects'?rectTransition(mark):undefined;
+        if(previous&&mark.type==='rects'&&transition){
+          if(!sources){
+            sources=new Map();
+            for(const old of previous.marks.keys())if(old.type==='rects'){
+              const token=rectToken(old);
+              if(token)sources.set(token,old);
+            }
+            current=new Set(scene.marks);
+          }
+          const old=sources.get(transition.previous);
+          const nodes=old&&previous.marks.get(old);
+          if(old&&nodes&&!current!.has(old)&&!expired.has(old)&&old.color===mark.color&&
+            nodes.length===transition.expired+transition.retained&&transition.retained<=mark.coordinates.length/4){
+            const retained=nodes.slice(transition.expired);
+            drawRectNodes(doc,mark,transition.retained,node=>retained.push(node));
+            marks.set(mark,retained);expired.set(old,transition.expired);prefix.set(mark,transition.retained);
+            continue;
+          }
+        }
+        marks.set(mark,markNodes(doc,mark));
+      }
       const group=previous?.group??element(doc,'g',{'data-plotjs-role':'chart'});
       const plot=previous?.plot??element(doc,'svg',plotAttributes(scene));
       // Host DOM failures may leave pixels/DOM partially changed. Invalidate retained
@@ -161,12 +198,20 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
             else if(nextAxes)group.insertBefore(nextAxes,plot);
           }
           if(!equalKey(previous.plotKey,pk))for(const [k,v] of Object.entries(plotAttributes(scene)))plot.setAttribute(k,String(v));
-          for(const [mark,nodes] of previous.marks)if(!marks.has(mark))for(const node of nodes)plot.removeChild(node);
+          for(const [mark,nodes] of previous.marks)if(!marks.has(mark)){
+            const end=expired.get(mark)??nodes.length;
+            for(let i=0;i<end;i++)plot.removeChild(nodes[i]!);
+          }
           let cursor=plot.firstChild;
-          for(const nodes of marks.values()){
-            // Every block is contiguous. Skip unchanged blocks without visiting each node.
-            if(nodes[0]===cursor){cursor=nodes[nodes.length-1]!.nextSibling;continue;}
-            for(const node of nodes)plot.insertBefore(node,cursor);
+          for(const [mark,nodes] of marks){
+            // Existing nodes form one contiguous prefix. Skip it in O(1)
+            // when already ordered, then insert only detached new nodes.
+            let start=0;
+            const attached=prefix.get(mark)??0;
+            if(attached>0&&nodes[0]===cursor){
+              cursor=nodes[attached-1]!.nextSibling;start=attached;
+            }
+            for(let i=start;i<nodes.length;i++)plot.insertBefore(nodes[i]!,cursor);
           }
           if(previous.backgroundKey[0]!==scene.width||previous.backgroundKey[1]!==scene.height)sizeTarget(svg,scene);
         }

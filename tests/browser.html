@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {ColumnarData,buildScene, darkTheme} from '../dist/index.js';
+import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
@@ -133,6 +133,23 @@ try {
  const freshPixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
  check(cachedPixels.every((v,i)=>v===freshPixels[i]),'Reused Canvas paths equivalent to newly built paths');
  freshVector.destroy();freshRaster.destroy();
+ // Native DOM FIFO reuse preserves every surviving rectangle, including
+ // translucent overlap and independently missing rows in grouped/stacked.
+ for(const barLayout of ['overlay','grouped','stacked'])for(const orientation of ['vertical','horizontal']){
+  const count=256,members=barLayout==='overlay'?1:2;
+  const row=(i,j)=>({x:i/10,y:(i+j)%2?null:i%7-3});
+  const rings=Array.from({length:members},(_,j)=>{const ring=new RingBuffer(count);ring.appendMany(Array.from({length:count},(_,i)=>row(i,j)));return ring;});
+  const spec=()=>({width:401,height:241,orientation,barLayout,xAxis:{domain:[0,80]},yAxis:{domain:[-10,10]},series:rings.map((ring,j)=>({id:String(j),kind:'bar',data:ring.snapshot(),style:{barWidth:5,fill:j?'rgba(0,0,255,.4)':'rgba(255,0,0,.4)'}}))});
+  const chart=createSvgChart(svg,spec(),{incremental:true}),plot=svg.querySelector('[data-plotjs-role="plot"]');
+  for(let t=0;t<3;t++){
+   const old=[...plot.children];for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:6},(_,i)=>row(count+t*6+i,j)));
+   const next=spec();chart.update(next);
+   for(let j=0;j<members;j++)for(let i=0;i<count/2-3;i++)check(plot.children[j*count/2+i]===old[j*count/2+i+3],'FIFO SVG node identity');
+   const fresh=document.createElementNS('http://www.w3.org/2000/svg','svg'),ref=createSvgChart(fresh,next);
+   check(svg.firstChild.outerHTML===fresh.firstChild.outerHTML,'FIFO SVG markup parity');ref.destroy();
+  }
+  chart.destroy();
+ }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

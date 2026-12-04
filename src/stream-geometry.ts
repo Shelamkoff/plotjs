@@ -5,6 +5,7 @@ import type {GeometryEntry} from './geometry-cache.js';
 import type {Scene} from './scene.js';
 import {areaPolygon,bubbleRadius,validateMark,writeBarRect,writeStep} from './series.js';
 import {writeComposedRect} from './bar-layout.js';
+import {recordRectTransition} from './rect-transition.js';
 import type {Circles,Dots,Polyline,Polygon,Rects,SeriesContext,StepMode} from './series.js';
 import {BubbleHitRange} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
@@ -228,7 +229,10 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
       coordinates[i+2]=coordinates[i+3]!;coordinates[i+3]=w;
     }
   }
-  return [Object.freeze({type:'rects',coordinates,color:context.style.fill})];
+  const result:Rects=Object.freeze({type:'rects',coordinates,color:context.style.fill});
+  if(mark.type!=='rects')throw new Error('Invalid prior rectangle mark');
+  recordRectTransition(result,mark,prior.before,current.before);
+  return [result];
 }
 
 interface ExtendedBubble {

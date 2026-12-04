@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ColumnarData, buildScene, createRegistry, buildRadialScene} from '../dist/index.js';
+import {ColumnarData, RingBuffer, buildScene, createRegistry, buildRadialScene} from '../dist/index.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart, renderSvg} from '../dist/svg.js';
 import {createChart as createCanvasChart, renderCanvas} from '../dist/canvas.js';
 
@@ -144,4 +144,52 @@ test('Canvas does not retain oversized paths and uses immediate commands instead
   const canvas={width:10,height:10,getContext(){return ctx;},ownerDocument:{defaultView:{Path2D:class{constructor(){created++;throw new Error('unexpected path');}}}}};
   const registry=createRegistry().register('large',{build(){return [{type:'polyline',coordinates:new Float64Array(2_000_002),lineWidth:1,color:'red'}];}});
   const chart=createCanvasChart(canvas,config([{id:'custom',kind:'large',data:[]}]),{cachePaths:true,registry});assert.equal(created,0);assert.ok(lines>=1_000_000);chart.destroy();
+});
+
+// Compare full trees and mutation counts, not merely node identity. All
+// compositions retain a different mixture of missing source rows.
+test('retained SVG native FIFO bars reuse exact ordered suffixes and create only appended rectangles',()=>{
+ const n=512,batch=6;
+ for(const barLayout of ['overlay','grouped','stacked'])for(const orientation of ['vertical','horizontal']){
+  const members=barLayout==='overlay'?1:2;
+  const row=(i,j)=>({x:i/100,y:(i+j)%2?null:i%9-4,size:i});
+  const rings=Array.from({length:members},(_,j)=>{const ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>row(i,j)));return ring;});
+  const marker={id:'marker',kind:'scatter',data:new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(1)}),style:{fill:'red',stroke:'red'}};
+  const make=()=>config([...rings.map((r,j)=>({id:String(j),kind:'bar',data:r.snapshot(),baseline:0,style:{barWidth:3,fill:j?'rgba(0,0,255,.4)':'rgba(255,0,0,.4)',stroke:'red'}})),marker],{barLayout,orientation,yAxis:{domain:[-10,10]},hitTesting:true});
+  const {svg,counts}=svgFixture(),chart=createSvgChart(svg,make(),{incremental:true});
+  for(let frame=0;frame<4;frame++){
+   const plot=role(svg,'plot'),old=[...plot.children],before={...counts};
+   for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(n+frame*batch+i,j)));
+   const next=make();chart.update(next);
+   assert.equal(role(svg,'plot'),plot);
+   assert.equal(counts.create-before.create,members*batch/2);assert.equal(counts.remove-before.remove,members*batch/2);assert.equal(counts.insert-before.insert,members*batch/2);
+   for(let j=0;j<members;j++)for(let i=0;i<n/2-batch/2;i++)assert.equal(plot.children[j*n/2+i],old[j*n/2+i+batch/2]);
+   assert.equal(plot.children.at(-1),old.at(-1));assert.deepEqual(tree(svg),fullTree(next));
+   assert.deepEqual(chart.getScene(),buildScene(next));
+  }
+  chart.destroy();
+ }
+});
+test('retained SVG FIFO growing and gap-only windows preserve nodes and invalidate on projection changes',()=>{
+ const ring=new RingBuffer(16);ring.appendMany([{x:0,y:null},{x:1,y:2},{x:2,y:3}]);
+ const make=(extra={})=>config([{id:'bar',kind:'bar',data:ring.snapshot(),style:{fill:'rgba(1,2,3,.4)'}}],extra);
+ const {svg,counts}=svgFixture(),chart=createSvgChart(svg,make(),{incremental:true}),plot=role(svg,'plot'),old=[...plot.children],before={...counts};
+ ring.append({x:3,y:null});chart.update(make());assert.deepEqual(plot.children,old);assert.equal(counts.create,before.create);
+ ring.appendMany([{x:4,y:4},{x:5,y:null}]);chart.update(make());
+ assert.equal(plot.children[0],old[0]);assert.equal(plot.children[1],old[1]);assert.equal(counts.create-before.create,1);
+ assert.deepEqual(tree(svg),fullTree(make()));
+ const current=[...plot.children];chart.update(make({width:800}));assert.ok(plot.children.every(node=>!current.includes(node)));
+ assert.deepEqual(tree(svg),fullTree(make({width:800})));chart.destroy();
+});
+test('retained SVG FIFO preparation failure keeps prior nodes and a host failure forces a full rebuild',()=>{
+ const ring=new RingBuffer(16);ring.appendMany(Array.from({length:16},(_,i)=>({x:i,y:i%8})));
+ const make=(extra={})=>config([{id:'bar',kind:'bar',data:ring.snapshot(),style:{fill:'red'}}],extra);
+ const {svg}=svgFixture(),chart=createSvgChart(svg,make(),{incremental:true}),root=svg.firstChild,plot=role(svg,'plot'),old=[...plot.children],scene=chart.getScene();
+ ring.append({x:16,y:4});
+ assert.throws(()=>chart.update(make({theme:{background:'invalid-color'}})),TypeError);
+ assert.equal(svg.firstChild,root);assert.deepEqual(plot.children,old);assert.deepEqual(chart.getScene(),scene);
+ const insert=plot.insertBefore;plot.insertBefore=()=>{throw Error('host insertion failure');};
+ assert.throws(()=>chart.update(make()),/host insertion failure/);assert.deepEqual(chart.getScene(),scene);
+ plot.insertBefore=insert;chart.update(make());assert.notEqual(svg.firstChild,root);
+ assert.deepEqual(tree(svg),fullTree(make()));chart.destroy();
 });
