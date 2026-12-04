@@ -89,7 +89,7 @@ export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:O
   const phase=old?(old.phase+overlap!.expired)%BLOCK:0;
   const firstSize=old?Math.min(BLOCK-old.phase,old.count):0;
   let chunks:CommandChunk[]|undefined=[];
-  const parts:string[]=[];
+  let overBudget:string[]|undefined;
   let characters=0;
   for(let start=0;start<count;){
     const length=Math.min(BLOCK-(phase+start)%BLOCK,count-start);
@@ -103,15 +103,19 @@ export function prepareSvgPath(mark:PathMark,previous?:SerializedPath,overlap?:O
       if(found?.count===length)chunk=found;
     }
     const text=chunk?.text??serializeChunkText(mark,start,length);
-    parts.push(text);characters+=text.length;
-    // Once the actual core text exceeds admission capacity, stop
-    // building cache metadata. Continue serialization exactly once;
-    // later commands must still be validated, even on a cache miss.
-    if(characters>maxCharacters)chunks=undefined;
+    characters+=text.length;
+    // Keep the ordinary single chunk-list assembly path. Only an
+    // over-budget candidate switches to plain text blocks; copy its
+    // already prepared prefix once and continue without cache objects.
+    if(chunks&&characters>maxCharacters){
+      overBudget=chunks.map(c=>c.text);chunks=undefined;
+    }
     if(chunks)chunks.push(chunk??Object.freeze({count:length,text}));
+    else overBudget!.push(text);
     start+=length;
   }
-  return {d:assemble(mark,parts),cache:chunks?Object.freeze({kind:mark.type,count,phase,characters,chunks:Object.freeze(chunks)}):undefined};
+  if(chunks)return {d:assemble(mark,chunks.map(c=>c.text)),cache:Object.freeze({kind:mark.type,count,phase,characters,chunks:Object.freeze(chunks)})};
+  return {d:assemble(mark,overBudget!),cache:undefined};
 }
 
 /** Candidate-local retention budget. No cross-frame ownership: each
