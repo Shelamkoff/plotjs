@@ -25,7 +25,7 @@ test('only reusable native engine geometry receives renderer path admission',()=
 });
 test('FIFO-ineligible culling and sampling retain exact-identity admission only',()=>{
  const registry=createRegistry(),ring=new RingBuffer(rows.length);ring.appendMany(rows);
- for(const extra of [{viewportCulling:true},{sampling:{algorithm:'minmax',maxPointsPerSegment:100}}]){
+ for(const extra of [{viewportCulling:true},{sampling:{algorithm:'min-max',maxPointsPerSegment:100}}]){
   const cfg=make([spec('line',ring.snapshot(),extra)],{xAxis:{domain:[0,20],viewport:[1,9]}});
   const first=buildCachedScene(cfg,registry);
   for(const mark of first.scene.marks)assert.equal(pathReuse(mark),mark.coordinates.length>=64?'identity':undefined);
