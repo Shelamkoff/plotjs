@@ -1,36 +1,129 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.66 final allocation and extended quality
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        include:
+          - {suite: bubble, kind: dense}
+          - {suite: bubble, kind: sparse}
+          - {suite: bubble, kind: underflow}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - name: Compile independent baseline and candidate
+        shell: bash
+        run: |
+          npm run build
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" 575bd5335c41d5c17fda3e5e0e9468138c027acf
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+          cp benchmarks/bubble-build.mjs benchmarks/svg-serialization-memory.mjs "$RUNNER_TEMP/plotjs-baseline/benchmarks/"
+      - name: Compare exact outputs and allocation sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            if [ "$variant" = baseline ]; then root="$RUNNER_TEMP/plotjs-baseline"; else root="$GITHUB_WORKSPACE"; fi
+            if [ "${{ matrix.suite }}" = bubble ]; then
+              (cd "$root" && node benchmarks/bubble-build.mjs 1000000 ${{ matrix.kind }}) | tee "$RUNNER_TEMP/$variant.log"
+            else
+              (cd "$root" && node --expose-gc benchmarks/svg-serialization-memory.mjs ${{ matrix.kind }} 200000) | tee "$RUNNER_TEMP/$variant.log"
+            fi
+          done
+          node --input-type=module - "$RUNNER_TEMP/baseline.log" "$RUNNER_TEMP/candidate.log" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const [a,b]=process.argv.slice(2).map(p=>JSON.parse(readFileSync(p,'utf8').trim()));
+          if(a.mode){
+            assert.equal(a.mode,b.mode);assert.equal(a.visible,b.visible);
+            assert.ok(a.geometryParity&&b.geometryParity&&a.queryOracle&&b.queryOracle);
+            if(a.mode==='underflow'){
+              assert.ok(a.maxCoordinateBytes>b.maxCoordinateBytes*1000);
+              assert.equal(b.maxCoordinateBytes,b.visible*24);
+              assert.ok(b.maxUint32Bytes<=b.visible*4);
+            }else assert.equal(a.maxCoordinateBytes,b.maxCoordinateBytes);
+          }else{
+            assert.equal(a.sha256,b.sha256);assert.equal(a.characters,b.characters);
+            assert.ok(a.exact&&b.exact);
+            assert.ok(b.largestJoinInput<=1025);
+          }
+          console.log('PLOTJS_ALLOC_COMPARISON '+JSON.stringify({baseline:a,candidate:b}));
+          JS
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ["kahan-correction overflow zero-lane","ordered-shared ordered-touch ordered-zero","directory-minimum directory-skip directory-refresh","ring-epoch fifo-tail fifo-extent","stack-projection-lineage stack-exact-lineage"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm run test:mutation -- ${{ matrix.group }}
+  browser-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm run benchmark:browser -- --full --shard=${{ matrix.shard }}/7
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
+
+  independent-oracles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
-        shell: bash
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+      - run: npm run build
+      - run: python3 scripts/affine-oracle.py
+      - run: node --expose-gc scripts/engine-release-probe.mjs
+      - run: node --expose-gc scripts/binding-release-probe.mjs
+  browser-compat:
+    # Playwright's pinned browser binaries target Ubuntu 24.04, not
+    # the rolling ubuntu-latest runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium,firefox,webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
