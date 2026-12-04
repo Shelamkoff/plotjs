@@ -6,7 +6,9 @@ import {composedSummary} from './composed-summary.js';
 import type { ResolvedStyle } from './theme.js';
 import {StackTotals} from './stack-totals.js';
 import {restoreStackPrefix} from './stack-prefix.js';
-import {alignedStack} from './stack-alignment.js';
+import {alignedStack,alignedStackOverlap} from './stack-alignment.js';
+import type {StackFifoOverlap} from './stack-alignment.js';
+import {extendStackEndpoints} from './stack-fifo.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -59,6 +61,7 @@ interface StackMemberPlan {
   readonly members:StackMember[];
   /** Source-row upper bound, only on the first changed member after a prefix. */
   readonly resumeRows:number|undefined;
+  readonly fifo?:{readonly member:StackMember;readonly overlap:StackFifoOverlap};
 }
 const STACK_CACHE_BYTES=64*1024*1024;
 type StackGroups=Map<string,Map<string|undefined,SeriesSpec[]>>;
@@ -95,11 +98,16 @@ function planStackCache(groups:StackGroups,previous:StackCache):{next:StackCache
       while(prefix<group.length&&prefix<old.members.length&&
         group[prefix]!.id===old.members[prefix]!.id&&group[prefix]!.data===old.members[prefix]!.data)prefix++;
     }
+    // A synchronized advance is independent of stack prefix reuse. Restrict
+    // it to the same complete ordered group, with every member advancing.
+    const overlap=prefix===0&&old&&old.axis===axis&&old.name===name&&old.members.length===group.length&&group.every((s,i)=>s.id===old.members[i]!.id)
+      ?alignedStackOverlap(old.members.map(m=>m.data),group.map(s=>s.data as ColumnarData)):undefined;
     const list:StackMember[]=[];
     next.set(first,{axis,name,members:list});
     const suffixRows=prefix>0&&prefix<group.length?group.slice(prefix).reduce((sum,s)=>sum+s.data.length,0):undefined;
     for(let i=0;i<group.length;i++)members.set(group[i]!.id,{
-      previous:i<prefix?old!.members[i]:undefined,members:list,resumeRows:i===prefix?suffixRows:undefined
+      previous:i<prefix?old!.members[i]:undefined,members:list,resumeRows:i===prefix?suffixRows:undefined,
+      ...(overlap?{fifo:{member:old!.members[i]!,overlap}}:{})
     });
   }
   return {next,members};
@@ -179,6 +187,11 @@ export function prepareBars(
       sources?.set(series.id,data);
       const memberPlan=reuse?.members.get(series.id);
       let member=memberPlan?.previous;
+      if(!member&&memberPlan?.fifo){
+        const {member:old,overlap}=memberPlan.fifo;
+        const totals=slot.totals??=new StackTotals(true);
+        member={id:series.id,data,...extendStackEndpoints(old,data,count,overlap,totals)};
+      }
       if(!member){
         const endpoints=new Float64Array(count*2);
         // Empty members neither initialize totals nor require prefix replay
