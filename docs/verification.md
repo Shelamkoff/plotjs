@@ -518,3 +518,38 @@ Verification scope:
 - 47438562575: all seven initial allocation comparison jobs passed, including four unchanged full SVG serializer workloads.
 
 Reproduction: npm run build; node benchmarks/bubble-build.mjs 1000000 underflow; node --expose-gc benchmarks/svg-serialization-memory.mjs circles 200000. Next resource-review scope: long-duration native browser heap profiling, aggregate chart resource bounds and remaining renderer latency variation. Current results do not prove absence of all memory leaks or resource exhaustion for unbounded caller-supplied data.
+
+# Integrated alpha.67 sustained browser retention and stable Canvas paths
+
+The new Chromium/Linux retention harness (c478dff7e08f21e4880367c99a95ef8b0aa6437b) runs six independent workloads with 480 FIFO updates per case, hit queries on each update, actual layout/raster readback, fresh exact output and query verification every 60 updates, then 32 additional mount/update/destroy cycles with DOM controllers. Checkpoints force GC across separate turns, sample weak references, CDP heap/DOM counters and process memory via Linux smaps_rollup. CDP process PSS apportions shared pages. These are sampled post-GC values, not exact peak or individual native path allocations. The fixture retains destroyed handles and weak-reference diagnostics intentionally. Heap and PSS growth include VM/allocator caches, fixture metadata, and other browser resources; a finite-duration observation does not establish a universal leak-free guarantee.
+
+Baseline alpha.66 retention run 47446346138 and final alpha.67 run 47446857230 both passed all six cases (2,880 FIFO updates and 192 additional lifecycle cycles per revision). Final case results at frame 60 -> frame 480, MiB:
+| Workload | JS used heap | Backing storage | Process PSS | Live DOM nodes (CDP) |
+| --- | ---: | ---: | ---: | ---: |
+| Canvas Line | 2.656 -> 2.948 | 3.390 -> 3.390 | 167.048 -> 169.530 | 14 -> 14 |
+| Canvas Scatter cached | 2.130 -> 2.431 | 1.681 -> 1.681 | 168.182 -> 168.433 | 14 -> 14 |
+| Canvas Bubble cached | 2.207 -> 2.491 | 1.813 -> 1.813 | 168.073 -> 169.172 | 14 -> 14 |
+| SVG Bubble cached | 4.056 -> 4.284 | 1.060 -> 1.060 | 169.033 -> 169.672 | 42 -> 42 |
+| SVG Bubble full | 2.137 -> 2.370 | 1.060 -> 1.060 | 168.351 -> 170.171 | 42 -> 42 |
+| SVG Bar retained | 2.098 -> 2.292 | 0.526 -> 0.525 | 170.199 -> 173.052 | 2041 -> 2041 |
+
+After destruction and churn, all six final cases report zero live tracked expired sources, destroyed sources, destroyed targets/hosts and expired SVG nodes. Per case 26 expired-source references, 33 destroyed-source references, 66 destroyed-target/host references and, in SVG cases, 26 expired-node references; 97 destroyed chart/controller handles deliberately remain live. CDP DOM counters return to 12 nodes; backing storage returns to 0.322 MiB in every case. Final PSS after churn ranges from 165.039 to 170.933 MiB (empty-page initial PSS 147.431 to 149.219 MiB). Browser memory does not return fully to the empty-process value; no claim of native heap shrinkage or exhaustive leak absence. The main workload sizes range from 2,000 SVG bars to 50,000 Canvas line rows; this is not multi-hour or unbounded stress. Baseline measurements were already clean for these tracked references. The new Canvas changes address retained current-path state and repeated native path construction, not a proven growing browser memory leak.
+
+Canvas fix cad7455cbad201cf2c3d6dd9d9349b3e010d5e9f clears the current Canvas path after drawing, including failed drawing, since save/restore does not save that path. The current path is renderer-owned and intentionally empty after rendering; the last image remains. Native smoke validates the actual isPointInPath result and unchanged image. Exact-identity reuse of a previously chunked disk mark promotes to a single native compound path, without retaining its old chunks after commit. Subsequent identical frames do not assemble the path again. A failed promotion retains the previous cache; resumed FIFO changes re-prime chunks once. Workloads alternating changed and unchanged geometry can incur that re-prime repeatedly; the comparison below isolates sustained unchanged geometry, not every mixed workload. No new public setting or runtime dependency.
+
+Stable disk comparison 47446728410, 100,000 rows, 20 measured unchanged updates after FIFO priming, exact RGBA SHA-256 parity and original geometry in every pair. Median/p95 update+readback, ms:
+- Scatter narrow: 53.5/54.3 -> 33.1/39.5.
+- Scatter full: 202.4/206.4 -> 192.5/195.4.
+- Bubble narrow: 54.7/55.3 -> 36.7/45.8.
+- Bubble full: 159.4/165.4 -> 140.6/142.2.
+Each stable operation probe reduces addPath calls from 196 to zero, with zero new native arcs and one compound fill. Execution order reversed for even shards. These are controlled single-pair results, not guaranteed frame rates. Reproduce with npm run benchmark:browser -- --stable-disks.
+
+Repeated SVG latency controls 47446944953 compare alpha.65 with final alpha.67 (SVG production serializer unchanged from alpha.66). Each of six workloads has three same-runner pairs, 20,000 rows, 100 appended per frame, 25 measured updates, second pair reversed. All 18 pairs matched complete markup hashes, geometry and output parity. Median of the three paired p50 ratios (candidate/baseline): retained Line 1.000, Step Line 1.0294, Area 1.2105, Scatter 1.1928, Bubble 1.0699; full Bubble 0.9842. Area individual p50 pairs 3.8 -> 4.6, 4.4 -> 5.5, 4.3 -> 4.6 ms; Scatter 22.3 -> 26.6, 25.4 -> 25.3, 25.9 -> 31.3 ms. Area and Scatter show persistent higher medians in these controls; the cause has not been isolated and is not claimed fixed. Browser DOM/path parsing and serializer kernel costs need separate profiling before further changes. Preserve exact command/output contracts.
+
+Final verification:
+- 47446559513 initial candidate test fixture accessed a nonexistent context field; the regression test was corrected to use canvas.getContext('2d'). The production Canvas code was not changed by that correction.
+- 47446803978 final implementation: 547/547 tests on Node 22 and 24, strict TypeScript/public types and Chromium smoke.
+- 47446857230 all 23 extended jobs passed, including all 28 full configured load cases, 14 curated mutation checks, independent numerical and ownership probes on both Node versions, three browser-engine smoke suites, and six retention workloads. The mutation checks are targeted, not exhaustive.
+- 47446728410 four stable native disk comparisons passed.
+- 47446944953 eighteen paired SVG latency comparisons passed exact output verification.
+The sustained browser retention harness is included in the permanent manually dispatched extended-quality workflow, using pinned CI-only Playwright and Ubuntu 24.04. Next review scope: isolate retained SVG preparation versus native path parsing latency and evaluate cache re-prime behavior under interleaved stable/changed disk updates.
