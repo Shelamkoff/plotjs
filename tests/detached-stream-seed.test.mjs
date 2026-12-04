@@ -48,7 +48,9 @@ test('large invariant grids carry only detached numerical seed metadata across u
    const cached=f.cached;
    assert.equal(cached.index,undefined);assert.equal(cached.stream,undefined);
    const s=cached.seed;
-   assert.deepEqual(Object.keys(s).sort(),['base','bins','directory','duplicates','kind','length','n','position','spill']);
+   assert.deepEqual(Object.keys(s).sort(),['base','bins','directory','duplicates','kind','length','memberships','n','position','resolutionReference','spill']);
+   assert.equal(s.memberships,s.spill.length+s.bins.reduce((sum,b)=>sum+(b?.length??0),0));
+   assert.ok(Number.isInteger(s.resolutionReference)&&s.resolutionReference>=s.n);
    assert.equal(s.position,snapshotPosition(oldSnapshot));assert.equal(s.length,oldLength);
    assert.equal(s.bins,oldBins);assert.equal(s.spill,oldSpill);
    if(seed)assert.equal(cached,seed);else seed=cached;

@@ -120,7 +120,7 @@ const PACKED_GRID_MIN=4096,UINT32_MAX=0xffffffff;
 // Both the coverage scratch array and packed ordinal storage are bounded
 // per grid. A lower resolution or exact scan is used when necessary.
 export const MAX_GRID_MEMBERSHIPS=16*1024*1024;
-const MAX_STREAM_QUERY_DEDUP=65536;
+const MAX_STREAM_QUERY_DEDUP=65536,MAX_STREAM_TAIL_MEMBERSHIPS=1024*1024;
 interface MeasuredGrid {readonly codes:Uint32Array;readonly counts:Uint32Array;readonly total:number}
 function membershipCount(code:number):number {
   if(code<=1)return code;
@@ -528,10 +528,14 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     }
     if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
     duplicates=resumeDuplicateRuns(old.duplicates,base,retained,firstChanged,lastChanged,targets.geometryAt(retained-1));
+    let tailMemberships=0;
     for(let i=retained;i<targets.length;i++){
-      const g=targets.geometryAt(i),ordinal=base+i,k=code(g);
-      memberships+=membershipCount(k);
+      const g=targets.geometryAt(i),ordinal=base+i,k=code(g),added=membershipCount(k);
+      memberships+=added;tailMemberships+=added;
       if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
+      // Large JS tail lists are more expensive than direct typed cold
+      // construction. Rebuild before retaining more than this scratch cap.
+      if(tailMemberships>MAX_STREAM_TAIL_MEMBERSHIPS)return coldStream(kind,source,targets,plot,ideal,n,limit);
       duplicates.add(ordinal,g);
       visitCoverage(k,n,id=>{(editFor(id).tail??=[]).push(ordinal);});
     }

@@ -40,3 +40,5 @@ Streaming grids store exact membership totals and a separate reference resolutio
 A chart query validates hit-testing availability, finite coordinates and tolerance, and the plot boundary before lazy index construction. Disabled and destroyed errors have the existing precedence; valid outside-plot queries return undefined without allocating a grid. Public standalone createHitIndex remains eager.
 
 This bounds individual numerical arrays and membership counts, not exact peak process memory. Old and candidate grids can coexist during transactional updates, JavaScript scratch arrays and duplicate metadata have additional overhead, and input/geometry/public snapshot sizes remain application-controlled.
+
+Streaming tail edits additionally cap the sum of temporary JS-array memberships at 1,048,576. Above that bound, rebuild directly into typed buckets (starting at the same resolution); the ordinary grid budget still determines whether coarsening is needed. This is a scratch-storage policy, not a row limit.

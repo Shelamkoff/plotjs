@@ -57,3 +57,18 @@ test('stream budget expansion falls back to a coarser cold grid before materiali
  const fallback=indexStream('scatter',cfg.series[0].data,next.hits,next.scene.plot,changed.stream,100);
  assert.equal(fallback.stream,undefined);compare(fallback.index,buildScene(cfg));
 });
+
+test('broad streaming queries bound temporary deduplication even for more than 65536 distinct disks',()=>{
+ const n=70000,ring=new RingBuffer(n),registry=createRegistry();
+ // Every disk is far from the query; there is no zero-distance early exit.
+ const row=i=>({x:50+(i%997)/20,y:50+Math.floor(i/997)/2,size:1});
+ ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+ const cfg=config(ring.snapshot(),'scatter',2),built=buildCachedScene(cfg,registry);
+ const indexed=indexStream('scatter',cfg.series[0].data,built.hits,built.scene.plot);
+ const p=built.scene.plot,q=[p.x,p.y+p.height,Number.MAX_VALUE],expected=createHitIndex(buildScene(cfg)).hitTest(...q);
+ const add=Set.prototype.add;let max=0;
+ Set.prototype.add=function(value){const result=add.call(this,value);max=Math.max(max,this.size);return result;};
+ let actual;
+ try{actual=indexed.index.hitTest(...q);}finally{Set.prototype.add=add;}
+ assert.deepEqual(actual,expected);assert.equal(max,65536);
+});
