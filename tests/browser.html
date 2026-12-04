@@ -195,7 +195,23 @@ try {
   const plain=document.createElement('canvas');
   renderCanvas(canvas,candidate,pixelRatio);renderCanvas(plain,reference,pixelRatio);
   const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
-  check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Viewport Canvas disk and contour parity '+orientation+' '+pixelRatio);
+  if(!(a.length===b.length&&a.every((v,i)=>v===b[i]))){
+   const report=[];
+   function mismatch(marks){
+    renderCanvas(canvas,{...candidate,marks},pixelRatio);renderCanvas(plain,{...reference,marks},pixelRatio);
+    const u=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,v=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+    let count=0,max=0,first=-1;
+    for(let i=0;i<u.length;i++)if(u[i]!==v[i]){count++;max=Math.max(max,Math.abs(u[i]-v[i]));if(first<0)first=i;}
+    return {count,max,first};
+   }
+   for(const kind of ['polyline','polygon','dots','circles'])report.push({kind,...mismatch(candidate.marks.filter(m=>m.type===kind))});
+   for(let i=0;i<edge.length;i++)report.push({edge:i,...mismatch([edge[i]])});
+   for(let i=0;i<scene.marks.length;i++){
+    const m=scene.marks[i];
+    if(m.type==='dots'||m.type==='circles')report.push({mark:i,kind:m.type,n:m.coordinates.length,...mismatch([m])});
+   }
+   throw Error('Viewport diagnostic '+orientation+' '+pixelRatio+' '+JSON.stringify(report));
+  }
  }
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
