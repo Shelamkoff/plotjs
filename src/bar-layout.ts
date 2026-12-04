@@ -39,6 +39,7 @@ interface StackedColumnBar {
   readonly data:ColumnarData;
   readonly endpoints:Float64Array; // from, to for each nonmissing row
   readonly cacheable:boolean;
+  readonly lineage:object;
 }
 type PreparedBar=SegmentBar|GroupedColumnBar|StackedColumnBar;
 
@@ -47,6 +48,9 @@ interface StackMember {
   readonly data:ColumnarData;
   readonly endpoints:Float64Array;
   readonly extent:readonly [number,number]|undefined;
+  /** No data or previous-member reference. Preserved only by exact prefix
+   * reuse or a proven synchronized FIFO transition. */
+  readonly lineage:object;
 }
 interface StackComposition {
   readonly axis:string;
@@ -190,7 +194,7 @@ export function prepareBars(
       if(!member&&memberPlan?.fifo){
         const {member:old,overlap}=memberPlan.fifo;
         const totals=slot.totals??=new StackTotals(true);
-        member={id:series.id,data,...extendStackEndpoints(old,data,count,overlap,totals)};
+        member={id:series.id,data,lineage:old.lineage,...extendStackEndpoints(old,data,count,overlap,totals)};
       }
       if(!member){
         const endpoints=new Float64Array(count*2);
@@ -218,11 +222,11 @@ export function prepareBars(
           max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
           out+=2;
         }
-        member={id:series.id,data,endpoints,extent:count?Object.freeze([min,max] as const):undefined};
+        member={id:series.id,data,endpoints,extent:count?Object.freeze([min,max] as const):undefined,lineage:Object.freeze({})};
       }
       if(member.extent)includeExtent(extents,axis,...member.extent);
       memberPlan?.members.push(member);
-      bars.set(series.id,{kind:'stacked-columns',slot,data,endpoints:member.endpoints,cacheable:memberPlan!==undefined});
+      bars.set(series.id,{kind:'stacked-columns',slot,data,endpoints:member.endpoints,cacheable:memberPlan!==undefined,lineage:member.lineage});
       continue;
     }
     // Preserve mutable row preparation and validation order. These inputs

@@ -12,7 +12,8 @@ export interface GeometryEntry {
   readonly markStart:number;readonly markEnd:number;
   readonly hitStart:number;readonly hitEnd:number;
   readonly streamSource?:ColumnarData;
-  /** Shared packed grid: contours may change singleton shape; disks and independent bars are invariant. */
+  /** Contours may change singleton shape; disks and bars with a proven
+   * compatible composition are invariant. */
   readonly streamKind?:'line'|'scatter';
 }
 export interface CartesianBuild {
@@ -25,18 +26,20 @@ export interface CartesianBuild {
 }
 
 /** Snapshot scalar dependencies rather than retaining mutable option objects. */
-export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:ResolvedStyle,x:AxisView,y:AxisView,horizontal:boolean,hitTesting:boolean,bubbleDomain?:number,composedOffset?:number,stackEndpoints?:Float64Array):readonly unknown[] {
+export function geometryKey(series:SeriesSpec,definition:SeriesDefinition,style:ResolvedStyle,x:AxisView,y:AxisView,horizontal:boolean,hitTesting:boolean,bubbleDomain?:number,composedOffset?:number,stackLineage?:object):readonly unknown[] {
   return [series.data,definition,series.kind,series.baseline,series.step,series.sizeDomainMax,series.viewportCulling,
     series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,
     style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,
     x.kind,...x.fullDomain,...x.domain,...x.range,
-    y.kind,...y.fullDomain,...y.domain,...y.range,horizontal,hitTesting,bubbleDomain,composedOffset,stackEndpoints];
+    y.kind,...y.fullDomain,...y.domain,...y.range,horizontal,hitTesting,bubbleDomain,composedOffset,stackLineage];
 }
 export function sameGeometryKey(a:readonly unknown[],b:readonly unknown[]):boolean {
   return a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
 }
 
-/** Same geometry dependencies except the immutable data identity at index zero. */
+/** Same geometry dependencies except the immutable data identity at index
+ * zero. Stacked members additionally require equal composition lineage:
+ * only exact reuse or synchronized FIFO proof can preserve that token. */
 export function sameProjectionKey(a:readonly unknown[],b:readonly unknown[]):boolean {
   return a.length===b.length&&a.every((value,index)=>index===0||Object.is(value,b[index]));
 }

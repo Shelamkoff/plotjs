@@ -103,7 +103,7 @@ test('stack member order, visibility, axis/name changes and FIFO source changes 
  }
  chart.update(cfg);ring.append({x:300,y:2});const next=spec([{...a,data:ring.snapshot()},b,c]);
  assert.ok(calls(()=>chart.update(next))>=count*2-1);equivalent(chart,next);
- const built=buildCachedScene(next,createRegistry());assert.ok([...built.geometry.values()].every(e=>!e.streamSource));
+ const built=buildCachedScene(next,createRegistry());assert.equal(built.geometry.get('a').streamSource,next.series[0].data);assert.equal(built.geometry.get('b').streamSource,undefined);
  chart.destroy();
 });
 test('seeded stack cache transitions match uncached mutable-row geometry and hits',()=>{
