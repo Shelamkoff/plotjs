@@ -11,6 +11,8 @@ import type {StackFifoOverlap} from './stack-alignment.js';
 import {extendStackEndpoints} from './stack-fifo.js';
 import {orderedStack,INDEPENDENT_X,writeIndependent} from './ordered-stack.js';
 import type {OrderedStackPlan} from './ordered-stack.js';
+import {collectRowSelection} from './row-mask.js';
+import type {RowSelection} from './row-mask.js';
 
 export type BarLayout = 'overlay' | 'grouped' | 'stacked';
 interface ResolvedSeries {
@@ -319,19 +321,8 @@ export function buildComposedBar(bar: PreparedBar, context: SeriesContext, serie
     return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})}];
   }
   if(bar.kind==='stacked-columns'){
-    const {data,endpoints}=bar,count=endpoints.length/2;
-    if(!count)return [];
-    const coordinates=new Float64Array(count*4),indices=context.hitTesting?new Uint32Array(count):undefined;
-    let out=0,endpoint=0;
-    for(let i=0;i<data.length;i++){
-      if(data.yAt(i)===null)continue;
-      const x=context.x.map(data.xAt(i)!)+slot.offset;
-      const from=context.y.map(endpoints[endpoint++]!),to=context.y.map(endpoints[endpoint++]!);
-      writeComposedRect(coordinates,out,x,from,to,slot.width);
-      if(indices)indices[out/4]=i;
-      out+=4;
-    }
-    return [{type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})}];
+    const mark=buildStackedMark(bar,context);
+    return mark?[mark]:[];
   }
   const {segments}=bar;
   if (segments.length === 0) return [];
@@ -343,4 +334,32 @@ export function buildComposedBar(bar: PreparedBar, context: SeriesContext, serie
     j+=4;
   }
   return [{ type: 'rects', coordinates, color: context.style.fill, ...nonNullIndices(series,context,segments.length/3) }];
+}
+
+/** The native engine may record row membership directly while projecting,
+ * without constructing a temporary per-rectangle pick mapping. Standalone
+ * and ordinary explicit-mapping callers retain the original behavior. */
+function buildStackedMark(bar:StackedColumnBar,context:SeriesContext,select?:(row:number)=>void):Rects|undefined {
+  const {data,endpoints,slot}=bar,count=endpoints.length/2;
+  if(!count)return undefined;
+  const coordinates=new Float64Array(count*4),indices=context.hitTesting&&!select?new Uint32Array(count):undefined;
+  let out=0,endpoint=0;
+  for(let i=0;i<data.length;i++){
+    if(data.yAt(i)===null)continue;
+    const x=context.x.map(data.xAt(i)!)+slot.offset;
+    const from=context.y.map(endpoints[endpoint++]!),to=context.y.map(endpoints[endpoint++]!);
+    writeComposedRect(coordinates,out,x,from,to,slot.width);
+    if(indices)indices[out/4]=i;
+    select?.(i);
+    out+=4;
+  }
+  return {type:'rects',coordinates,color:context.style.fill,...(indices?{pointIndices:indices}:{})};
+}
+export function buildMaskedStackedBar(bar:StackedColumnBar,context:SeriesContext):{mark:Rects;selection:RowSelection}|undefined {
+  const count=bar.endpoints.length/2;
+  if(!count)return undefined;
+  let mark:Rects|undefined;
+  const selection=collectRowSelection(bar.data.length,count,add=>{mark=buildStackedMark(bar,context,add);});
+  if(!mark||selection.count!==count)throw new Error('Invalid stacked row selection');
+  return {mark,selection};
 }
