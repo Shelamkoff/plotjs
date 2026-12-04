@@ -2,8 +2,9 @@ import type {ColumnarData} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
-import type {Circles} from './series.js';
-import {compactRowSelection,RowMask} from './row-mask.js';
+import type {Circles,Rects} from './series.js';
+import {compactRowSelection,RowMask,collectRowSelection} from './row-mask.js';
+import {snapshotOverlap} from './ring-buffer.js';
 import type {RowSelection} from './row-mask.js';
 
 /** Internal indexed hit view. Only at() needs to construct public records. */
@@ -98,6 +99,47 @@ export function bubbleHits(data:ColumnarData,seriesId:string,mark:Mark,mapping:U
     if(y===null||y===undefined)throw new RangeError('Pick mapping must reference a non-null point');
   });
   return mask.count?new BubbleHitRange(data,seriesId,mark,compactRowSelection(mask)):undefined;
+}
+/** Fragmented native stacked bars have one rectangle per nonmissing row.
+ * Keep membership independent of geometry and never retain the old range. */
+export class MaskedBarHitRange implements HitRange {
+  readonly length:number;
+  readonly #coordinates:Float64Array;
+  constructor(private readonly data:ColumnarData,private readonly seriesId:string,mark:Rects,readonly mask:RowSelection){
+    if(mask.sourceLength!==data.length||mark.coordinates.length!==mask.count*4)throw new Error('Invalid native bar mask');
+    this.length=mask.count;this.#coordinates=mark.coordinates;
+  }
+  rowAt(i:number):number{return this.mask.rowAt(i);}
+  geometryAt(i:number):HitGeometry {
+    const c=this.#coordinates,j=i*4;
+    return {kind:'rect',x:c[j]!,y:c[j+1]!,width:c[j+2]!,height:c[j+3]!};
+  }
+  at(i:number):HitTarget {
+    const pointIndex=this.rowAt(i);
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId:this.seriesId,pointIndex,point:Object.freeze(this.data.at(pointIndex)!)}),geometry:Object.freeze(this.geometryAt(i))});
+  }
+}
+/** Called only after native stacked rectangle extension succeeded. A run
+ * range converts once on transition into fragmentation. Subsequent masks
+ * advance by shifting bits/ordinals and inspecting only the appended tail. */
+export function advanceStackedBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {
+  const overlap=snapshotOverlap(source,data);
+  if(!overlap)throw new Error('Invalid stacked hit overlap');
+  let mask:RowSelection;
+  if(prior instanceof MaskedBarHitRange){
+    mask=compactRowSelection(prior.mask.advance(overlap.offset,overlap.count,data.length,i=>data.yAt(i)!==null));
+  }else{
+    let lo=0,hi=prior.length;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(prior.rowAt(mid)<overlap.offset)lo=mid+1;else hi=mid;
+    }
+    mask=collectRowSelection(data.length,mark.coordinates.length/4,add=>{
+      for(let i=lo;i<prior.length;i++)add(prior.rowAt(i)-overlap.offset);
+      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
+    });
+  }
+  return new MaskedBarHitRange(data,seriesId,mark,mask);
 }
 /** Packed unsampled native line/step-line/area hits: one record per run.
  * Intermediate step vertices and area polygons never enter the hit range. */

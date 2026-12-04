@@ -91,7 +91,7 @@ test('stacked native run spans avoid pick mappings for immutable non-ring column
  }
  const fragmented=columns(Array.from({length:34000},(_,i)=>({x:i,y:i%2?null:1})));
  const cfg=spec([series('a',fragmented)],{xAxis:{domain:[0,34000]}});
- const b=trace('Uint32Array',()=>buildCachedScene(cfg,registry));assert.ok(b.sizes.some(n=>n===17000));
+ const b=trace('Uint32Array',()=>buildCachedScene(cfg,registry));assert.ok(!b.sizes.some(n=>n===17000));assert.ok(b.sizes.some(n=>n===Math.ceil(fragmented.length/32)));
  assert.deepEqual(b.value.scene,buildScene(rowSpec(cfg)));
 });
 test('stacked columns preserve validation precedence, empty slots, independent lanes and named axes',()=>{

@@ -101,7 +101,7 @@ test('a later recomposed frame cannot reuse a stale detached seed through subseq
  assert.equal(f.grid('1'),undefined);assert.ok(!sameProjectionKey(f.entry('1').key,initial.geometry.get('1').key));
  const index=f.index();oracle(f.built,cfg);compare(index,f.built.scene);
 });
-test('fragmented stacked sources rebuild mappings but safely reuse compatible streamed grids',()=>{
+test('fragmented stacked sources reuse retained rectangles and compatible streamed grids',()=>{
  const n=40000,makeRow=(i,j)=>({x:i/1000,y:(i+j)%2?null:j-1,size:i}),r=rings(n,makeRow),make=()=>spec(input(r)),f=fixture(make());
  const first=f.index(),old=f.built;advance(r,n,10,makeRow);f.update(make());
  for(let i=0;i<3;i++)assert.ok(sameProjectionKey(f.entry(String(i)).key,old.geometry.get(String(i)).key));

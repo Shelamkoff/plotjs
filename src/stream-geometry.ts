@@ -151,8 +151,22 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
   const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
-  if(oldRuns===undefined||runs===undefined)return undefined;
-  const prior=runCounts(oldRuns,overlap.offset),current=runCounts(runs,overlap.count);
+  let prior:{total:number;before:number},current:{total:number;before:number};
+  if(oldRuns!==undefined&&runs!==undefined){
+    prior=runCounts(oldRuns,overlap.offset);current=runCounts(runs,overlap.count);
+  }else{
+    // Only the stack-specific path has both an exact current endpoint count
+    // and a composition-lineage proof independent of bounded run metadata.
+    if(stackEndpoints===undefined)return undefined;
+    const oldMark=previous.marks[old.markStart];
+    const total=old.markStart===old.markEnd?0:oldMark?.type==='rects'?oldMark.coordinates.length/4:-1;
+    if(total<0)return undefined;
+    let expired=0,added=0;
+    for(let i=0;i<overlap.offset;i++)if(source.yAt(i)!==null)expired++;
+    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)added++;
+    if(expired>total||total-expired>overlap.count)return undefined;
+    prior={total,before:expired};current={total:total-expired+added,before:total-expired};
+  }
   if(old.markEnd-old.markStart!==(prior.total===0?0:1))return undefined;
   if(prior.total-prior.before!==current.before)return undefined;
   if(stackEndpoints!==undefined&&stackEndpoints.length!==current.total*2)return undefined;
@@ -165,6 +179,7 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   coordinates.set(mark.coordinates.subarray(prior.before*stride));
   let out=current.before*stride;
   if(kind==='dots'){
+    if(runs===undefined)return undefined;
     for(const {start,end} of runs){
       for(let i=Math.max(start,overlap.count);i<end;i++){
         const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
@@ -176,25 +191,29 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   }
   let projectedBase=groupedOffset===undefined?context.y.map(base!):undefined;
   const width=context.style.barWidth,tail=out;
-  for(const {start,end} of runs){
-    for(let i=Math.max(start,overlap.count);i<end;i++){
-      if(groupedOffset===undefined){
-        const y=context.y.map(data.yAt(i)!);
-        writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase!,width);
+  function project(i:number):void {
+    if(groupedOffset===undefined){
+      const y=context.y.map(data.yAt(i)!);
+      writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase!,width);
+    }else{
+      const x=context.x.map(data.xAt(i)!)+groupedOffset;
+      if(stackEndpoints!==undefined){
+        const endpoint=out/2;
+        const from=context.y.map(stackEndpoints[endpoint]!),to=context.y.map(stackEndpoints[endpoint+1]!);
+        writeComposedRect(coordinates,out,x,from,to,width);
       }else{
-        const x=context.x.map(data.xAt(i)!)+groupedOffset;
-        if(stackEndpoints!==undefined){
-          const endpoint=out/2;
-          const from=context.y.map(stackEndpoints[endpoint]!),to=context.y.map(stackEndpoints[endpoint+1]!);
-          writeComposedRect(coordinates,out,x,from,to,width);
-        }else{
-          projectedBase??=context.y.map(base!);
-          writeComposedRect(coordinates,out,x,projectedBase,context.y.map(data.yAt(i)!),width);
-        }
+        projectedBase??=context.y.map(base!);
+        writeComposedRect(coordinates,out,x,projectedBase,context.y.map(data.yAt(i)!),width);
       }
-      out+=4;
     }
+    out+=4;
   }
+  if(runs!==undefined){
+    for(const {start,end} of runs)for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+  }else{
+    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
+  }
+  if(out!==coordinates.length)throw new Error('Invalid native rectangle extension count');
   // Old physical rectangles are already validated. Check only the new
   // logical suffix, using the same validation as the fresh native builder.
   if(tail<out){
