@@ -17,9 +17,10 @@ for(let i=0;i<warmup+iterations;i++){
  if(i>=warmup)times.push(performance.now()-start);
 }
 times.sort((a,b)=>a-b);
-const original=globalThis.Uint32Array,allocations=[];
+const original=globalThis.Uint32Array,f64=globalThis.Float64Array,allocations=[],coordinateAllocations=[];
 globalThis.Uint32Array=new Proxy(original,{construct(target,args){const result=Reflect.construct(target,args,target);allocations.push(result.byteLength);return result;}});
-try{chart.update(spec(1010));}finally{globalThis.Uint32Array=original;}
+globalThis.Float64Array=new Proxy(f64,{construct(target,args){const result=Reflect.construct(target,args,target);coordinateAllocations.push(result.byteLength);return result;}});
+try{chart.update(spec(1010));}finally{globalThis.Uint32Array=original;globalThis.Float64Array=f64;}
 const actual=recorded;const fresh=buildScene({...spec(1010),hitTesting:false});assert.deepEqual(actual.marks,fresh.marks);
 const c=fresh.marks[0]?.coordinates??[],plot=fresh.plot,q=[plot.x+plot.width*.42,plot.y+plot.height*.64,6];
 let nearest=q[2],best=-1,out=0;
@@ -35,4 +36,4 @@ for(let i=0;i<n;i++){
 assert.equal(out,c.length);
 const hit=chart.hitTest(...q);if(best<0)assert.equal(hit,undefined);else{assert.equal(hit.source.pointIndex,best);assert.deepEqual(hit.source.point,data.at(best));assert.equal(hit.distance,nearest);}
 chart.destroy();
-console.log(JSON.stringify({n,mode,visible:c.length/3,coldMs:+coldMs.toFixed(4),updateMs:{p50:+times[Math.floor(times.length*.5)].toFixed(4),p95:+times[Math.ceil(times.length*.95)-1].toFixed(4)},uint32Bytes:allocations.reduce((a,b)=>a+b,0),maxUint32Bytes:Math.max(0,...allocations),allocations,geometryParity:true,queryOracle:true}));
+console.log(JSON.stringify({n,mode,visible:c.length/3,coldMs:+coldMs.toFixed(4),updateMs:{p50:+times[Math.floor(times.length*.5)].toFixed(4),p95:+times[Math.ceil(times.length*.95)-1].toFixed(4)},uint32Bytes:allocations.reduce((a,b)=>a+b,0),maxUint32Bytes:Math.max(0,...allocations),allocations,coordinateBytes:coordinateAllocations.reduce((a,b)=>a+b,0),maxCoordinateBytes:Math.max(0,...coordinateAllocations),coordinateAllocations,geometryParity:true,queryOracle:true}));
