@@ -1,4 +1,5 @@
 import type {SourceData,SourceRow} from './source-data.js';
+import {readSourceRow} from './source-data.js';
 
 export interface SourceTableLabels {
   readonly title:string;readonly details:string;readonly position:string;readonly empty:string;
@@ -99,16 +100,17 @@ function bind(owner:Owner|undefined):SourceTable {
       const nextPages=Math.ceil(length/pageSize);
       if(strict&&(!Number.isSafeInteger(requested)||requested<0||requested>=nextPages))throw new RangeError('Page outside current source range');
       const nextPage=nextPages?Math.min(requested,nextPages-1):0,start=nextPage*pageSize,end=Math.min(length,start+pageSize);
+      if(owner!==owned)return;
       const doc=nodes.section.ownerDocument,fragment=doc.createDocumentFragment();
       for(let i=start;i<end;i++){
-        const source=data.at(i);
+        const source=readSourceRow(data,i,kind);
         if(owner!==owned)return;
-        if(!source||source.kind!==kind)throw new Error('Invalid source row during table read');
         fragment.append(rowOf(doc,source,labels));
       }
       if(owner!==owned)return;
       // Prepare every row before touching the committed page.
       nodes.body.replaceChildren(fragment);
+      if(owner!==owned)return;
       nodes.head.x.hidden=kind!=='cartesian';nodes.head.y.hidden=kind!=='cartesian';nodes.head.size.hidden=kind!=='cartesian';nodes.head.value.hidden=kind!=='radial';
       nodes.table.hidden=nextPages===0;
       const message=nextPages?labels.position+': '+(nextPage+1)+' / '+nextPages+' ('+(start+1)+'–'+end+' / '+length+')':labels.empty;

@@ -105,6 +105,34 @@ try{
    assert.deepEqual(restored.canvasLabels,restored.svgLabels);
    assert.equal(restored.markup,s.markup,kind+' geometry restoration');
   }
+  const sourceExpected={line:12,area:7,bar:7,horizontal:7,grouped:14,stacked:21,multi:14,log:4,time:7,step:7,bubble:5,'large-minmax':100000,'large-lttb':100000,pie:4,donut:4};
+  await page.locator('#source-details summary').click();
+  const sourcePanel=page.getByRole('region',{name:'Source data'}),sourceRows=sourcePanel.locator('tbody tr'),sourcePosition=sourcePanel.locator('[data-plotjs-role="source-position"]');
+  await sourcePanel.waitFor({state:'visible'});
+  for(const kind of options){
+   await page.selectOption('#kind',kind);await settled();
+   const length=sourceExpected[kind],pages=Math.ceil(length/25);
+   const first=sourcePanel.getByRole('button',{name:'First page'});
+   if(await first.getAttribute('aria-disabled')==='false')await first.click();
+   assert.equal(await sourceRows.count(),Math.min(25,length),kind+' source page row count');
+   assert.equal(await sourcePosition.textContent(),'Page: 1 / '+pages+' (1–'+Math.min(25,length)+' / '+length+')',kind+' source count');
+   assert.ok(await sourcePanel.getByRole('table',{name:'Original observations'}).isVisible());
+   assert.equal(await sourcePanel.getByRole('columnheader',{name:'Value',exact:true}).isVisible(),kind==='pie'||kind==='donut');
+   assert.equal(await sourcePanel.getByRole('columnheader',{name:'X',exact:true}).isVisible(),kind!=='pie'&&kind!=='donut');
+   await page.locator('#canvas-legend button').first().click();await settled();
+   assert.equal(await sourceRows.first().locator('td').nth(2).textContent(),'Hidden',kind+' hidden source missing');
+   assert.equal(await sourceRows.count(),Math.min(25,length));
+   await page.locator('#svg-legend button').first().click();await settled();
+   assert.equal(await sourceRows.first().locator('td').nth(2).textContent(),'Visible');
+   if(pages>1){
+    const jump=sourcePanel.getByRole('spinbutton',{name:'Go to page'});
+    await jump.fill(String(pages));await jump.press('Enter');
+    assert.equal(await sourcePosition.textContent(),'Page: '+pages+' / '+pages+' ('+((pages-1)*25+1)+'–'+length+' / '+length+')');
+    assert.equal(await sourceRows.last().locator('td').nth(4).textContent(),String(length-1),kind+' final original X');
+    await first.focus();await page.keyboard.press('Enter');
+    assert.equal(await sourceRows.first().locator('td').nth(4).textContent(),'0');
+   }
+  }
   await page.selectOption('#kind','large-lttb');await settled();
   const original=await page.evaluate(state);
   const prevented=await page.evaluate(()=>{
@@ -114,6 +142,8 @@ try{
   });
   assert.equal(prevented,true,'Demo wheel did not request zoom');await settled();
   assert.notEqual((await page.evaluate(state)).markup,original.markup,'Viewport did not change sampled geometry');
+  assert.equal(await sourcePosition.textContent(),'Page: 1 / 4000 (1–25 / 100000)','Zoom altered complete source data');
+  await page.locator('#source-details summary').click();await sourcePanel.waitFor({state:'detached'});
   await page.click('#reset');await settled();
   assert.equal((await page.evaluate(state)).markup,original.markup,'Reset did not restore full domain');
   await page.click('#theme');await settled();
@@ -126,7 +156,7 @@ try{
   assert.equal(resized.canvasHeight,Math.round(resized.height));
   assert.equal(resized.overlays,2);
   assert.deepEqual(errors,[]);
-  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,visualHighlightCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
+  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,visualHighlightCycles:options.length,sourceTableCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
  }else{
   await page.goto(url+'/tests/browser.html',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});

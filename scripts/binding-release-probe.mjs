@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {ColumnarData,createChartEngine,createFrameUpdater} from '../dist/index.js';
-import {attachInteractions,mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+import {ColumnarData,createChartEngine,createFrameUpdater,createSourceData} from '../dist/index.js';
+import {attachInteractions,mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mountSourceTable,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 import {EventHub} from '../dist/events.js';
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const handles=[],stale=[],references=[];
@@ -112,6 +112,18 @@ function subscriptionScenario(clear){
  handles.push({destroy:off});
 }
 subscriptionScenario(false);subscriptionScenario(true);
+function sourceTableScenario(){
+ const root=rootFor('source table');
+ const oldColumns=track('old source columns',new ColumnarData({x:Float64Array.of(0,1),y:Float64Array.of(2,3)}));
+ const old=track('old source snapshot',createSourceData({series:[{id:'a',kind:'line',data:oldColumns}]}));
+ const table=mountSourceTable(old,root,{pageSize:1});
+ track('source table owned section',root.children[0]);
+ const nextColumns=track('next source columns',new ColumnarData({x:Float64Array.of(2,3),y:Float64Array.of(4,5)}));
+ const next=track('next source snapshot',createSourceData({series:[{id:'a',kind:'line',data:nextColumns}]}));
+ table.update(next);table.goToPage(1);table.destroy();
+ assert.equal(root.children.length,0);handles.push(table);
+}
+sourceTableScenario();
 for(const {call,args} of stale)call(...args);
 for(let i=0;i<16;i++){
  await new Promise(resolve=>setImmediate(resolve));globalThis.gc();

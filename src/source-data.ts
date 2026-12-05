@@ -62,8 +62,10 @@ function immutableData(data:SeriesData):ColumnarData {
   }
   return new ColumnarData(size?{x,y,size}:{x,y});
 }
+const nativeSources=new WeakSet<SourceData>();
+function owned(source:SourceData):SourceData {nativeSources.add(source);return Object.freeze(source);}
 function cartesian(entries:readonly SeriesEntry[],length:number):SourceData {
-  return Object.freeze({coordinateSystem:'cartesian' as const,length,at(index:number):CartesianSourceRow|undefined{
+  return owned({coordinateSystem:'cartesian' as const,length,at(index:number):CartesianSourceRow|undefined{
     if(!Number.isSafeInteger(index)||index<0||index>=length)return undefined;
     let lo=0,hi=entries.length;
     while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(entries[mid]!.end<=index)lo=mid+1;else hi=mid;}
@@ -73,7 +75,7 @@ function cartesian(entries:readonly SeriesEntry[],length:number):SourceData {
   }});
 }
 function radial(rows:readonly RadialSourceRow[]):SourceData {
-  return Object.freeze({coordinateSystem:'radial' as const,length:rows.length,at(index:number){
+  return owned({coordinateSystem:'radial' as const,length:rows.length,at(index:number){
     return Number.isSafeInteger(index)&&index>=0&&index<rows.length?rows[index]:undefined;
   }});
 }
@@ -111,6 +113,25 @@ export function createSourceData(spec:Pick<ChartSpec,'series'|'hiddenIds'>|Pick<
   return radial(Object.freeze(data.map((row,index)=>Object.freeze({kind:'radial' as const,...row,index,visible:!hidden.has(row.id)}))));
 }
 
+/** Validate a structural adapter's actual observed values before exposing
+ * them to table/CSV consumers. Native immutable sources need no duplicate
+ * scalar copy or per-row validation. */
+export function readSourceRow(data:SourceData,i:number,kind:SourceData['coordinateSystem']):SourceRow {
+  const row=data.at(i);
+  if(!row||row.kind!==kind)throw new TypeError('Invalid source row');
+  if(nativeSources.has(data))return row;
+  const {id,label,visible,index}=row;
+  nonempty(id);
+  if(typeof label!=='string'||typeof visible!=='boolean'||!Number.isSafeInteger(index)||index<0||index>=Number.MAX_SAFE_INTEGER)throw new TypeError('Invalid source row metadata');
+  if(row.kind==='cartesian'){
+    const {x,y,size}=row.point;
+    if(!Number.isFinite(x)||(y!==null&&!Number.isFinite(y))||(size!==undefined&&!Number.isFinite(size)))throw new RangeError('Invalid source point');
+    return {kind:'cartesian',id,label,visible,index,point:size===undefined?{x,y}:{x,y,size}};
+  }
+  const value=row.value;
+  if(!Number.isFinite(value)||value<0)throw new RangeError('Invalid radial source value');
+  return {kind:'radial',id,label,visible,index,value};
+}
 export interface SourceCsvOptions {
   /** Text cells that could be interpreted as spreadsheet formulas are
    * prefixed with an apostrophe by default. Raw mode preserves text exactly. */
@@ -142,8 +163,7 @@ function* csvRecords(data:SourceData,kind:SourceData['coordinateSystem'],length:
   yield kind==='cartesian'?'series_id,series_label,visible,source_index,x,y,size\r\n':'datum_id,datum_label,visible,source_index,value\r\n';
   let chunk:string[]=[];
   for(let i=0;i<length;i++){
-    const row=data.at(i);
-    if(!row||row.kind!==kind)throw new Error('Invalid source row during export');
+    const row=readSourceRow(data,i,kind);
     const prefix=csvText(row.id,protect)+','+csvText(row.label,protect)+','+String(row.visible)+','+row.index+',';
     chunk.push(prefix+(row.kind==='cartesian'?[numeric(row.point.x),numeric(row.point.y),numeric(row.point.size)].join(','):numeric(row.value))+'\r\n');
     if(chunk.length===rows){yield chunk.join('');chunk=[];}

@@ -69,3 +69,11 @@ test('CSV preserves numeric data and escapes delimiters, newlines and formulas, 
  for(const v of [0,4097,1.5,NaN,Infinity,null])assert.throws(()=>sourceCsv(data,{rowsPerChunk:v}),/chunk row count/);
  assert.throws(()=>sourceCsv(data,{formulaProtection:null}),/formula protection/);
 });
+
+test('CSV rejects malformed structural row metadata and nonnumeric formula-like values',()=>{
+ const good={kind:'cartesian',id:'a',label:'A',visible:true,index:0,point:{x:1,y:2}};
+ for(const row of [{...good,index:'=1+1'},{...good,visible:'true,=1'},{...good,point:{x:'=1',y:2}},{...good,point:{x:1,y:Infinity}},{...good,label:4}]){
+  const data={coordinateSystem:'cartesian',length:1,at(){return row;}};
+  const chunks=sourceCsv(data);chunks.next();assert.throws(()=>chunks.next(),/Invalid source|nonempty/);
+ }
+});
