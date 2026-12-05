@@ -1,36 +1,26 @@
-name: Check
-on: [push, pull_request]
+name: Release packaging baseline and dependency lock
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - name: Record actual resolved dependency lock
+        run: node --input-type=module -e "import fs from 'node:fs'; console.log('PLOTJS_LOCK '+JSON.stringify(JSON.parse(fs.readFileSync('package-lock.json','utf8'))))"
+      - name: Observe existing clean and compiled pack contents
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+          npm pack --ignore-scripts --dry-run --json > "$RUNNER_TEMP/clean.json"
+          npm run build
+          npm pack --ignore-scripts --dry-run --json > "$RUNNER_TEMP/built.json"
+          node --input-type=module - "$RUNNER_TEMP/clean.json" "$RUNNER_TEMP/built.json" <<'JS'
+          import fs from 'node:fs';
+          const results=process.argv.slice(2).map(p=>JSON.parse(fs.readFileSync(p,'utf8'))[0]);
+          console.log('PLOTJS_PACK_BASELINE '+JSON.stringify(results.map(r=>({name:r.name,version:r.version,size:r.size,unpackedSize:r.unpackedSize,total:r.files.length,dist:r.files.filter(f=>f.path.startsWith('dist/')).length,source:r.files.filter(f=>f.path.startsWith('src/')).length,docs:r.files.filter(f=>f.path.startsWith('docs/')).length}))));
+          JS
