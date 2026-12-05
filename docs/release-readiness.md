@@ -40,4 +40,4 @@ Before publication: explicitly decide the package name and registry access, remo
 
 ## Latest verified candidate
 
-Alpha.69 passes ordinary tests and the independent installed-package gate (Node 22/24), the full configured extended matrix and the complete three-engine demo control. The verified private distributable is suitable for internal evaluation and integration of the implemented features. It has not been declared stable; prior performance limitations and accessibility gaps remain. See the alpha.69 entry in [verification](verification.md) for precise run IDs, archive metrics and verification scope.
+Alpha.70 passes 563 tests on each Node 22/24, the installed-package gate, the complete extended matrix and three-engine demo/keyboard controls. The verified private distributable is suitable for internal evaluation and integration of the implemented features. It has not been declared stable; prior performance limitations and accessibility gaps remain. See the alpha.70 entry in [verification](verification.md) for precise run IDs, archive metrics and verification scope.

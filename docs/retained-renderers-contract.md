@@ -75,3 +75,5 @@ A chunked disk mark now promotes to one full cached Path2D only after two consec
 ### SVG diagnostic result (alpha.68)
 
 The disposable-worktree phase profiler measures inclusive model, serializer, native d assignment, preparation, commit and layout times. Native d parsing/layout dominates retained serialization in measured dense Scatter and Area workloads. The experimental live-node mutation did not offer a sufficient repeatable benefit to justify changing observable DOM identity or the detached-preparation contract. Production SVG still replaces changed path nodes. No SVG approximation or default behavior change is introduced.
+
+Alpha.70 extends the sustained browser retention harness to mount the optional datum navigator during every long-lived frame and all lifecycle churn cases, with occasional last-record navigation. Its fixed DOM element tree and terminal cleanup are verified alongside existing renderer parity and resource ownership. The fixture intentionally retains an additional controller per chart; earlier fixture memory measurements are not directly comparable.
