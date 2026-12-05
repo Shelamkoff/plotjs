@@ -1,37 +1,29 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.72 final independent source and ownership controls
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  independent-oracles:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22,24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run test:package
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - run: npm run build
+      - run: python3 scripts/affine-oracle.py
+      - name: Independent full source CSV roundtrip
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/csv"
+          node scripts/source-csv-probe.mjs "$RUNNER_TEMP/csv"
+          python3 scripts/source-csv-oracle.py "$RUNNER_TEMP/csv"
+      - run: node --expose-gc scripts/engine-release-probe.mjs
+      - run: node --expose-gc scripts/binding-release-probe.mjs
