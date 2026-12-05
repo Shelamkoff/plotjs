@@ -1,6 +1,6 @@
 # Decimal linear tick policy (alpha.73)
 
-The public pure helper `niceLinearTicks(domain, count = 5)` produces numeric ticks within a finite ascending linear domain. The existing `LinearScale.ticks` and `NumericScale` contract are unchanged. `AxisSpec.tickMode` and the shared axis-label options accept `'even' | 'nice'`; undefined uses the previous tick behavior. Explicit even mode also preserves existing log, time and category behavior. Nice mode on a non-linear axis and unknown modes are rejected. The helper uses the same domain and tick count validation as LinearScale (integer 2..1000).
+The public pure helper `niceLinearTicks(domain, count = 5)` produces numeric ticks within a finite ascending linear domain. The existing `LinearScale.ticks` and `NumericScale` contract are unchanged. `AxisSpec.tickMode` and the shared axis-label options accept `'even' | 'nice'` in alpha.73 (alpha.74 adds [calendar mode](calendar-ticks-contract.md)); undefined uses the previous tick behavior. Explicit even mode also preserves existing log, time and category behavior. Nice mode on a non-linear axis and unknown modes are rejected. The helper uses the same domain and tick count validation as LinearScale (integer 2..1000).
 
 ## Grid selection
 

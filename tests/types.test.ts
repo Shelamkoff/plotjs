@@ -224,3 +224,11 @@ buildScene({...cart,xAxis:{tickMode:'nice'},yAxes:[{id:'decimal',tickMode:'nice'
 buildScene({...cart,xAxis:{tickMode:'auto'}});
 // @ts-expect-error tick values are read-only
 decimalTicks.push(1);
+
+import {calendarTimeTicks} from 'plotjs';
+const utcCalendarTicks:readonly number[]=calendarTimeTicks([0,86400000],5);
+buildScene({...cart,xAxis:{scale:'time',tickMode:'calendar'},yAxes:[{id:'timestamp',scale:'time',tickMode:'calendar'}]});
+// @ts-expect-error timestamps must be numeric
+calendarTimeTicks(['2024-01-01','2024-02-01']);
+// @ts-expect-error tick values are read-only
+utcCalendarTicks.push(1);

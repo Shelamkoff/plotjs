@@ -657,3 +657,12 @@ Verification:
 - Final ordinary check 47517520319 covers the last adapter discriminant regression, strict type consumers, installed package and Chromium smoke. Final full extended matrix was run before that narrowly scoped adapter change; independent CSV/ownership and ordinary CI were repeated afterward. The long-lived Chromium retention fixture still exercises navigator/highlight and renderers, not sustained source-table publication. Source-table ownership is tested independently in the V8 binding release probe. Manual screen reader and broader device/RTL testing remain unverified.
 
 Reproduce the independent CSV roundtrip with npm ci, npm run build, mkdir -p /tmp/plotjs-csv, node scripts/source-csv-probe.mjs /tmp/plotjs-csv, python3 scripts/source-csv-oracle.py /tmp/plotjs-csv. The extended workflow performs this in a runner temporary directory. No npm publication, stable-release designation or WCAG certification. The public additions do not change existing renderer/engine interfaces. Remaining priorities: independent review of new public contracts, actual assistive-technology testing, stable API compatibility policy, naming/publication decisions, and known dense SVG performance limitations.
+
+
+# Integrated alpha.73 decimal linear ticks
+
+Commit 3cb0b1d7651e32b3cd0a7e5e4d326ebf1909debb adds opt-in bounded decimal linear tick grids without changing domains or geometry. Initial ordinary workflow 47519472419 passed all 593 unit tests but failed the exact runtime export allowlist, which was corrected before integration. Final ordinary workflow 47519598751 passed both Node 22 and 24, strict TypeScript, 593 tests, installed package checks (44 runtime exports, four entry points, three type consumers) and Chromium smoke including Canvas/SVG nice-tick parity. Unit coverage includes 3,000 seeded arbitrary binary64 endpoint draws. No full extended matrix or separate performance benchmark was run for alpha.73.
+
+# Alpha.74 UTC calendar ticks
+
+See [the calendar contract](calendar-ticks-contract.md) for the deterministic selection policy, supported intervals and fallback. The implementation uses exact fixed-grid ordinal counting and Gregorian month/year boundaries, with no change to default time ticks or geometry. The test suite includes an independently calculated Gregorian civil-day oracle across signed and extended years, seeded Date-range cases and real browser parity. Verification results are tracked by the CI workflow for the candidate.

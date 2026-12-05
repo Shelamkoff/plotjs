@@ -40,7 +40,7 @@ const chart = createChart(canvas, {
 // chart.destroy();        // Releases chart-owned scene, leaves canvas in the DOM
 ```
 
-Set the CSS dimensions of the canvas separately. The chart owns its Canvas drawing context; do not interleave unrelated drawing. The renderer uses concrete Canvas-compatible CSS colors. Invalid chart data fails before rendering; a drawing failure can leave partial pixels. The pure API (`buildScene`, `LinearScale`, `extent`) can be used without a DOM. Scale mapping is inclusive-domain only; it rejects out-of-range values. Linear/time ticks are evenly subdivided, log ticks are geometric, and category ticks are sampled by index. Opt-in decimal 1/2/5 linear ticks are available via `tickMode: 'nice'` or the headless `niceLinearTicks(domain, count)` helper; automatic label collision detection remains deferred. `null` means a gap, never zero; no silent sorting, smoothing or downsampling. Values use binary64, not arbitrary precision. Custom series builders must honor the render mark contract; the scene takes a defensive copy of their coordinate buffers. Genuine native definitions transfer freshly allocated coordinate buffers directly to the scene after validation; this includes composed bars and does not expose source columns. See [native buffer ownership](docs/native-buffer-contract.md). `chart.getScene()` returns a detached snapshot and copies its geometry, so avoid calling it on every animation frame. See [the alpha contracts](docs/alpha-contract.md) and [the roadmap](docs/specification.md).
+Set the CSS dimensions of the canvas separately. The chart owns its Canvas drawing context; do not interleave unrelated drawing. The renderer uses concrete Canvas-compatible CSS colors. Invalid chart data fails before rendering; a drawing failure can leave partial pixels. The pure API (`buildScene`, `LinearScale`, `extent`) can be used without a DOM. Scale mapping is inclusive-domain only; it rejects out-of-range values. By default linear/time ticks are evenly subdivided, log ticks are geometric, and category ticks are sampled by index. Opt-in decimal 1/2/5 linear ticks are available via `tickMode: 'nice'` or the headless `niceLinearTicks(domain, count)` helper; UTC calendar ticks are available via `tickMode: 'calendar'` on time axes or `calendarTimeTicks(domain, count)`. Automatic label collision detection remains deferred. `null` means a gap, never zero; no silent sorting, smoothing or downsampling. Values use binary64, not arbitrary precision. Custom series builders must honor the render mark contract; the scene takes a defensive copy of their coordinate buffers. Genuine native definitions transfer freshly allocated coordinate buffers directly to the scene after validation; this includes composed bars and does not expose source columns. See [native buffer ownership](docs/native-buffer-contract.md). `chart.getScene()` returns a detached snapshot and copies its geometry, so avoid calling it on every animation frame. See [the alpha contracts](docs/alpha-contract.md) and [the roadmap](docs/specification.md).
 
 ## Extensibility
 
@@ -50,7 +50,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, bounded streaming ingestion with immutable publication, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, automatic on-chart focus/panning and manual assistive-technology conformance review, Canvas incremental rasterization and raster-layer caching, adapters for frameworks. Real Chromium load benchmarks and pinned Chromium/Firefox/WebKit smoke checks are implemented; see [verification](docs/verification.md) for measured workloads and versions. No universal frame-rate guarantee. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, local-zone calendar ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, automatic on-chart focus/panning and manual assistive-technology conformance review, Canvas incremental rasterization and raster-layer caching, adapters for frameworks. Real Chromium load benchmarks and pinned Chromium/Firefox/WebKit smoke checks are implemented; see [verification](docs/verification.md) for measured workloads and versions. No universal frame-rate guarantee. Not published to npm.
 
 ## Decimal linear ticks
 
@@ -64,6 +64,19 @@ const xAxis = { domain: [0, 10] as const, viewport: [1.1, 8.9] as const,
 ```
 
 The optional mode uses a decimal grid, keeps the full domain and viewport unchanged, and treats `ticks` as a maximum rather than a required count. The default `even` mode preserves existing endpoint-inclusive linear ticks, geometric log ticks and the existing time/category policies. Nice mode is linear-only; if fewer than two distinct grid values fit, it uses evenly subdivided ticks. See [the numeric tick contract](docs/nice-ticks-contract.md).
+
+## UTC calendar ticks
+
+```ts
+import { calendarTimeTicks } from 'plotjs';
+
+const jan = Date.UTC(2024, 0, 1), apr = Date.UTC(2024, 3, 1);
+calendarTimeTicks([jan, apr], 4); // UTC Jan 1, Feb 1, Mar 1, Apr 1
+const xAxis = { scale: 'time' as const, domain: [jan, apr] as const,
+  ticks: 4, tickMode: 'calendar' as const };
+```
+
+The optional UTC policy selects the finest supported grid with 2..ticks boundaries in the visible domain; it supports subday intervals, days, Monday-based weeks, months, quarters and years, with actual Gregorian month/year lengths. It leaves the domain and data unchanged. If no qualifying grid exists, ordinary integral time ticks are used. Labels default to UTC ISO timestamps; custom formatters can select a locale, but do not change the UTC grid. See [the calendar contract](docs/calendar-ticks-contract.md).
 
 ## Additional chart types
 

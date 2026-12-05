@@ -1,6 +1,6 @@
 import {validateSampling} from './sampling.js';
 import {ColumnarData,columnarSummary} from './data.js';
-import { extent, niceLinearTicks, validateEpoch, validateTickCount } from './scales.js';
+import { extent, niceLinearTicks, calendarTimeTicks, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
@@ -23,7 +23,7 @@ import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'; readonly format?: (value: number) => string }
+interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'|'calendar'; readonly format?: (value: number) => string }
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds; readonly viewport?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never; readonly viewport?: Bounds }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
@@ -97,10 +97,11 @@ function axisTicks(scale:NumericScale,spec:AxisLabels,values:readonly number[],d
   for(const label of labels) if(typeof label!=='string') throw new TypeError('Axis formatter must return a string');
   return Object.freeze(values.map((value,i)=>Object.freeze({value,position:scale.map(value),label:labels[i]!})));
 }
-function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice' {
+function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice'|'calendar' {
   const {tickMode:mode='even'}=spec;
-  if(mode!=='even'&&mode!=='nice')throw new TypeError('Unknown tick mode');
+  if(mode!=='even'&&mode!=='nice'&&mode!=='calendar')throw new TypeError('Unknown tick mode');
   if(mode==='nice'&&kind!=='linear')throw new TypeError('Nice ticks require a linear axis');
+  if(mode==='calendar'&&kind!=='time')throw new TypeError('Calendar ticks require a time axis');
   return mode;
 }
 function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
@@ -128,7 +129,7 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{sca
   }
   const {scale,view}=resolveAxisView(kind,domain,range,spec.viewport);
   const count=spec.ticks??5;
-  const tickValues=mode==='nice'?niceLinearTicks(scale.domain,count):scale.ticks(count);
+  const tickValues=mode==='nice'?niceLinearTicks(scale.domain,count):mode==='calendar'?calendarTimeTicks(scale.domain,count):scale.ticks(count);
   const ticks=axisTicks(scale,spec,tickValues,kind==='time'?v=>new Date(v).toISOString():defaultFormat);
   return {scale,ticks,view};
 }

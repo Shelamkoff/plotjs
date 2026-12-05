@@ -184,3 +184,57 @@ export class TimeScale implements NumericScale {
     return result;
   }
 }
+
+
+const DAY_MS=86_400_000;
+// Fixed UTC durations, aligned to the epoch except Monday-based weeks.
+const CLOCK_STEPS=[
+  1,2,5,10,20,50,100,200,500,
+  1_000,2_000,5_000,10_000,15_000,30_000,
+  60_000,120_000,300_000,600_000,900_000,1_800_000,
+  3_600_000,7_200_000,10_800_000,21_600_000,43_200_000,
+  DAY_MS,2*DAY_MS,7*DAY_MS,14*DAY_MS,
+] as const;
+const MONTH_STEPS=[
+  1,2,3,6,12,24,60,120,240,600,1_200,2_400,6_000,12_000,
+  24_000,60_000,120_000,240_000,600_000,1_200_000,2_400_000,
+  6_000_000,12_000_000,
+] as const;
+
+/** UTC calendar grid, preserving the original time domain. Count is an
+ * upper bound. Choose the finest supported grid with at least two ticks,
+ * falling back to ordinary integral TimeScale ticks if none qualifies. */
+export function calendarTimeTicks(domain:Bounds,count=5):readonly number[] {
+  validateTickCount(count);
+  const scale=new TimeScale(domain,[0,1]),[a,b]=scale.domain;
+  // The full Date span can exceed Number.MAX_SAFE_INTEGER even though
+  // every individual epoch value is an exact safe integer.
+  const lo=BigInt(a),hi=BigInt(b),max=BigInt(count);
+  for(const duration of CLOCK_STEPS){
+    const step=BigInt(duration),anchor=duration>=7*DAY_MS?BigInt(4*DAY_MS):0n;
+    const first=-floorDiv(anchor-lo,step),last=floorDiv(hi-anchor,step),n=last-first+1n;
+    if(n<2n||n>max)continue;
+    const ticks:number[]=[];
+    for(let k=first;k<=last;k++)ticks.push(Number(anchor+k*step));
+    return ticks;
+  }
+  const start=new Date(a),end=new Date(b);
+  // Calendar month ordinals are small exact integers across the complete
+  // ECMAScript Date range. Use astronomical year numbering (year 0).
+  const startMonth=start.getUTCFullYear()*12+start.getUTCMonth();
+  const firstMonth=startMonth+(start.getUTCDate()===1&&a%DAY_MS===0?0:1);
+  const lastMonth=end.getUTCFullYear()*12+end.getUTCMonth();
+  for(const step of MONTH_STEPS){
+    const first=Math.ceil(firstMonth/step),last=Math.floor(lastMonth/step),n=last-first+1;
+    if(n<2||n>count)continue;
+    const ticks:number[]=[],date=new Date(0);
+    for(let k=first;k<=last;k++){
+      const ordinal=k*step,year=Math.floor(ordinal/12),month=ordinal-year*12;
+      // Date.UTC treats years 0..99 as 1900..1999. setUTCFullYear
+      // does not. Construct only boundaries already inside the domain.
+      ticks.push(date.setUTCFullYear(year,month,1));
+    }
+    return ticks;
+  }
+  return scale.ticks(count);
+}

@@ -34,6 +34,11 @@ try {
  const niceScene=chart.getScene();
  check(niceScene.xTicks.map(t=>t.value).join(',')==='2,4,6,8','Canvas nice linear viewport ticks');
  check(niceScene.yTicks.map(t=>t.value).join(',')==='0,0.5,1,1.5,2','Canvas decimal grid');
+ const jan=Date.UTC(2024,0,1),apr=Date.UTC(2024,3,1);
+ const calendarSpec={...config,series:[{id:'calendar',kind:'line',data:[{x:jan,y:1},{x:apr,y:2}]}],xAxis:{scale:'time',domain:[jan,apr],tickMode:'calendar',ticks:4}};
+ chart.update(calendarSpec);
+ const calendarScene=chart.getScene(),calendarLabels=['2024-01-01T00:00:00.000Z','2024-02-01T00:00:00.000Z','2024-03-01T00:00:00.000Z','2024-04-01T00:00:00.000Z'];
+ check(JSON.stringify(calendarScene.xTicks.map(t=>t.label))===JSON.stringify(calendarLabels),'Canvas UTC calendar ticks');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -54,6 +59,10 @@ try {
  const niceSvg=multiSvg.getScene();
  check(JSON.stringify(niceSvg.xTicks)===JSON.stringify(niceScene.xTicks)&&JSON.stringify(niceSvg.yTicks)===JSON.stringify(niceScene.yTicks),'SVG/Canvas nice tick parity');
  check([...svg.querySelectorAll('text')].some(node=>node.textContent==='1.5'),'SVG decimal label');
+ multiSvg.update(calendarSpec);
+ const calendarSvg=multiSvg.getScene();
+ check(JSON.stringify(calendarSvg.xTicks)===JSON.stringify(calendarScene.xTicks),'SVG/Canvas calendar tick parity');
+ for(const label of calendarLabels)check([...svg.querySelectorAll('text')].some(node=>node.textContent===label),'SVG UTC calendar label '+label);
  multiSvg.destroy();
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);
