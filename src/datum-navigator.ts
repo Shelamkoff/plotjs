@@ -1,0 +1,172 @@
+import type {InspectableChart,ChartFrame} from './engine.js';
+import type {HitTarget} from './hit.js';
+
+/** The navigator reads committed hit records, not a copied scene or the
+ * nearest spatial hit. Structural adapters may implement this contract. */
+export type DatumInspectionChart=Pick<InspectableChart,'getFrame'|'on'|'getHitTargetCount'|'getHitTargetAt'>;
+export interface DatumNavigatorLabels {
+  readonly title:string;readonly instructions:string;readonly details:string;readonly position:string;
+  readonly first:string;readonly previous:string;readonly next:string;readonly last:string;
+  readonly jump:string;readonly go:string;readonly empty:string;readonly unavailable:string;readonly invalid:string;
+  readonly series:string;readonly datum:string;readonly row:string;readonly x:string;readonly y:string;readonly size:string;readonly value:string;
+}
+export interface DatumNavigatorOptions {readonly labels?:Partial<DatumNavigatorLabels>}
+export interface DatumNavigator {
+  /** Current zero-based ordinal; undefined if no data can be inspected. */
+  getIndex():number|undefined;
+  /** Navigate to a valid ordinal. Reject invalid or unavailable indices. */
+  goTo(index:number):void;
+  destroy():void;
+}
+const defaults:DatumNavigatorLabels=Object.freeze({
+  title:'Chart data',instructions:'Focus this panel and use Left, Right, Home, End, Page Up or Page Down. Use the buttons or enter a position to navigate directly. Only the current chart hit targets are listed, not every source row.',
+  details:'Datum details',position:'Position',first:'First',previous:'Previous',next:'Next',last:'Last',
+  jump:'Go to position',go:'Go',empty:'No inspectable data.',unavailable:'Hit testing is disabled.',invalid:'Enter a whole number within the displayed range.',
+  series:'Series',datum:'Datum',row:'Source row',x:'X',y:'Y',size:'Size',value:'Value'
+});
+const fields=['series','datum','row','x','y','size','value'] as const;
+type Field=typeof fields[number];
+type Action='first'|'previous'|'next'|'last'|'go';
+interface Row {readonly tr:HTMLTableRowElement;readonly value:HTMLTableCellElement}
+interface NavigatorNodes {
+  readonly section:HTMLElement;readonly position:HTMLParagraphElement;readonly table:HTMLTableElement;
+  readonly rows:Readonly<Record<Field,Row>>;readonly buttons:Readonly<Record<Action,HTMLButtonElement>>;
+  readonly input:HTMLInputElement;readonly status:HTMLParagraphElement;
+}
+interface Owner {readonly chart:DatumInspectionChart;readonly root:HTMLElement;readonly labels:DatumNavigatorLabels;readonly nodes:NavigatorNodes}
+function labelsOf(input:Partial<DatumNavigatorLabels>|undefined):DatumNavigatorLabels {
+  if(input!==undefined&&(input===null||typeof input!=='object'))throw new TypeError('Invalid datum navigator labels');
+  const result={...defaults};
+  for(const key of Object.keys(defaults) as (keyof DatumNavigatorLabels)[]){
+    const value=input?.[key];
+    if(value!==undefined){
+      if(typeof value!=='string'||value.trim()==='')throw new TypeError('Invalid datum navigator label: '+key);
+      result[key]=value;
+    }
+  }
+  return Object.freeze(result);
+}
+function text(node:Node,value:string):void {if(node.textContent!==value)node.textContent=value;}
+function set(node:Element,key:string,value:string):void {if(node.getAttribute(key)!==value)node.setAttribute(key,value);}
+function number(value:number|null):string {return value===null?'—':Object.is(value,-0)?'-0':String(value);}
+function named(id:string,label:string|undefined):string {return label!==undefined&&label!==id?label+' ('+id+')':id;}
+function valuesOf(hit:HitTarget,frame:ChartFrame):Partial<Record<Field,string>> {
+  const s=hit.source;
+  if(s.kind==='radial')return {datum:named(s.datum.id,s.datum.label),row:String(s.datumIndex+1),value:number(s.datum.value)};
+  return {series:named(s.seriesId,frame.legend.find(item=>item.id===s.seriesId)?.label),row:String(s.pointIndex+1),x:number(s.point.x),y:number(s.point.y),...(s.point.size!==undefined?{size:number(s.point.size)}:{})};
+}
+function nodesOf(doc:Document,labels:DatumNavigatorLabels):NavigatorNodes {
+  const section=doc.createElement('section'),heading=doc.createElement('h2'),instructions=doc.createElement('p'),position=doc.createElement('p');
+  section.tabIndex=0;
+  section.setAttribute('data-plotjs-role','datum-navigator');section.setAttribute('aria-label',labels.title);
+  heading.textContent=labels.title;instructions.textContent=labels.instructions;position.setAttribute('data-plotjs-role','datum-position');
+  const controls=doc.createElement('div'),jump=doc.createElement('label'),input=doc.createElement('input');
+  controls.setAttribute('role','group');controls.setAttribute('aria-label',labels.position);
+  input.type='number';input.min='1';input.step='1';input.setAttribute('data-plotjs-role','datum-jump');
+  jump.append(doc.createTextNode(labels.jump+' '),input);
+  function button(action:Action):HTMLButtonElement {
+    const node=doc.createElement('button');node.type='button';node.textContent=labels[action];node.setAttribute('data-plotjs-action',action);return node;
+  }
+  const buttons={first:button('first'),previous:button('previous'),next:button('next'),last:button('last'),go:button('go')};
+  controls.append(buttons.first,buttons.previous,buttons.next,buttons.last,jump,buttons.go);
+  const table=doc.createElement('table'),caption=doc.createElement('caption'),body=doc.createElement('tbody');
+  caption.textContent=labels.details;table.append(caption,body);
+  const makeRow=(key:Field):Row=>{
+    const tr=doc.createElement('tr'),heading=doc.createElement('th'),value=doc.createElement('td');
+    tr.setAttribute('data-plotjs-field',key);heading.scope='row';heading.textContent=labels[key];tr.append(heading,value);body.append(tr);return {tr,value};
+  };
+  const rows=Object.fromEntries(fields.map(key=>[key,makeRow(key)])) as Record<Field,Row>;
+  const status=doc.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-atomic','true');status.setAttribute('data-plotjs-role','datum-status');
+  section.append(heading,instructions,position,controls,table,status);
+  return {section,position,table,rows,buttons,input,status};
+}
+function errorsOf(cleanups:(()=>void)[],remove:()=>void):unknown[] {
+  const errors:unknown[]=[];
+  for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}
+  try{remove();}catch(error){errors.push(error);}
+  return errors;
+}
+/** Optional, renderer-independent HTML controls. Does not change the chart
+ * target, focus, data, viewport or renderer; owns only its appended panel. */
+export function mountDatumNavigator(chart:DatumInspectionChart,root:HTMLElement,options:DatumNavigatorOptions={}):DatumNavigator {
+  if(typeof chart.getHitTargetCount!=='function'||typeof chart.getHitTargetAt!=='function')throw new TypeError('Chart does not support indexed datum inspection');
+  const labels=labelsOf(options.labels);
+  return bind({chart,root,labels,nodes:nodesOf(root.ownerDocument,labels)});
+}
+function bind(owner:Owner|undefined):DatumNavigator {
+  const cleanups:(()=>void)[]=[];
+  let index:number|undefined,count=0;
+  function active():Owner {if(!owner)throw new Error('Datum navigator has been destroyed');return owner;}
+  function show(request:number|undefined,announce:boolean,strict=false):void {
+    const owned=active(),{chart,labels,nodes}=owned,frame=chart.getFrame();
+    const available=frame.hitTesting,n=available?chart.getHitTargetCount():0;
+    if(!Number.isSafeInteger(n)||n<0)throw new RangeError('Invalid datum inspection count');
+    if(strict&&(!Number.isSafeInteger(request)||request!<0||request!>=n))throw new RangeError('Datum ordinal outside current range');
+    const next=n===0?undefined:Math.min(n-1,Math.max(0,request??index??0));
+    const hit=next===undefined?undefined:chart.getHitTargetAt(next);
+    if(next!==undefined&&!hit)throw new Error('Datum inspection changed during read');
+    const values=hit?valuesOf(hit,frame):{};
+    if(owner!==owned||chart.getFrame()!==frame)return;
+    const position=next===undefined?(available?labels.empty:labels.unavailable):labels.position+': '+(next+1)+' / '+n;
+    text(nodes.position,position);
+    nodes.table.hidden=next===undefined;
+    for(const key of fields){
+      const row=nodes.rows[key],value=values[key];row.tr.hidden=value===undefined;text(row.value,value??'');
+    }
+    const atStart=next===undefined||next===0,atEnd=next===undefined||next===n-1;
+    set(nodes.buttons.first,'aria-disabled',String(atStart));set(nodes.buttons.previous,'aria-disabled',String(atStart));
+    set(nodes.buttons.next,'aria-disabled',String(atEnd));set(nodes.buttons.last,'aria-disabled',String(atEnd));set(nodes.buttons.go,'aria-disabled',String(next===undefined));
+    nodes.input.max=String(n);nodes.input.readOnly=next===undefined;set(nodes.input,'aria-disabled',String(next===undefined));
+    // Preserve a draft typed into the jump input across automatic frames.
+    if(announce||next===undefined||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=next===undefined?'':String(next+1);
+    // Streaming updates must not generate a live-region announcement
+    // for every new frame. Announce only a deliberate navigation action.
+    text(nodes.status,announce?[position,...fields.flatMap(key=>values[key]===undefined?[]:[labels[key]+': '+values[key]])].join('. '):'');
+    index=next;count=n;
+  }
+  function refresh():void {if(owner)show(index,false);}
+  function navigate(action:Action):void {
+    if(!owner)return;
+    if(action==='go'){
+      if(count===0)return;
+      const requested=owner.nodes.input.valueAsNumber-1;
+      if(!Number.isSafeInteger(requested)||requested<0||requested>=count){text(owner.nodes.status,owner.labels.invalid);return;}
+      show(requested,true,true);return;
+    }
+    if(index===undefined)return;
+    const next=action==='first'?0:action==='last'?count-1:action==='next'?Math.min(count-1,index+1):Math.max(0,index-1);
+    if(next!==index)show(next,true);
+  }
+  function keydown(event:Event):void {
+    const owned=owner;if(!owned)return;
+    const e=event as KeyboardEvent;
+    if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(e.target===owned.nodes.input&&e.key==='Enter'){e.preventDefault();navigate('go');return;}
+    // Never intercept arrow keys of controls, unrelated elements or a
+    // surrounding chart. The dedicated panel itself must have focus.
+    if(e.target!==owned.nodes.section||index===undefined)return;
+    const next=e.key==='Home'?0:e.key==='End'?count-1:e.key==='ArrowLeft'?index-1:e.key==='ArrowRight'?index+1:e.key==='PageUp'?index-10:e.key==='PageDown'?index+10:undefined;
+    if(next===undefined)return;
+    e.preventDefault();
+    const clamped=Math.min(count-1,Math.max(0,next));
+    if(clamped!==index)show(clamped,true);
+  }
+  function destroy():void {
+    const owned=owner;if(!owned)return;
+    owner=undefined;index=undefined;count=0;
+    const errors=errorsOf(cleanups,()=>owned.nodes.section.remove());
+    if(errors.length)throw new AggregateError(errors,'Datum navigator cleanup failed');
+  }
+  function listen(node:EventTarget,type:string,listener:EventListener):void {
+    node.addEventListener(type,listener);cleanups.push(()=>node.removeEventListener(type,listener));
+  }
+  try{
+    const {chart,root,nodes}=owner!;
+    refresh();
+    cleanups.push(chart.on('update',refresh),chart.on('destroy',destroy));
+    for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',()=>navigate(action));
+    listen(nodes.section,'keydown',keydown);
+    root.append(nodes.section);
+  }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum navigator initialization and cleanup failed');}throw error;}
+  return Object.freeze({getIndex(){active();return index;},goTo(i:number){show(i,true,true);},destroy});
+}

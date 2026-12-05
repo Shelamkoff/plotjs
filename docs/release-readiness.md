@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.69, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.70, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -9,7 +9,7 @@ Status: 0.1.0-alpha.69, unpublished, ESM-only. This is the current scope index, 
 | `plotjs` | Numeric scales, immutable data, ring ingestion, data/visibility updates, chart engines, scene building, hit queries, themes, custom series registry, sampling and frame coalescing |
 | `plotjs/canvas` | Canvas 2D Cartesian/radial factories, standalone renderer and Canvas options |
 | `plotjs/svg` | SVG Cartesian/radial factories, standalone renderer and SVG options |
-| `plotjs/interaction` | Pointer mapping, hit-based events, overlay, controlled legend, viewport navigation and size observation |
+| `plotjs/interaction` | Pointer mapping, hit-based events, overlay, controlled legend, viewport navigation, size observation and keyboard datum inspection |
 
 Only these four package subpaths are public. TypeScript source files and source/declaration maps are distributed for inspection and debugging; they do not make internal functions part of the stable API. The core imports at runtime without a DOM and can be typechecked with an ES2022-only library environment. Browser adapters need DOM types and appropriate host capabilities; the default frame scheduler requires requestAnimationFrame/cancelAnimationFrame, or provide a custom scheduler. Node.js >=22 is the supported package environment; Node 22 and 24 and TypeScript 5.8.3 are the pinned verification targets. Browser compatibility is verified on specific engine versions, not every platform or browser version.
 
@@ -20,7 +20,7 @@ Only these four package subpaths are public. TypeScript source files and source/
 - Synchronous validated candidate construction, renderer ownership and committed-state failure handling. A host failure may change target pixels/DOM without committing the model. Observer errors occur after commit. Destroy is terminal, releases owned resources and leaves the last image. Do not mix external drawing or DOM mutation with active built-in charts.
 - Immutable columnar sources and bounded RingBuffer ingestion; snapshot copying and public scene materialization can be O(n). Native geometry and spatial indexes reuse proven immutable identities and FIFO transitions. No general sublinear publication guarantee. Grid and renderer budgets bound specific structures, not total process memory or arbitrary input sizes. Application code must limit untrusted data volume.
 - Canvas backing allocation is limited to 8192 per axis and 16,777,216 pixels. SVG path serialization stages bounded command arrays but must still construct the complete path text. Browser-native memory and rendering latency depend on the host. Dense full-domain charts can exceed frame budgets.
-- Optional browser controls and adapters are not a complete accessible charting system. No keyboard-driven datum navigation, screen-reader data table, automatic label collision handling, nice/calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL or framework-specific adapter is currently guaranteed. See the [roadmap](specification.md) for design targets.
+- Optional browser controls and adapters are not a complete accessible charting system. The optional keyboard datum navigator provides a native HTML details table for the current hit target, not a complete accessible source-data table or on-chart focus model. Automatic label collision handling, nice/calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL or framework-specific adapter is currently guaranteed. See the [roadmap](specification.md) for design targets.
 
 ## Normative contract index
 
@@ -28,7 +28,7 @@ Data and lifecycle: [baseline](alpha-contract.md), [columnar data](columnar-cont
 
 Geometry and axes: [scales and SVG](scale-svg-contract.md), [bar layouts](bar-layout-contract.md), [radial](radial-contract.md), [multiple axes](multiple-axes-contract.md), [viewports](viewport-contract.md), [sampling](sampling-contract.md), [culling](culling-contract.md), [visibility](visibility-contract.md).
 
-Interaction and rendering: [picking](interaction-contract.md), [overlay](overlay-contract.md), [retained renderers](retained-renderers-contract.md), [hit-grid policy](hit-cache-contract.md), [compact hits](compact-hit-contract.md).
+Interaction and rendering: [picking](interaction-contract.md), [overlay](overlay-contract.md), [datum navigation](datum-navigator-contract.md), [retained renderers](retained-renderers-contract.md), [hit-grid policy](hit-cache-contract.md), [compact hits](compact-hit-contract.md).
 
 Streaming and optimization: [columnar cache](columnar-cache-contract.md), [geometry cache](geometry-cache-contract.md), [ring summaries](ring-summary-contract.md), [stream geometry](stream-geometry-contract.md), [stream hits](stream-hit-contract.md), [Bubble](bubble-cache-contract.md), [performance history](performance-history.md).
 

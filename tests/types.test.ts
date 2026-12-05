@@ -163,3 +163,15 @@ inspection.getHitTargetAt('1');
 if(datum?.source.kind==='cartesian')datum.source.point.x=0;
 // @ts-expect-error existing structural Chart contract has not been extended
 oldChartContract.getHitTargetCount();
+
+import {mountDatumNavigator} from 'plotjs/interaction';
+import type {DatumNavigator,DatumInspectionChart,DatumNavigatorOptions} from 'plotjs/interaction';
+const inspectable:DatumInspectionChart=inspection;
+const datumOptions:DatumNavigatorOptions={labels:{title:'Measurements',next:'Next point'}};
+const navigator:DatumNavigator=mountDatumNavigator(inspectable,root,datumOptions);
+navigator.goTo(2);navigator.getIndex();navigator.destroy();
+mountDatumNavigator(svgRadial(svg,radial),root);
+// @ts-expect-error a generic structural Chart lacks indexed inspection
+mountDatumNavigator(oldChartContract,root);
+// @ts-expect-error label values are strings
+mountDatumNavigator(inspectable,root,{labels:{next:1}});

@@ -193,6 +193,22 @@ Chart updates hide the previous tooltip; destroying the chart removes all mounte
 Run `npm run benchmark:hit` to measure hit-enabled scene creation, index construction and warmed CPU-only queries separately. See [verification](docs/verification.md) for the actual measurements and limitations.
 
 
+## Keyboard datum inspection (opt-in)
+
+```ts
+import { createChart } from 'plotjs/canvas';
+import { mountDatumNavigator } from 'plotjs/interaction';
+
+const chart = createChart(canvas, { ...spec, hitTesting: true });
+const navigation = mountDatumNavigator(chart, document.querySelector<HTMLElement>('#data')!, {
+  labels: { title: 'Chart observations' },
+});
+// navigation.goTo(0); // zero-based hit-target ordinal
+// navigation.destroy(); // optional; chart.destroy() also detaches the panel
+```
+
+All built-in chart factories return an `InspectableChart` (a subtype of the existing `Chart`) with `getHitTargetCount()` and `getHitTargetAt(index)`. Indexed access reads committed hit records without copying the scene or constructing a spatial grid. The optional panel displays one record in a semantic table, with native navigation buttons, direct 1-based position entry and keyboard shortcuts when the panel itself has focus. Values come from the original point or radial datum, not inverse projection. Sampling, gaps, hidden series and zero/non-drawable marks follow the established hit-target contract; unsampled offscreen targets may still be listed. Updating preserves/clamps the ordinal, not a stable observation ID across FIFO eviction. Streaming updates do not announce every frame; explicit navigation uses a polite status message. Labels are customizable and text is inserted literally. This is a bounded, renderer-independent accessibility aid, not a full source-data export, on-chart focus model or accessibility conformance certification. See [the datum navigator contract](docs/datum-navigator-contract.md).
+
 ## Viewports, zoom, pan and responsive size
 
 A strict `domain` contains every visible input value and measured visible baseline/stack endpoint. An optional `viewport` selects a visible subinterval without removing data or changing stack accumulation. It is supported on all Cartesian axes, including named value axes. Category viewports use fractional index coordinates; time viewports use integral UTC milliseconds. With an explicit viewport the range spans the plot edge-to-edge. The renderers clip crossing geometry; the public visible scales remain strict, but builders may extrapolate within the full domain. See [the viewport contract](docs/viewport-contract.md).

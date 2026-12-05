@@ -220,3 +220,6 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
 
 export {attachViewportNavigation,observeChartSize} from './navigation.js';
 export type {ViewportNavigationOptions,ViewportRequest,SizeRequest,DomBinding} from './navigation.js';
+
+export {mountDatumNavigator} from './datum-navigator.js';
+export type {DatumInspectionChart,DatumNavigator,DatumNavigatorLabels,DatumNavigatorOptions} from './datum-navigator.js';
