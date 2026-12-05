@@ -120,6 +120,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
   function show(request:number|undefined,announce:boolean,strict=false):void {
     const owned=active(),token=++revision,{chart,labels,nodes}=owned,frame=chart.getFrame();
     const available=frame.hitTesting,n=available?chart.getHitTargetCount():0;
+    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
     if(!Number.isSafeInteger(n)||n<0)throw new RangeError('Invalid datum inspection count');
     if(strict&&(!Number.isSafeInteger(request)||request!<0||request!>=n))throw new RangeError('Datum ordinal outside current range');
     const next=n===0?undefined:Math.min(n-1,Math.max(0,request??index??0));
@@ -148,22 +149,33 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     if(owner!==owned||revision!==token)return;
     index=next;count=n;
     selection=next!==undefined&&hit?Object.freeze({index:next,count:n,frame,hit}):undefined;
-    // Observers always read the latest selection. Coalesce nested
-    // automatic refreshes into a follow-up notification, without emitting
-    // an obsolete selection payload or keeping a history of frames.
-    if(notifying)return;
-    const errors:unknown[]=[];
-    notifying=true;
-    try{
-      let observed:number;
-      do{
-        observed=revision;
-        errors.push(...events.emit('change',changedEvent));
-      }while(owner&&observed!==revision);
-    }finally{notifying=false;}
+    notifyChange();
+  }
+  function notifyChange():void {
+    // Change notifications contain no stale selection payload. An
+    // observer may update the chart, causing a nested automatic refresh.
+    // The engine guards its own update reentry; do not loop notifications
+    // until user code stops changing the chart. Public goTo is guarded
+    // throughout nested delivery.
+    const prior=notifying;notifying=true;
+    let errors:unknown[];
+    try{errors=events.emit('change',changedEvent);}finally{notifying=prior;}
     if(errors.length)throw new AggregateError(errors,'Datum selection committed; observers failed');
   }
-  function refresh():void {if(owner)show(index,false);}
+  function refresh():void {
+    const owned=owner;if(!owned)return;
+    try{show(index,false);}
+    catch(error){
+      // A committed chart frame can outlive a failed DOM panel update.
+      // Invalidate any obsolete record, including its decorative layers.
+      // An observer failure after successful selection commit is distinct.
+      if(owner===owned&&selection&&selection.frame!==owned.chart.getFrame()){
+        selection=undefined;index=undefined;count=0;
+        try{notifyChange();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum refresh and invalidation failed');}
+      }
+      throw error;
+    }
+  }
   function navigate(action:Action):void {
     if(!owner||notifying)return;
     if(action==='go'){
@@ -226,7 +238,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
       if(type!=='change'&&type!=='destroy')throw new TypeError('Unknown datum navigator event');
       return events.on(type,listener);
     },
-    goTo(i:number){if(notifying)throw new Error('Datum navigator is busy');show(i,true,true);},
+    goTo(i:number){active();if(notifying)throw new Error('Datum navigator is busy');show(i,true,true);},
     destroy
   });
 }

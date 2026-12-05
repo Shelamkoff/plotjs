@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {ColumnarData,createChartEngine,createFrameUpdater} from '../dist/index.js';
-import {attachInteractions,mountChartOverlay,mountLegend,mountDatumNavigator,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+import {attachInteractions,mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 import {EventHub} from '../dist/events.js';
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const handles=[],stale=[],references=[];
@@ -34,7 +34,7 @@ class Node extends Target {
  getAttribute(k){return this.attrs.get(k)??null;}
 }
 function rootFor(name){
- const doc=track(name+' document',{createElement(){return new Node(doc)},createTextNode(text){const n=new Node(doc);n.textContent=text;return n;},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}});
+ const doc=track(name+' document',{createElement(){return new Node(doc)},createElementNS(){return new Node(doc)},createTextNode(text){const n=new Node(doc);n.textContent=text;return n;},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}});
  return track(name+' root',new Node(doc));
 }
 class Observer {
@@ -81,6 +81,14 @@ function bindingScenario(kind){
  }else if(kind==='datum'){
   root=rootFor(kind);binding=mountDatumNavigator(chart,root);binding.goTo(1);
   track(kind+' owned panel',root.children[0]);
+  const highlightRoot=rootFor('datum highlight');
+  const source=track('datum selection source',{getSelection:()=>binding.getSelection(),on(type,listener){
+   stale.push({call:listener,args:[{}]});return binding.on(type,listener);
+  }});
+  const highlight=mountDatumHighlight(source,highlightRoot);
+  track('datum owned highlight',highlightRoot.children[0]);
+  binding.on('change',()=>{});
+  handles.push(highlight);
  }else{
   root=rootFor(kind);
   binding=mountLegend(chart,root,{onToggle:callbackFor(kind+' toggle',noOp)});

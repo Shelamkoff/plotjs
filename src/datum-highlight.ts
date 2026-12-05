@@ -17,6 +17,7 @@ export function datumMarker(g:HitGeometry,frame:ChartFrame):Marker|undefined {
   if(![frame.width,frame.height,p.x,p.y,p.width,p.height,right,bottom].every(Number.isFinite)||
      !(frame.width>0&&frame.height>0&&p.width>0&&p.height>0&&right>p.x&&bottom>p.y))return undefined;
   let x=g.x,y=g.y;
+  if(!Number.isFinite(x)||!Number.isFinite(y))return undefined;
   if(g.kind==='rect'){
     if(!(Number.isFinite(g.width)&&Number.isFinite(g.height)&&g.width>0&&g.height>0))return undefined;
     const left=Math.max(x,p.x),top=Math.max(y,p.y),r=Math.min(x+g.width,right),b=Math.min(y+g.height,bottom);
@@ -63,10 +64,11 @@ export function mountDatumHighlight(source:DatumSelectionSource,root:HTMLElement
 }
 function bind(owner:Owner|undefined):DatumHighlight {
   const cleanups:(()=>void)[]=[];
+  let revision=0;
   function refresh():void {
     const owned=owner;if(!owned)return;
-    const selection=owned.source.getSelection();
-    if(owner!==owned)return;
+    const token=++revision,selection=owned.source.getSelection();
+    if(owner!==owned||revision!==token)return;
     const {outer,plot,rings}=owned.nodes;
     // Hide before updating attributes: a host failure cannot leave a
     // visibly stale selection. Only reveal after the complete update.
@@ -79,10 +81,10 @@ function bind(owner:Owner|undefined):DatumHighlight {
     attr(plot,'x',p.x);attr(plot,'y',p.y);attr(plot,'width',p.width);attr(plot,'height',p.height);
     attr(plot,'viewBox',`${p.x} ${p.y} ${p.width} ${p.height}`);
     for(const node of rings){attr(node,'cx',marker.position.x);attr(node,'cy',marker.position.y);attr(node,'r',marker.radius);}
-    if(owner===owned)outer.style.display='';
+    if(owner===owned&&revision===token)outer.style.display='';
   }
   function destroy():void {
-    const owned=owner;if(!owned)return;owner=undefined;
+    const owned=owner;if(!owned)return;owner=undefined;revision++;
     const errors:unknown[]=[];
     for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}
     try{owned.nodes.outer.style.display='none';}catch(error){errors.push(error);}

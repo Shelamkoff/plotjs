@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,createChartEngine,createRadialChartEngine} from '../dist/index.js';
-import {mountDatumNavigator} from '../dist/interaction.js';
+import {mountDatumNavigator,mountDatumHighlight} from '../dist/interaction.js';
 import {HitList} from '../dist/hit-storage.js';
 
 class Node {
- constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.attrs=new Map();this.listeners=new Map();this.hidden=false;this.textContent='';this.value='';}
+ constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.attrs=new Map();this.listeners=new Map();this.hidden=false;this.textContent='';this.value='';this.style={};}
  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=undefined;}
  setAttribute(k,v){this.attrs.set(k,v);}
@@ -20,7 +20,7 @@ class Node {
  }
 }
 function fixture(){
- const doc={createElement(tag){return new Node(doc,tag);},createTextNode(text){const n=new Node(doc,'#text');n.textContent=text;return n;}};
+ const doc={createElement(tag){return new Node(doc,tag);},createElementNS(namespace,tag){return new Node(doc,tag);},createTextNode(text){const n=new Node(doc,'#text');n.textContent=text;return n;}};
  return new Node(doc,'root');
 }
 function find(n,attr,value){return n.getAttribute(attr)===value?n:n.children.map(c=>find(c,attr,value)).find(Boolean);}
@@ -131,4 +131,81 @@ test('failed chart updates leave the navigator on the committed record; reenable
  fail=false;input.focus();chart.update(cfg(rows,{hitTesting:false}));assert.equal(input.value,'');
  chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(input.value,'1');
  chart.destroy();
+});
+
+
+test('observable navigator publishes immutable current records without a second indexed read; two layers follow it',()=>{
+ const f=engine(),root=fixture(),other=fixture(),nav=mountDatumNavigator(f.chart,root);
+ const first=nav.getSelection(),oldFrame=f.chart.getFrame();
+ assert.equal(first.index,0);assert.equal(first.count,25);assert.equal(first.frame,oldFrame);
+ assert.ok(Object.isFrozen(first));assert.deepEqual(first.hit,f.chart.getHitTargetAt(0));
+ const prior=HitList.prototype.at;let reads=0;
+ HitList.prototype.at=function(i){reads++;return prior.call(this,i);};
+ try{
+  const a=mountDatumHighlight(nav,root),b=mountDatumHighlight(nav,other);
+  const marker=role(root,'datum-highlight'),second=role(other,'datum-highlight');
+  assert.equal(reads,0);assert.equal(marker.getAttribute('aria-hidden'),'true');assert.equal(marker.getAttribute('focusable'),'false');
+  assert.equal(marker.style.pointerEvents,'none');assert.equal(marker.style.display,'');
+  const getXY=node=>['cx','cy'].map(k=>Number(role(node,'datum-highlight-inner').getAttribute(k)));
+  const seen=[];const off=nav.on('change',e=>{assert.equal(e.type,'change');seen.push(nav.getSelection());});
+  nav.goTo(5);assert.equal(reads,1);
+  const selected=nav.getSelection();assert.equal(selected.index,5);assert.equal(selected.frame,oldFrame);
+  assert.deepEqual(getXY(marker),[selected.hit.geometry.x,selected.hit.geometry.y]);
+  assert.deepEqual(getXY(second),getXY(marker));assert.equal(f.renders,1);assert.equal(first.index,0);
+  assert.equal(walk(marker).length,4);
+  f.chart.update(cfg(rows,{width:800}));assert.equal(reads,2);assert.equal(nav.getSelection().frame,f.chart.getFrame());
+  assert.equal(marker.getAttribute('viewBox'),'0 0 800 300');
+  f.chart.update(cfg(rows,{hitTesting:false}));assert.equal(reads,2);
+  assert.equal(nav.getSelection(),undefined);assert.equal(marker.style.display,'none');assert.equal(second.style.display,'none');
+  f.chart.update(cfg(rows));assert.equal(reads,3);assert.equal(nav.getIndex(),0);assert.equal(marker.style.display,'');
+  off();a.destroy();assert.equal(role(root,'datum-highlight'),undefined);assert.ok(role(other,'datum-highlight'));
+  f.chart.destroy();assert.equal(other.children.length,0);assert.equal(root.children.length,0);
+  b.destroy();assert.throws(()=>nav.getSelection(),/destroyed/);assert.throws(()=>nav.on('change',()=>{}),/destroyed/);
+  assert.equal(seen.length,4);
+ }finally{HitList.prototype.at=prior;nav.destroy();f.chart.destroy();}
+});
+test('selection observers read latest frame through nested chart refresh, not an obsolete payload',()=>{
+ const f=engine(),root=fixture(),nav=mountDatumNavigator(f.chart,root),overlay=fixture();
+ const a=mountDatumHighlight(nav,overlay);
+ let once=false,events=0;
+ nav.on('change',()=>{
+  events++;
+  assert.throws(()=>nav.goTo(1),/busy/);
+  if(!once){once=true;f.chart.update(cfg(rows,{width:900}));}
+ });
+ const snapshots=[];nav.on('change',()=>snapshots.push(nav.getSelection()));
+ nav.goTo(8);assert.equal(events,2);assert.ok(snapshots.every(s=>s.frame.width===900&&s.index===8));
+ assert.equal(role(overlay,'datum-highlight').getAttribute('viewBox'),'0 0 900 300');
+ const record=nav.getSelection();
+ assert.throws(()=>nav.on('unknown',()=>{}),/Unknown datum navigator event/);
+ const off=nav.on('change',()=>{throw Error('observer failed');});
+ assert.throws(()=>nav.goTo(9),/selection committed/);
+ assert.equal(nav.getIndex(),9);assert.equal(record.index,8);off();
+ f.chart.destroy();a.destroy();
+});
+test('failed automatic DOM refresh invalidates prior-frame selection and hides highlight',()=>{
+ const f=engine(),root=fixture(),overlay=fixture(),nav=mountDatumNavigator(f.chart,root);
+ mountDatumHighlight(nav,overlay);
+ const marker=role(overlay,'datum-highlight'),position=role(root,'datum-position');
+ Object.defineProperty(position,'textContent',{configurable:true,get(){return 'old';},set(){throw Error('panel host failed');}});
+ assert.throws(()=>f.chart.update(cfg(rows.slice(0,2))),/committed/);
+ assert.equal(nav.getSelection(),undefined);assert.equal(marker.style.display,'none');
+ delete position.textContent;position.textContent='';
+ f.chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(marker.style.display,'');
+ f.chart.destroy();
+});
+test('highlight setup and terminal cleanup detach subscriptions even after host failures',()=>{
+ const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture();
+ const append=root.append;root.append=function(...nodes){append.call(this,...nodes);throw Error('append failed');};
+ assert.throws(()=>mountDatumHighlight(nav,root),/append failed/);assert.equal(root.children.length,0);
+ root.append=append;
+ let removed=0;const callbacks=[];
+ const source={getSelection:()=>nav.getSelection(),on(type,listener){
+  callbacks.push(listener);
+  const off=nav.on(type,listener);return ()=>{removed++;off();if(type==='change')throw Error('off failed');};
+ }};
+ const binding=mountDatumHighlight(source,root);
+ assert.throws(()=>binding.destroy(),/highlight cleanup failed/);assert.equal(removed,2);assert.equal(root.children.length,0);
+ for(const callback of callbacks)callback({});
+ binding.destroy();nav.destroy();f.chart.destroy();
 });

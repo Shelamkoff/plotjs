@@ -2,7 +2,7 @@
 import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mountDatumNavigator,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -265,18 +265,27 @@ try {
  const inspectionChart=createSvgChart(document.querySelector('#svg'),inspectionSpec,{incremental:true});
  const inspectionRoot=document.createElement('div');document.body.append(inspectionRoot);
  const nav=mountDatumNavigator(inspectionChart,inspectionRoot),panel=inspectionRoot.firstElementChild;
+ const layerRoot=document.createElement('div');layerRoot.style.position='relative';document.body.append(layerRoot);
+ const highlight=mountDatumHighlight(nav,layerRoot),layer=layerRoot.firstElementChild;
+ const ring=layer.querySelector('[data-plotjs-role="datum-highlight-inner"]');
+ const markerMatches=()=>Number(ring.getAttribute('cx'))===nav.getSelection().hit.geometry.x&&Number(ring.getAttribute('cy'))===nav.getSelection().hit.geometry.y;
+ check(markerMatches()&&layer.style.display==='','Initial datum highlight');
+ check(layer.getAttribute('aria-hidden')==='true'&&getComputedStyle(layer).pointerEvents==='none','Decorative highlight semantics');
  const datumPosition=()=>panel.querySelector('[data-plotjs-role="datum-position"]').textContent;
  const datumValue=field=>panel.querySelector('[data-plotjs-field="'+field+'"] td').textContent;
  check(datumPosition()==='Position: 1 / 3'&&datumValue('series')==='<img>literal (a)','Navigator source text');
  check(panel.querySelector('img')===null,'Navigator parsed user text');
  panel.focus();panel.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
- check(nav.getIndex()===2&&datumValue('x')==='2','Navigator End');
+ check(nav.getIndex()===2&&datumValue('x')==='2'&&markerMatches(),'Navigator End');
  const frame=inspectionChart.getFrame();
  nav.goTo(0);check(inspectionChart.getFrame()===frame,'Navigator redrew the chart');
- inspectionChart.update({...inspectionSpec,hitTesting:false});check(nav.getIndex()===undefined,'Navigator disabled state');
+ inspectionChart.update({...inspectionSpec,hitTesting:false});check(nav.getIndex()===undefined&&layer.style.display==='none','Navigator disabled state');
  inspectionChart.update(inspectionSpec);check(nav.getIndex()===0,'Navigator restored state');
  check(document.activeElement===panel,'Navigator lost panel focus');
- inspectionChart.destroy();check(inspectionRoot.children.length===0,'Navigator cleanup');inspectionRoot.remove();
+ inspectionChart.update({...inspectionSpec,xAxis:{domain:[0,2],viewport:[.5,1.5]}});
+ nav.goTo(0);check(layer.style.display==='none','Offscreen datum was highlighted');
+ nav.goTo(1);check(layer.style.display===''&&markerMatches(),'Visible datum highlight');
+ inspectionChart.destroy();check(inspectionRoot.children.length===0&&layerRoot.children.length===0,'Navigator and highlight cleanup');inspectionRoot.remove();layerRoot.remove();highlight.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>
