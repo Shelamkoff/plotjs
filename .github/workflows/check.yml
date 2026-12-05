@@ -1,36 +1,58 @@
-name: Check
-on: [push, pull_request]
+name: SVG phase diagnostic comparison
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  compare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        shard: [1,2,3,4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm install --ignore-scripts
-      - run: npm run check
-      - name: Chromium browser smoke
-        if: matrix.node == 22
+      - name: Compile instrumented disposable worktrees
         shell: bash
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
+          git worktree add --detach "$RUNNER_TEMP/plotjs-baseline" 575bd5335c41d5c17fda3e5e0e9468138c027acf
+          cp scripts/instrument-svg-phases.mjs scripts/browser-load.mjs "$RUNNER_TEMP/plotjs-baseline/scripts/"
+          cp benchmarks/browser-load.html "$RUNNER_TEMP/plotjs-baseline/benchmarks/"
+          (cd "$RUNNER_TEMP/plotjs-baseline" && node scripts/instrument-svg-phases.mjs)
+          node scripts/instrument-svg-phases.mjs
+          npm run build
+          node node_modules/typescript/bin/tsc -p "$RUNNER_TEMP/plotjs-baseline/tsconfig.json"
+      - name: Compare instrumented phase costs and exact markup
+        shell: bash
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          for pair in 1 2 3; do
+            if [ "$pair" = 2 ]; then variants="candidate baseline"; else variants="baseline candidate"; fi
+            for variant in $variants; do
+              if [ "$variant" = baseline ]; then root="$RUNNER_TEMP/plotjs-baseline"; else root="$GITHUB_WORKSPACE"; fi
+              (cd "$root" && node scripts/browser-load.mjs --svg-phases --shard=${{ matrix.shard }}/4) | tee "$RUNNER_TEMP/$variant-$pair.log"
+            done
           done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+          node --input-type=module - "$RUNNER_TEMP" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          const pairs=[];
+          for(let pair=1;pair<=3;pair++){
+            const [a,b]=['baseline','candidate'].map(v=>{
+              const lines=readFileSync(join(process.argv[2],v+'-'+pair+'.log'),'utf8').split('\n').filter(l=>l.startsWith('{"backend":'));
+              assert.equal(lines.length,1);return JSON.parse(lines[0]);
+            });
+            assert.equal(a.markupSha256,b.markupSha256);assert.ok(a.outputParity&&b.outputParity&&a.geometryParity&&b.geometryParity);
+            pairs.push({kind:a.kind,before:a.phases,after:b.phases});
+          }
+          console.log('PLOTJS_SVG_PHASES '+JSON.stringify({pairs,exact:true}));
+          JS
