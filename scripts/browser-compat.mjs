@@ -40,6 +40,7 @@ try{
     canvasLabels:labels('#canvas-legend'),svgLabels:labels('#svg-legend'),
     overlays:document.querySelectorAll('[data-plotjs-role="overlay"]').length,
     navigators:document.querySelectorAll('[data-plotjs-role="datum-navigator"]').length,
+    highlights:document.querySelectorAll('[data-plotjs-role="datum-highlight"]').length,
     markup:plot?.innerHTML??'',background:svg.querySelector('[data-plotjs-role="background"]')?.style.color};
   }
   for(const kind of options){
@@ -53,11 +54,37 @@ try{
    assert.deepEqual(s.canvasLabels,s.svgLabels,kind+' synchronized legends');
    assert.equal(s.overlays,2,kind+' duplicate/missing overlay');
    assert.equal(s.navigators,1,kind+' duplicate/missing datum panel');
+   assert.equal(s.highlights,2,kind+' duplicate/missing highlight');
+   async function verifyMarkers(){
+    const result=await page.evaluate(()=>{
+     const canvas=document.querySelector('#chart'),vector=document.querySelector('#vector');
+     const c=canvas.getBoundingClientRect(),width=Number(vector.getAttribute('width')),height=Number(vector.getAttribute('height'));
+     const layers=[...document.querySelectorAll('[data-plotjs-role="datum-highlight"]')];
+     return layers.map((layer,i)=>{
+      const ring=layer.querySelector('[data-plotjs-role="datum-highlight-inner"]'),plot=ring.parentElement;
+      const x=Number(ring.getAttribute('cx')),y=Number(ring.getAttribute('cy'));
+      const pos=new DOMPoint(x,y).matrixTransform(ring.getScreenCTM());
+      const target=i===0?{x:c.left+x/width*c.width,y:c.top+y/height*c.height}:new DOMPoint(x,y).matrixTransform(vector.getScreenCTM());
+      return {x,y,visible:getComputedStyle(layer).display!=='none',pointer:getComputedStyle(ring).pointerEvents,
+       hidden:layer.getAttribute('aria-hidden'),focusable:layer.getAttribute('focusable'),clip:getComputedStyle(plot).overflow,
+       error:Math.max(Math.abs(pos.x-target.x),Math.abs(pos.y-target.y))};
+     });
+    });
+    assert.equal(result.length,2);
+    assert.deepEqual([result[0].x,result[0].y],[result[1].x,result[1].y],kind+' synchronized marker positions');
+    for(const m of result){
+     assert.ok(m.visible,kind+' visible datum marker');
+     assert.equal(m.pointer,'none');assert.equal(m.hidden,'true');assert.equal(m.focusable,'false');assert.equal(m.clip,'hidden');
+     assert.ok(Number.isFinite(m.error)&&m.error<.05,kind+' misaligned overlay '+JSON.stringify(m));
+    }
+   }
    const panel=page.getByRole('region',{name:'Chart data'}),position=panel.locator('[data-plotjs-role="datum-position"]'),jump=panel.getByRole('spinbutton',{name:'Go to position'});
    const total=Number((await position.textContent()).split('/')[1]);assert.ok(total>0,kind+' inspectable count');
    assert.ok(await panel.getByRole('table',{name:'Datum details'}).isVisible());
    await panel.focus();await page.keyboard.press('End');assert.equal(await position.textContent(),'Position: '+total+' / '+total);
+   await verifyMarkers();
    await page.keyboard.press('Home');assert.equal(await position.textContent(),'Position: 1 / '+total);
+   await verifyMarkers();
    if(total>1){
     await page.keyboard.press('ArrowRight');assert.equal(await position.textContent(),'Position: 2 / '+total);
     assert.ok((await panel.getByRole('status').textContent()).includes('Position: 2'));
@@ -66,6 +93,7 @@ try{
    await panel.getByRole('button',{name:'First',exact:true}).focus();await page.keyboard.press('Enter');
    assert.equal(await position.textContent(),'Position: 1 / '+total);
    assert.equal((await page.evaluate(state)).markup,s.markup,kind+' keyboard navigation redrew chart');
+   await verifyMarkers();
    assert.equal(await panel.locator('[data-plotjs-field="'+(s.axes?'x':'value')+'"]').isVisible(),true);
    await page.locator('#canvas-legend button').first().click();await settled();
    const hidden=await page.evaluate(state);
@@ -98,7 +126,7 @@ try{
   assert.equal(resized.canvasHeight,Math.round(resized.height));
   assert.equal(resized.overlays,2);
   assert.deepEqual(errors,[]);
-  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
+  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,visualHighlightCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
  }else{
   await page.goto(url+'/tests/browser.html',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});

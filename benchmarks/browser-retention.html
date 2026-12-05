@@ -4,7 +4,7 @@
 import {RingBuffer,ColumnarData} from '../dist/index.js';
 import {createChart as canvasChart} from '../dist/canvas.js';
 import {createChart as svgChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mountDatumNavigator} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight} from '../dist/interaction.js';
 
 const root=document.querySelector('#root');
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -39,8 +39,8 @@ function make(w,n=w.rows,bindings=false){
  const chart=create(target,config(w,data),opts);
  // Alpha.70: exercise the optional navigator during every long-lived frame,
  // and include it in each repeated DOM-controller lifecycle.
- const navigator=mountDatumNavigator(chart,host);
- const controllers=bindings?[navigator,mountChartOverlay(chart,target,host),mountLegend(chart,host,{onToggle(){}})]:[navigator];
+ const navigator=mountDatumNavigator(chart,host),highlight=mountDatumHighlight(navigator,host);
+ const controllers=bindings?[navigator,highlight,mountChartOverlay(chart,target,host),mountLegend(chart,host,{onToggle(){}})]:[navigator,highlight];
  return {ring,data,target,host,chart,controllers,create,opts,n,next:n,serial:0};
 }
 function query(state){
@@ -84,7 +84,7 @@ function dispose(s,w,retain){
   destroyedHandles.push(chart,...s.controllers);
  }
  chart.destroy();
- check(!host.querySelector('[data-plotjs-role="overlay"]')&&!host.querySelector('[data-plotjs-role="legend"]')&&!host.querySelector('[data-plotjs-role="datum-navigator"]'),'Binding cleanup failed');
+ check(!host.querySelector('[data-plotjs-role="overlay"]')&&!host.querySelector('[data-plotjs-role="legend"]')&&!host.querySelector('[data-plotjs-role="datum-navigator"]')&&!host.querySelector('[data-plotjs-role="datum-highlight"]'),'Binding cleanup failed');
  // Destroy deliberately leaves the rendered image; verify ownership
  // can be acquired again without preserving the former chart object.
  const other=s.create(target,config(w,s.data,s.serial),s.opts);other.destroy();ownershipChecks++;
