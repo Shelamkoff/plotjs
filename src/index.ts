@@ -1,4 +1,4 @@
-export { LinearScale, LogScale, TimeScale, extent } from './scales.js';
+export { LinearScale, LogScale, TimeScale, extent, niceLinearTicks } from './scales.js';
 export type { Bounds, NumericScale } from './scales.js';
 export { lightTheme, darkTheme, resolveTheme } from './theme.js';
 export type { Theme, SeriesStyle, ResolvedStyle } from './theme.js';

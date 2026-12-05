@@ -72,6 +72,43 @@ export class LinearScale implements NumericScale {
   }
 }
 
+// Parse the shortest round-trip decimal spelling, not an already rounded
+// subtraction or quotient of binary64 values. The shared decimal unit
+// spans at most the finite binary64 exponent range plus three places.
+function decimalParts(value:number):readonly [bigint,number] {
+  const [mantissa='',exponent='0']=String(value).split('e');
+  const dot=mantissa.indexOf('.');
+  const places=dot<0?0:mantissa.length-dot-1;
+  return [BigInt(mantissa.replace('.','')),Number(exponent)-places];
+}
+function floorDiv(a:bigint,b:bigint):bigint {
+  const quotient=a/b;
+  return a<0n&&a%b!==0n?quotient-1n:quotient;
+}
+/** Opt-in decimal 1/2/5 grid within an unchanged ascending linear domain.
+ * Count is an upper bound; if fewer than two distinct binary64 grid
+ * values survive, use ordinary evenly subdivided ticks. */
+export function niceLinearTicks(domain:Bounds,count=5):readonly number[] {
+  validateTickCount(count);
+  const scale=new LinearScale(domain,[0,1]);
+  const [a,b]=scale.domain,[an,ae]=decimalParts(a),[bn,be]=decimalParts(b);
+  // Three extra decimal places suffice for division by at most 999.
+  const unit=Math.min(ae,be)-3;
+  const lo=an*10n**BigInt(ae-unit),hi=bn*10n**BigInt(be-unit);
+  const intervals=BigInt(count-1),span=hi-lo,target=(span+intervals-1n)/intervals;
+  const decade=10n**BigInt(target.toString().length-1);
+  const step=target<=decade?decade:target<=2n*decade?2n*decade:target<=5n*decade?5n*decade:10n*decade;
+  const first=-floorDiv(-lo,step),last=floorDiv(hi,step);
+  const result:number[]=[];
+  // Exact integer ordinals avoid overflowing the span, unsafe lattice
+  // indices, repeated float addition and drifting decimal fractions.
+  for(let k=first;k<=last;k++){
+    const value=Number(String(k*step)+'e'+unit);
+    if(Number.isFinite(value)&&value>=a&&value<=b&&(!result.length||value>result[result.length-1]!))result.push(value);
+  }
+  return result.length>=2?result:scale.ticks(count);
+}
+
 export function extent(values: Iterable<number>): Bounds {
   let min = Infinity, max = -Infinity;
   for (const v of values) { finite(v); if (v < min) min = v; if (v > max) max = v; }

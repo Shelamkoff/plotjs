@@ -1,6 +1,6 @@
 import {validateSampling} from './sampling.js';
 import {ColumnarData,columnarSummary} from './data.js';
-import { extent, validateEpoch, validateTickCount } from './scales.js';
+import { extent, niceLinearTicks, validateEpoch, validateTickCount } from './scales.js';
 import type { Bounds, NumericScale } from './scales.js';
 import type { Theme } from './theme.js';
 import { nonempty, positive, resolveStyle, resolveTheme } from './theme.js';
@@ -23,7 +23,7 @@ import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-interface AxisLabels { readonly ticks?: number; readonly format?: (value: number) => string }
+interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'; readonly format?: (value: number) => string }
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds; readonly viewport?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never; readonly viewport?: Bounds }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
@@ -97,9 +97,16 @@ function axisTicks(scale:NumericScale,spec:AxisLabels,values:readonly number[],d
   for(const label of labels) if(typeof label!=='string') throw new TypeError('Axis formatter must return a string');
   return Object.freeze(values.map((value,i)=>Object.freeze({value,position:scale.map(value),label:labels[i]!})));
 }
+function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice' {
+  const {tickMode:mode='even'}=spec;
+  if(mode!=='even'&&mode!=='nice')throw new TypeError('Unknown tick mode');
+  if(mode==='nice'&&kind!=='linear')throw new TypeError('Nice ticks require a linear axis');
+  return mode;
+}
 function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
   const kind=spec.scale??'linear';
   if(kind!=='linear'&&kind!=='log'&&kind!=='time')throw new TypeError('Unknown numeric scale');
+  const mode=tickMode(spec,kind);
   let domain=spec.domain;
   if(domain!==undefined&&(!Array.isArray(domain)||domain.length!==2))throw new TypeError('Domain must be a pair');
   if(domain===undefined&&kind==='linear')domain=extent(source);
@@ -120,10 +127,13 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{sca
     }
   }
   const {scale,view}=resolveAxisView(kind,domain,range,spec.viewport);
-  const ticks=axisTicks(scale,spec,scale.ticks(spec.ticks??5),kind==='time'?v=>new Date(v).toISOString():defaultFormat);
+  const count=spec.ticks??5;
+  const tickValues=mode==='nice'?niceLinearTicks(scale.domain,count):scale.ticks(count);
+  const ticks=axisTicks(scale,spec,tickValues,kind==='time'?v=>new Date(v).toISOString():defaultFormat);
   return {scale,ticks,view};
 }
 function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
+  tickMode(spec,'category');
   if(spec.domain!==undefined)throw new TypeError('Category axes do not support explicit domains');
   if(!Array.isArray(spec.categories)||spec.categories.length===0)throw new TypeError('Categories must be a nonempty array');
   const labels=Array.from(spec.categories,nonempty);

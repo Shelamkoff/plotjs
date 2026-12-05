@@ -216,3 +216,11 @@ sourceTable.goToPage(1);sourceTable.update(fullRadialSource);sourceTable.getPage
 mountSourceTable(pickable,root);
 // @ts-expect-error numeric page size
 mountSourceTable(fullSource,root,{pageSize:'25'});
+
+import {niceLinearTicks} from 'plotjs';
+const decimalTicks:readonly number[]=niceLinearTicks([-.3,.3],7);
+buildScene({...cart,xAxis:{tickMode:'nice'},yAxes:[{id:'decimal',tickMode:'nice'}]});
+// @ts-expect-error tick mode is a closed union
+buildScene({...cart,xAxis:{tickMode:'auto'}});
+// @ts-expect-error tick values are read-only
+decimalTicks.push(1);

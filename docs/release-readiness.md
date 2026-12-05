@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.72, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.73, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -20,13 +20,13 @@ Only these four package subpaths are public. TypeScript source files and source/
 - Synchronous validated candidate construction, renderer ownership and committed-state failure handling. A host failure may change target pixels/DOM without committing the model. Observer errors occur after commit. Destroy is terminal, releases owned resources and leaves the last image. Do not mix external drawing or DOM mutation with active built-in charts.
 - Immutable columnar sources and bounded RingBuffer ingestion; snapshot copying and public scene materialization can be O(n). Native geometry and spatial indexes reuse proven immutable identities and FIFO transitions. No general sublinear publication guarantee. Grid and renderer budgets bound specific structures, not total process memory or arbitrary input sizes. Application code must limit untrusted data volume.
 - Canvas backing allocation is limited to 8192 per axis and 16,777,216 pixels. SVG path serialization stages bounded command arrays but must still construct the complete path text. Browser-native memory and rendering latency depend on the host. Dense full-domain charts can exceed frame budgets.
-- Optional browser controls and adapters are not a complete accessible charting system. The optional keyboard datum navigator provides a native HTML details table for the current hit target, with optional decorative on-chart anchor highlighting, alongside an optional paged source-data table; no automatic chart focus model. The remaining unsupported or deferred features include automatic label collision handling, nice/calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL and framework-specific adapters. See the [roadmap](specification.md) for design targets.
+- Optional browser controls and adapters are not a complete accessible charting system. The optional keyboard datum navigator provides a native HTML details table for the current hit target, with optional decorative on-chart anchor highlighting, alongside an optional paged source-data table; no automatic chart focus model. The remaining unsupported or deferred features include automatic label collision handling, calendar-aware ticks, multi-ring radial, direct string category keys, percent stacks, WebGL and framework-specific adapters. See the [roadmap](specification.md) for design targets.
 
 ## Normative contract index
 
 Data and lifecycle: [baseline](alpha-contract.md), [columnar data](columnar-contract.md), [data updates](data-update-contract.md), [ring buffer](ring-buffer-contract.md), [frame updater](frame-updater-contract.md), [native buffer ownership](native-buffer-contract.md).
 
-Geometry and axes: [scales and SVG](scale-svg-contract.md), [bar layouts](bar-layout-contract.md), [radial](radial-contract.md), [multiple axes](multiple-axes-contract.md), [viewports](viewport-contract.md), [sampling](sampling-contract.md), [culling](culling-contract.md), [visibility](visibility-contract.md).
+Geometry and axes: [scales and SVG](scale-svg-contract.md), [decimal linear ticks](nice-ticks-contract.md), [bar layouts](bar-layout-contract.md), [radial](radial-contract.md), [multiple axes](multiple-axes-contract.md), [viewports](viewport-contract.md), [sampling](sampling-contract.md), [culling](culling-contract.md), [visibility](visibility-contract.md).
 
 Interaction and rendering: [picking](interaction-contract.md), [overlay](overlay-contract.md), [datum navigation](datum-navigator-contract.md), [source data and CSV](source-data-contract.md), [retained renderers](retained-renderers-contract.md), [hit-grid policy](hit-cache-contract.md), [compact hits](compact-hit-contract.md).
 
@@ -38,6 +38,10 @@ The ordinary CI uses the checked-in dependency lock, compiles strict TypeScript 
 
 Before publication: explicitly decide the package name and registry access, remove the intentional private guard only with release authorization, define the stable public API and compatibility policy, review license and package contents, and approve a version/tag/release note. Do not infer publication authorization from passing tests. Accessibility, broader user-facing examples and the appropriate stable scope remain product decisions. No npm publish action or version 1.0 claim is part of this audit.
 
-## Latest verified candidate
+## Alpha.73 changes
+
+Opt-in decimal linear ticks preserve projection, domain and geometry; the default tick policy is unchanged. See [the tick contract](nice-ticks-contract.md). The last full extended quality candidate described below is alpha.72; alpha.73 verification is separate.
+
+## Latest fully extended candidate
 
 Alpha.72 adds verified full source snapshots, bounded native tables and lazy CSV. The extended matrix includes all three engine demo source-table controls; independent million-row CSV roundtrip and binding ownership probes pass on Node 22 and 24. The final adapter refinement is covered by repeated ordinary and independent checks. The verified private distributable is suitable for internal evaluation and integration of the implemented features. It has not been declared stable; prior performance limitations and accessibility gaps remain. See the alpha.72 entry in [verification](verification.md) for precise run IDs, archive metrics and verification scope.

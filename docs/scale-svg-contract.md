@@ -11,6 +11,8 @@ The headless engine continues to own numeric data, layout, and render plans. Can
 
 - Shared `Theme` adds nonnegative `gridWidth`, `axisWidth`, `tickGap` (CSS pixels) and positive `barWidth`; defaults 1, 1, 6, 12 respectively. Zero axis/grid width hides the corresponding stroke. Series `style.barWidth` overrides theme `barWidth`. Both adapters apply the same tokens; the plot geometry and tick labels are not reflowed automatically. `Theme` objects constructed directly now require these fields; partial theme input remains backward compatible with alpha.1.
 
+Alpha.73 adds optional decimal linear ticks; see [the later contract](nice-ticks-contract.md). Default tick behavior above is unchanged.
+
 ## Proof and sequence
 
 1. Write tests for log endpoints, close/extreme domains, bounded ticks, time date boundaries, strict manual domains and category validation/labels. Implement numeric scale role and axis construction; run existing tests.
