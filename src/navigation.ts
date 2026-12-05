@@ -18,6 +18,9 @@ export interface ViewportNavigationOptions {
   /** Predict the exact next logical-X range for a proposed viewport.
    * Optional; return undefined to cancel. Must not commit an update. */
   readonly previewZoomRange?:(viewport:Bounds,frame:ChartFrame)=>Bounds|undefined;
+  /** Create one range predictor lazily for a wheel gesture. Mutually
+   * exclusive with previewZoomRange; undefined cancels the proposal. */
+  readonly prepareZoomRange?:(frame:ChartFrame)=>((viewport:Bounds)=>Bounds|undefined)|undefined;
 }
 function cleanupAll(cleanups:(()=>void)[],message:string):void {
   const errors:unknown[]=[];
@@ -31,17 +34,19 @@ function rethrowSetup(error:unknown,destroy:()=>void):never {
 function inside(p:Position,frame:ChartFrame):boolean {
   const r=frame.plot;return p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height;
 }
-interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange']}
+interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange'];readonly prepareZoomRange:ViewportNavigationOptions['prepareZoomRange']}
 /** Controlled logical-X navigation. The caller owns the next spec and its application. */
 export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget,options:ViewportNavigationOptions):DomBinding {
   const wheel=options.wheel??true,pan=options.pan??true,sensitivity=options.wheelSensitivity??.002;
   const onChange=options.onChange,mapper=options.mapPointer??((p,f,t)=>mapClientPoint(t,f,p));
   if(typeof wheel!=='boolean'||typeof pan!=='boolean'||typeof mapper!=='function'||typeof onChange!=='function'||!Number.isFinite(sensitivity)||sensitivity<=0)throw new TypeError('Invalid viewport navigation options');
-  const preview=options.previewZoomRange;
-  if(preview!==undefined&&typeof preview!=='function')throw new TypeError('Invalid zoom range preview');
+  const preview=options.previewZoomRange,prepare=options.prepareZoomRange;
+  if(preview!==undefined&&typeof preview!=='function'||prepare!==undefined&&typeof prepare!=='function')throw new TypeError('Invalid zoom range preview');
+  if(preview!==undefined&&prepare!==undefined)throw new TypeError('Choose either a prepared or direct zoom range preview');
   if(!chart.getFrame().navigation)throw new TypeError('Viewport navigation requires a Cartesian chart');
   const previewZoomRange=preview===undefined?undefined:Function.prototype.bind.call(preview,options) as NonNullable<ViewportNavigationOptions['previewZoomRange']>;
-  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange},wheel,pan);
+  const prepareZoomRange=prepare===undefined?undefined:Function.prototype.bind.call(prepare,options) as NonNullable<ViewportNavigationOptions['prepareZoomRange']>;
+  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange,prepareZoomRange},wheel,pan);
 }
 function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean):DomBinding {
   const cleanups:(()=>void)[]=[];
@@ -77,14 +82,19 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
     const nextStart=horizontal?plot.y:plot.x,nextSpan=horizontal?plot.height:plot.width;
     const factor=Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)));
-    const preview=owned.previewZoomRange;
-    if(preview!==undefined){
-      let zoom:ViewportZoomResult|undefined;
+    const preview=owned.previewZoomRange,prepare=owned.prepareZoomRange;
+    if(preview!==undefined||prepare!==undefined){
+      let zoom:ViewportZoomResult|undefined,prepared:((viewport:Bounds)=>Bounds|undefined)|undefined;
       publishing=true;
       try{
         zoom=solveViewportZoom(axis,factor,{position:along(p,frame),nextRange:[nextStart,nextStart+nextSpan],previewRange:viewport=>{
           if(!current(owned,frame,token))return undefined;
-          const range=preview(viewport,frame);
+          if(prepare!==undefined&&prepared===undefined){
+            prepared=prepare(frame);
+            if(!current(owned,frame,token)||prepared===undefined)return undefined;
+            if(typeof prepared!=='function')throw new TypeError('Invalid prepared zoom range predictor');
+          }
+          const range=prepared===undefined?preview!(viewport,frame):prepared(viewport);
           return current(owned,frame,token)?range:undefined;
         }});
       }finally{publishing=false;}

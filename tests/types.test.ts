@@ -272,3 +272,13 @@ layoutPreview.marks;
 attachViewportNavigation(pickable,canvas,{previewZoomRange:async()=>[0,100],onChange(){}});
 // @ts-expect-error preview has a numeric pair, not a scalar
 solveViewportZoom(layoutPreview.navigation.x,2,{...zoomOptions,previewRange:()=>123});
+
+import {prepareViewportLayout} from 'plotjs';
+import type {PreparedViewportLayout} from 'plotjs';
+const preparedViewport:PreparedViewportLayout=prepareViewportLayout(cart);
+preparedViewport.preview([0,1]);
+attachViewportNavigation(pickable,canvas,{prepareZoomRange:()=>{const p=prepareViewportLayout(cart);return v=>p.preview(v).navigation.x.range;},onChange(){}});
+// @ts-expect-error a prepared viewport requires an explicit numeric pair
+preparedViewport.preview();
+// @ts-expect-error factory must be synchronous
+attachViewportNavigation(pickable,canvas,{prepareZoomRange:async()=>()=>[0,100],onChange(){}});

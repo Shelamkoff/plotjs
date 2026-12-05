@@ -136,15 +136,19 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):Axis
   const ticks=axisTicks(scale,spec,tickValues,kind==='time'?v=>new Date(v).toISOString():defaultFormat);
   return {scale,ticks,view};
 }
-function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):AxisDraft {
+interface CategoryDraft extends AxisDraft {readonly categories:readonly string[]}
+function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):CategoryDraft {
   tickMode(spec,'category');
   if(spec.domain!==undefined)throw new TypeError('Category axes do not support explicit domains');
   if(!Array.isArray(spec.categories)||spec.categories.length===0)throw new TypeError('Categories must be a nonempty array');
   const labels=Array.from(spec.categories,nonempty);
   if(new Set(labels).size!==labels.length)throw new TypeError('Duplicate category label');
   for(const value of source)if(!Number.isInteger(value)||value<0||value>=labels.length)throw new RangeError('Unknown category index');
+  return {...categoryDraft(spec,labels,range,spec.viewport),categories:labels};
+}
+function categoryDraft(spec:AxisLabels,labels:readonly string[],range:Bounds,viewport:Bounds|undefined):AxisDraft {
   const count=spec.ticks??5;validateTickCount(count);
-  const {scale,view}=resolveAxisView('category',[-0.5,labels.length-0.5],range,spec.viewport);
+  const {scale,view}=resolveAxisView('category',[-0.5,labels.length-0.5],range,viewport);
   const first=Math.max(0,Math.ceil(scale.domain[0])),last=Math.min(labels.length-1,Math.floor(scale.domain[1]));
   const n=Math.min(count,Math.max(0,last-first+1)),indices:number[]=[];
   for(let i=0;i<n;i++)indices.push(n===1?first:first+Math.round(i*(last-first)/(n-1)));
@@ -211,6 +215,93 @@ export interface ChartLayoutPreview {
 export function previewChartLayout(spec:ChartSpec,registry:SeriesRegistry=createRegistry()):ChartLayoutPreview {
   return assembleScene(spec,registry,false,undefined,true);
 }
+/** A detached layout snapshot for repeated, explicit logical-X viewports. */
+export interface PreparedViewportLayout {
+  preview(viewport:Bounds):ChartLayoutPreview;
+}
+/** Prepare once for one fixed configuration; recreate after changing data,
+ * dimensions, theme, other axes or callback dependencies. */
+export function prepareViewportLayout(spec:ChartSpec,registry:SeriesRegistry=createRegistry()):PreparedViewportLayout {
+  return assembleScene(spec,registry,false,undefined,'prepare');
+}
+type ResolvedLabelLayout=ReturnType<typeof resolveAxisLabelLayout>;
+type AxisPlacement=Pick<ValueAxisPlan,'id'|'offset'|'padding'>;
+interface PreparedValueAxis extends AxisPlacement {
+  readonly draft:AxisDraft;
+  readonly metrics:readonly AxisLabelMetrics[]|undefined;
+}
+interface PreparedX {
+  readonly kind:AxisKind;
+  readonly fullDomain:Bounds;
+  readonly options:AxisLabels;
+  readonly categories:readonly string[]|undefined;
+}
+interface PreparedLayoutState {
+  readonly width:number;readonly height:number;readonly orientation:Orientation;
+  readonly fixedInsets:Insets;readonly theme:Theme;readonly labels:ResolvedLabelLayout;
+  readonly x:PreparedX;readonly values:readonly PreparedValueAxis[];
+}
+function axisSide(plan:AxisPlacement,horizontal:boolean):ValueAxis['side'] {
+  return plan.id==='primary'?(horizontal?'bottom':'left'):(horizontal?'top':'right');
+}
+function placeValueAxis(plan:AxisPlacement,draft:AxisDraft,plot:PlotRect,width:number,height:number,horizontal:boolean,theme:Theme,labelLayout:ResolvedLabelLayout,metrics?:readonly AxisLabelMetrics[],cornerFilter?:ReturnType<typeof createCornerFilter>):ValueAxis {
+  const primary=plan.id==='primary',side=axisSide(plan,horizontal);
+  const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
+  if(!Number.isFinite(position)||position<0||position>(horizontal?height:width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
+  const blocked=cornerFilter===undefined?undefined:(tick:Tick,metric:AxisLabelMetrics)=>cornerFilter(tick,metric,side,position);
+  return Object.freeze({id:plan.id,side,position,scale:draft.scale,ticks:arrangeAxisLabels(draft.ticks,horizontal,theme.font,labelLayout,metrics,blocked)});
+}
+function checkAxisOrder(position:number,previous:number|undefined,horizontal:boolean):void {
+  if(previous!==undefined&&!(horizontal?position<previous:position>previous))throw new RangeError('Unrepresentable automatic axis spacing');
+}
+function mergeInsets(a:Insets,b:Insets):Insets {
+  return {top:Math.max(a.top,b.top),right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom),left:Math.max(a.left,b.left)};
+}
+function captureAxisLabels(spec:AxisLabels):AxisLabels {
+  const {ticks,tickMode,format}=spec;
+  return { ...(ticks===undefined?{}:{ticks}), ...(tickMode===undefined?{}:{tickMode}), ...(format===undefined?{}:{format}) };
+}
+function capturePreparedX(spec:XAxisSpec,draft:AxisDraft):PreparedX {
+  const categories='categories' in draft?(draft as CategoryDraft).categories:undefined;
+  return {kind:draft.view.kind,fullDomain:draft.view.fullDomain,options:captureAxisLabels(spec),categories};
+}
+function bindPreparedLayout(state:PreparedLayoutState):PreparedViewportLayout {
+  // Deliberately separate closure scope: no source rows, registry, series
+  // measurement records, composed endpoint buffers or complete spec.
+  let busy=false;
+  return Object.freeze({preview(viewport:Bounds){
+    if(busy)throw new Error('Prepared viewport layout is busy');
+    if(!Array.isArray(viewport)||viewport.length!==2)throw new TypeError('Viewport must be a pair');
+    busy=true;
+    try{return previewPreparedLayout(state,viewport);}finally{busy=false;}
+  }});
+}
+function previewPreparedLayout(state:PreparedLayoutState,viewport:Bounds):ChartLayoutPreview {
+  const {width,height,orientation,fixedInsets,theme,labels,x,values}=state,horizontal=orientation==='horizontal';
+  const auto=labels?.autoInsets?labels:undefined;
+  let plot=layout({width,height,insets:fixedInsets});
+  const range=auto?[0,1] as const:axisRange(plot,!horizontal,0,false,'X');
+  let draft=x.kind==='category'
+    ?categoryDraft(x.options,x.categories!,range,viewport)
+    :continuousAxis({...x.options,scale:x.kind,domain:x.fullDomain,viewport},[],range);
+  const metrics=auto?measureAxisLabels(draft.ticks,theme.font,auto):undefined;
+  if(auto){
+    const insets=reserveAxisInsets(fixedInsets,horizontal?'left':'bottom',0,theme.tickGap,metrics!);
+    plot=layout({width,height,insets});
+    draft=projectAxis(draft,axisRange(plot,!horizontal,0,false,'X'));
+  }
+  if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
+  const ticks=arrangeAxisLabels(draft.ticks,!horizontal,theme.font,labels,metrics);
+  const corner=auto?.avoidCornerCollisions?createCornerFilter(ticks,metrics!,horizontal?'left':'bottom',horizontal?plot.x:plot.y+plot.height,theme.tickGap,auto.minGap):undefined;
+  let previousPosition:number|undefined;
+  const yAxes=values.map(plan=>{
+    const valueDraft=auto?projectAxis(plan.draft,axisRange(plot,horizontal,plan.padding,!horizontal,'Y')):plan.draft;
+    const axis=placeValueAxis(plan,valueDraft,plot,width,height,horizontal,theme,labels,plan.metrics,corner);
+    if(auto?.autoAxisSpacing&&plan.id!=='primary'){checkAxisOrder(axis.position,previousPosition,horizontal);previousPosition=axis.position;}
+    return Object.freeze({id:plan.id,...valueDraft.view});
+  });
+  return Object.freeze({plot,navigation:Object.freeze({orientation,x:draft.view,yAxes:Object.freeze(yAxes)})});
+}
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
   return assembleScene(spec,registry,false).scene;
 }
@@ -220,7 +311,9 @@ export function buildCachedScene(spec:ChartSpec,registry:SeriesRegistry,previous
 }
 function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild,layoutOnly?:false):CartesianBuild;
 function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous:undefined,layoutOnly:true):ChartLayoutPreview;
-function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild,layoutOnly=false):CartesianBuild|ChartLayoutPreview {
+function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous:undefined,layoutOnly:'prepare'):PreparedViewportLayout;
+function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild,layoutOnly:boolean|'prepare'=false):CartesianBuild|ChartLayoutPreview|PreparedViewportLayout {
+  const preparing=layoutOnly==='prepare';
   if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   const orientation=spec.orientation??'vertical';
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
@@ -266,27 +359,23 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   if(spec.xAxis?.viewport!==undefined)xPadding=0;
   const xRange=autoLayout?[0,1] as const:axisRange(plot,!horizontal,xPadding,false,'X');
   const xAxis=spec.xAxis??{};
-  let xDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange);
+  let xDraft:AxisDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange);
+  const preparedX=preparing?capturePreparedX(xAxis,xDraft):undefined;
   const xMetrics=autoLayout?measureAxisLabels(xDraft.ticks,theme.font,autoLayout):undefined;
   let xTicks=xMetrics===undefined?arrangeAxisLabels(xDraft.ticks,!horizontal,theme.font,labelLayout):xDraft.ticks;
-  if(xMetrics!==undefined)insets=reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics);
+  const xInsets=xMetrics===undefined?insets:reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics);
+  // Keep the value-axis reservations independent of candidate X labels.
+  // Max-reservation is commutative, including explicit/default floors.
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
   const pending=autoLayout?[] as {plan:ValueAxisPlan;draft:AxisDraft;metrics:readonly AxisLabelMetrics[]}[]:undefined;
+  const preparedValues=preparing?[] as PreparedValueAxis[]:undefined;
   let cornerFilter:ReturnType<typeof createCornerFilter>|undefined;
   let previousOffset:number|undefined,previousBand=0,previousPosition:number|undefined;
-  function valueSide(plan:ValueAxisPlan):ValueAxis['side'] {return plan.id==='primary'?(horizontal?'bottom':'left'):(horizontal?'top':'right');}
-  function addAxis(plan:ValueAxisPlan,{scale,ticks,view}:AxisDraft,metrics?:readonly AxisLabelMetrics[]):void {
-    const primary=plan.id==='primary',side=valueSide(plan);
-    const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
-    if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
-    if(autoSpacing&&!primary){
-      if(previousPosition!==undefined&&!(horizontal?position<previousPosition:position>previousPosition))throw new RangeError('Unrepresentable automatic axis spacing');
-      previousPosition=position;
-    }
-    const blocked=cornerFilter===undefined?undefined:(tick:Tick,metric:AxisLabelMetrics)=>cornerFilter!(tick,metric,side,position);
-    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout,metrics,blocked)}));
-    valueViews.set(plan.id,view);
+  function addAxis(plan:ValueAxisPlan,draft:AxisDraft,metrics?:readonly AxisLabelMetrics[]):void {
+    const axis=placeValueAxis(plan,draft,plot,spec.width,spec.height,horizontal,theme,labelLayout,metrics,cornerFilter);
+    if(autoSpacing&&plan.id!=='primary'){checkAxisOrder(axis.position,previousPosition,horizontal);previousPosition=axis.position;}
+    axes.set(plan.id,axis);valueViews.set(plan.id,draft.view);
   }
   for(const plan of plans.values()) {
     if(plan.spec.viewport!==undefined)plan.padding=0;
@@ -309,12 +398,17 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         insets={...insets,[edge]:Math.max(insets[edge],outer)};
         previousOffset=plan.offset;previousBand=band;
       }
-      insets=reserveAxisInsets(insets,valueSide(plan),plan.offset,theme.tickGap,metrics);
+      insets=reserveAxisInsets(insets,axisSide(plan,horizontal),plan.offset,theme.tickGap,metrics);
       pending!.push({plan,draft,metrics});
-    }else addAxis(plan,draft);
+      if(preparedValues)preparedValues.push({id:plan.id,offset:plan.offset,padding:plan.padding,draft,metrics});
+    }else{
+      const metrics=preparing&&labelLayout?measureAxisLabels(draft.ticks,theme.font,labelLayout):undefined;
+      addAxis(plan,draft,metrics);
+      if(preparedValues)preparedValues.push({id:plan.id,offset:plan.offset,padding:plan.padding,draft,metrics});
+    }
   }
   if(autoLayout){
-    plot=layout({width:spec.width,height:spec.height,insets});
+    plot=layout({width:spec.width,height:spec.height,insets:mergeInsets(insets,xInsets)});
     if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
     xDraft=projectAxis(xDraft,axisRange(plot,!horizontal,xPadding,false,'X'));
     xTicks=arrangeAxisLabels(xDraft.ticks,!horizontal,theme.font,labelLayout,xMetrics);
@@ -324,6 +418,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const {scale:xScale,view:xView}=xDraft;
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
+  if(preparing)return bindPreparedLayout({width:spec.width,height:spec.height,orientation,fixedInsets:insets,theme,labels:labelLayout,x:preparedX!,values:preparedValues!});
   if(layoutOnly)return Object.freeze({plot,navigation});
   const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
   const marks:Mark[]=[],ranges:HitRange[]=[],hitTesting=spec.hitTesting===true;

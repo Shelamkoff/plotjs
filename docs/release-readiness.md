@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.78, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.79, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -61,6 +61,10 @@ Optional measured secondary-axis spacing and perpendicular corner avoidance buil
 ## Alpha.78 changes
 
 Optional layout-aware wheel correction uses a layout-only preview and bounded cursor-anchor solver. Preview does not build projected marks or commit a frame; the caller owns the single resulting update. Convergence is conditional on the predicted layout and numeric/domain constraints. See [viewport contracts](viewport-contract.md).
+
+## Alpha.79 changes
+
+A detached prepared viewport layout reuses validated domains, composed extent preparation and value-axis metrics across candidate X viewports. The optional lazy wheel factory creates one predictor per changed gesture. No speculative reuse of mutable data across gestures. See [viewport contracts](viewport-contract.md).
 
 ## Latest fully extended candidate
 

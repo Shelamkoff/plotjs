@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChartEngine,createRadialChartEngine,previewChartLayout} from '../dist/index.js';
+import {createChartEngine,createRadialChartEngine,previewChartLayout,prepareViewportLayout} from '../dist/index.js';
 import {attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 const base={width:400,height:300,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:10,y:10}]}]};
 const renderer={render(){},destroy(){}};
@@ -152,5 +152,51 @@ test('stale preview, cancellation and reentrant wheel cannot publish or cancel t
  }
  const chart=createChartEngine(base,renderer),target=new Target();
  assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},previewZoomRange:null}),TypeError);
+ assert.equal(target.listeners.size,0);chart.destroy();
+});
+
+test('prepared wheel predictor is created once per changed gesture, not retained across gestures',()=>{
+ let spec={...base,width:600,height:400,xAxis:{domain:[0,10],ticks:5,format:v=>v>=9?'wide':'short'},axisLabelLayout:{autoInsets:true,measure:label=>label==='wide'?{width:200,height:120}:{width:20,height:12}}};
+ let prepares=0,previews=0,requests=0;
+ const chart=createChartEngine(spec,renderer),target=new Target();
+ const options={mapPointer:p=>p,wheelSensitivity:Math.log(2)/100,prepareZoomRange(frame){
+  assert.equal(this,options);assert.equal(frame,chart.getFrame());prepares++;
+  const prepared=prepareViewportLayout(spec);
+  return viewport=>{previews++;return prepared.preview(viewport).navigation.x.range;};
+ },onChange(request){
+  requests++;assert.ok(request.zoom?.converged);spec={...spec,xAxis:{...spec.xAxis,viewport:request.viewport}};chart.update(spec);
+ }};
+ const binding=attachViewportNavigation(chart,target,options);
+ assert.equal(target.fire('wheel',{clientX:0}).defaultPrevented,false);
+ assert.equal(target.fire('wheel',{deltaY:100}).defaultPrevented,false);
+ assert.equal(prepares,0);
+ const old=chart.getScene(),pos=old.xScale.map(4);
+ assert.equal(target.fire('wheel',{clientX:pos,clientY:100}).defaultPrevented,true);
+ assert.equal(prepares,1);assert.equal(previews,2);assert.equal(requests,1);
+ close(chart.getScene().xScale.map(4),pos);
+ target.fire('wheel',{clientX:pos,clientY:100});
+ assert.equal(prepares,2);assert.equal(requests,2);assert.ok(previews>=3);
+ binding.destroy();chart.destroy();
+});
+test('prepared wheel factory cancellation, validation and reentrant destruction are atomic',()=>{
+ for(const mode of ['cancel','invalid','update','destroy','nested']){
+  const chart=createChartEngine(base,renderer),target=new Target();let requests=0,prepares=0,predictions=0;
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,prepareZoomRange(){
+   prepares++;
+   if(mode==='cancel')return undefined;
+   if(mode==='invalid')return 123;
+   if(mode==='update')chart.update({...base,width:410});
+   if(mode==='destroy')chart.destroy();
+   if(mode==='nested'){assert.equal(target.fire('wheel').defaultPrevented,false);return undefined;}
+   return ()=>{predictions++;return [64,376];};
+  },onChange(){requests++;}});
+  if(mode==='invalid')assert.throws(()=>target.fire('wheel'),/Invalid prepared zoom range predictor/);
+  else assert.equal(target.fire('wheel').defaultPrevented,false);
+  assert.equal(prepares,1);assert.equal(requests,0);assert.equal(predictions,0);
+  binding.destroy();chart.destroy();
+ }
+ const chart=createChartEngine(base,renderer),target=new Target();
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},prepareZoomRange:null}),TypeError);
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},prepareZoomRange(){},previewZoomRange(){}}),TypeError);
  assert.equal(target.listeners.size,0);chart.destroy();
 });

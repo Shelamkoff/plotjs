@@ -62,3 +62,7 @@ Alpha.77 adds opt-in measured axis bands and an independent perpendicular label 
 ## Layout-aware wheel zoom
 
 Alpha.78 introduces a pure layout preview and bounded pre-commit wheel-anchor solver. The controlled binding optionally predicts candidate-dependent X ranges, retries against the original axis and zoom factor and publishes one best evaluated request. No intermediate rendering or geometry build. Drag compensation, global optimality and exact convergence across arbitrary discontinuities remain deferred. See [viewport contracts](viewport-contract.md).
+
+## Prepared viewport layout
+
+Alpha.79 captures a compact one-configuration layout snapshot for repeated explicit logical X viewport candidates. Domain validation, series measurement, composed extents and other axis measurements run once; only X tick values/labels and physical layout vary per candidate. The controlled wheel factory scopes preparation to one gesture, avoiding retained stale source data. See [viewport contracts](viewport-contract.md).

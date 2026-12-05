@@ -702,3 +702,12 @@ Commit 8c57ae4750debbe7463745b475a2f3fcc645e1fe passed ordinary workflow 4752542
 # Alpha.78 layout-aware wheel correction
 
 See [viewport contracts](viewport-contract.md). The optional layout preview shares final axis construction but skips projected geometry/hits. The bounded solver preserves the original zoom factor and evaluates predicted range-dependent anchor error before one controlled publication. Tests cover real automatic inset changes in both orientations, log/time/category coordinates, repeated and unreachable proposals, strict validation, cancellation, reentry and actual Chromium wheel behavior. Candidate CI records actual results.
+
+
+# Integrated alpha.78 layout-aware wheel correction
+
+Commit fa758a2789072736bbca232c09f5ad2c95753545 passed ordinary workflow 47528520230 on Node 22/24, 627 tests, strict compilation, installed package (48 runtime exports) and Chromium smoke. No full extended matrix or separate performance benchmark was run for alpha.78.
+
+# Alpha.79 prepared viewport layout
+
+See [viewport contracts](viewport-contract.md). The prepared session captures only reusable layout metadata and value-axis measurements, with one lazy predictor per changed wheel gesture. Tests compare against fresh layout previews for all four axis kinds, both orientations and layout policies, instrument callbacks and source access (including a million-row stacked pair), verify immutable snapshot semantics and lifecycle rejection, and exercise the browser gesture. Candidate CI records actual results.

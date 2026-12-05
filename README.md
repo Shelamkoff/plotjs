@@ -322,15 +322,17 @@ For custom controls, use `chart.getFrame().navigation` (Cartesian only), `zoomVi
 For a deterministic candidate layout, opt in to pre-commit wheel correction:
 
 ```ts
-import { previewChartLayout } from 'plotjs';
+import { prepareViewportLayout } from 'plotjs';
 import { attachViewportNavigation } from 'plotjs/interaction';
 
 const nextSpec = (viewport: readonly [number, number]) => ({
   ...spec, xAxis: { ...spec.xAxis, viewport },
 });
 attachViewportNavigation(chart, canvas, {
-  previewZoomRange: viewport =>
-    previewChartLayout(nextSpec(viewport)).navigation.x.range,
+  prepareZoomRange: () => {
+    const prepared = prepareViewportLayout(spec);
+    return viewport => prepared.preview(viewport).navigation.x.range;
+  },
   onChange: request => {
     spec = nextSpec(request.viewport);
     chart.update(spec);
@@ -338,7 +340,7 @@ attachViewportNavigation(chart, canvas, {
 });
 ```
 
-The preview shares the normal layout path, including series measurement, axis domains, formatted labels and automatic insets, but does not build projected marks, hits or render. Pass the same custom registry as the chart if applicable. Wheel correction evaluates up to six distinct candidates, each with the original zoom factor, and publishes at most one request; `request.zoom` reports predicted absolute pixel error, convergence and passes. The standalone `solveViewportZoom(axis, factor, options)` exposes this bounded policy. A preview may cancel by returning undefined. At domain limits, quantized time endpoints or discontinuous label layouts an exact anchor can be impossible; the solver returns the best evaluated proposal rather than retrying indefinitely. Preview and actual update must use the same deterministic spec, metrics and logical coordinate system. Preview still validates/scans source data and prepares stack extents; repeated previews may be expensive for very large datasets. Drag correction is not included. See [the viewport contract](docs/viewport-contract.md).
+The preview shares the normal layout path, including series measurement, axis domains, formatted labels and automatic insets, but does not build projected marks, hits or render. Pass the same custom registry as the chart if applicable. Wheel correction evaluates up to six distinct candidates, each with the original zoom factor, and publishes at most one request; `request.zoom` reports predicted absolute pixel error, convergence and passes. The standalone `solveViewportZoom(axis, factor, options)` exposes this bounded policy. A preview may cancel by returning undefined. At domain limits, quantized time endpoints or discontinuous label layouts an exact anchor can be impossible; the solver returns the best evaluated proposal rather than retrying indefinitely. Preview and actual update must use the same deterministic spec, metrics and logical coordinate system. The prepared form validates source data and prepares stack extents and value-axis measurements once per changed gesture, then evaluates only candidate X labels and final layout. It retains a compact layout snapshot, not source rows or composition buffers (trusted callbacks may themselves retain their dependencies). Recreate the preparation after changes to data, dimensions, other axes, metrics or callback dependencies. The older direct previewZoomRange callback and previewChartLayout remain supported; repeated direct previews may be expensive. Drag correction is not included. See [the viewport contract](docs/viewport-contract.md).
 
 
 ## Controlled series and slice visibility

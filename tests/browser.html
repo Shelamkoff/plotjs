@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {ColumnarData,RingBuffer,buildScene,previewChartLayout, darkTheme} from '../dist/index.js';
+import {ColumnarData,RingBuffer,buildScene,previewChartLayout,prepareViewportLayout, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas,createCanvasTextMeasurer} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
@@ -167,17 +167,18 @@ try {
  const anchoredCanvas=createChart(canvas,anchoredSpec,{pixelRatio:2}),anchoredSvg=createSvgChart(svg,anchoredSpec);
  const anchoredOld=anchoredCanvas.getScene(),anchoredRect=canvas.getBoundingClientRect();
  const pointer=Math.round(anchoredOld.xScale.map(4)),anchoredValue=anchoredOld.xScale.invert(pointer);
- let anchorPreviews=0,anchorRequests=0;
+ let anchorPreviews=0,anchorRequests=0,anchorPreparations=0;
  const anchoredBinding=attachViewportNavigation(anchoredCanvas,canvas,{wheelSensitivity:Math.log(2)/100,
   mapPointer:({x,y})=>({x:x-anchoredRect.left,y:y-anchoredRect.top}),
-  previewZoomRange:viewport=>{anchorPreviews++;return previewChartLayout({...anchoredSpec,xAxis:{...anchoredSpec.xAxis,viewport}}).navigation.x.range;},
+  prepareZoomRange:()=>{anchorPreparations++;const prepared=prepareViewportLayout(anchoredSpec);
+   return viewport=>{anchorPreviews++;return prepared.preview(viewport).navigation.x.range;};},
   onChange:request=>{anchorRequests++;check(request.zoom?.converged,'Layout zoom convergence');
    const next={...anchoredSpec,xAxis:{...anchoredSpec.xAxis,viewport:request.viewport}};anchoredCanvas.update(next);anchoredSvg.update(next);
   }});
  const anchoredWheel=new WheelEvent('wheel',{clientX:anchoredRect.left+pointer,clientY:anchoredRect.top+120,deltaY:-100,cancelable:true});
  canvas.dispatchEvent(anchoredWheel);
  const anchoredNew=anchoredCanvas.getScene(),anchoredVector=anchoredSvg.getScene();
- check(anchoredWheel.defaultPrevented&&anchorRequests===1&&anchorPreviews===2,'One corrected wheel request');
+ check(anchoredWheel.defaultPrevented&&anchorRequests===1&&anchorPreviews===2&&anchorPreparations===1,'One corrected wheel request');
  check(JSON.stringify(anchoredNew.plot)!==JSON.stringify(anchoredOld.plot),'Viewport changed automatic insets');
  check(Math.abs(anchoredNew.xScale.map(anchoredValue)-pointer)<=.25,'Cursor anchor after inset change');
  check(JSON.stringify(anchoredNew.navigation)===JSON.stringify(anchoredVector.navigation),'Layout-aware zoom renderer parity');
