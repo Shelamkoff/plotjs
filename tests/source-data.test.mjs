@@ -85,3 +85,27 @@ test('structural row discriminant is captured once before reading matching scala
  assert.deepEqual([...sourceCsv(data)],['series_id,series_label,visible,source_index,x,y,size\r\n','"a","A",true,0,1,2,\r\n']);
  assert.equal(kinds,1);
 });
+
+test('CSV captures structural source metadata and method once at iterator creation',()=>{
+ const reads={kind:0,length:0,method:0,rows:0};
+ const data={
+  get coordinateSystem(){assert.equal(++reads.kind,1);return 'cartesian';},
+  get length(){assert.equal(++reads.length,1);return 2;},
+  get at(){
+   assert.equal(++reads.method,1);
+   return function(i){assert.equal(this,data);reads.rows++;return {kind:'cartesian',id:'a',label:'A',visible:true,index:i,point:{x:i,y:null}};};
+  }
+ };
+ const csv=sourceCsv(data,{rowsPerChunk:1});
+ assert.deepEqual(reads,{kind:1,length:1,method:1,rows:0});
+ assert.deepEqual([...csv],['series_id,series_label,visible,source_index,x,y,size\r\n','"a","A",true,0,0,,\r\n','"a","A",true,1,1,,\r\n']);
+ assert.deepEqual(reads,{kind:1,length:1,method:1,rows:2});
+});
+test('CSV rejects malformed source metadata before emitting any header',()=>{
+ for(const data of [null,undefined,{coordinateSystem:'unknown',length:0,at(){}},{coordinateSystem:'radial',length:0,at:null}]){
+  assert.throws(()=>sourceCsv(data),TypeError);
+ }
+ for(const length of [-1,.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'0']){
+  assert.throws(()=>sourceCsv({coordinateSystem:'radial',length,at(){}}),RangeError);
+ }
+});

@@ -113,15 +113,30 @@ export function createSourceData(spec:Pick<ChartSpec,'series'|'hiddenIds'>|Pick<
   return radial(Object.freeze(data.map((row,index)=>Object.freeze({kind:'radial' as const,...row,index,visible:!hidden.has(row.id)}))));
 }
 
+/** Internal reader over one explicitly published source. Capture metadata
+ * and the method once, preserving its receiver for structural adapters. */
+export interface SourceReader {
+  readonly coordinateSystem:SourceData['coordinateSystem'];
+  readonly length:number;
+  read(index:number):SourceRow;
+}
+export function openSource(data:SourceData):SourceReader {
+  if(data===null||typeof data!=='object')throw new TypeError('Invalid source data');
+  const {coordinateSystem,length,at}=data;
+  if((coordinateSystem!=='cartesian'&&coordinateSystem!=='radial')||typeof at!=='function')throw new TypeError('Invalid source data');
+  if(!Number.isSafeInteger(length)||length<0)throw new RangeError('Invalid source data length');
+  const read=Function.prototype.bind.call(at,data) as SourceData['at'];
+  const native=nativeSources.has(data);
+  return {coordinateSystem,length,read(index){return readSourceRow(read(index),coordinateSystem,native);}};
+}
 /** Validate a structural adapter's actual observed values before exposing
  * them to table/CSV consumers. Native immutable sources need no duplicate
  * scalar copy or per-row validation. */
-export function readSourceRow(data:SourceData,i:number,kind:SourceData['coordinateSystem']):SourceRow {
-  const row=data.at(i);
+function readSourceRow(row:SourceRow|undefined,kind:SourceData['coordinateSystem'],native:boolean):SourceRow {
   if(!row)throw new TypeError('Invalid source row');
   const observedKind=row.kind;
   if(observedKind!==kind)throw new TypeError('Invalid source row');
-  if(nativeSources.has(data))return row;
+  if(native)return row;
   const {id,label,visible,index}=row;
   nonempty(id);
   if(typeof label!=='string'||typeof visible!=='boolean'||!Number.isSafeInteger(index)||index<0||index>=Number.MAX_SAFE_INTEGER)throw new TypeError('Invalid source row metadata');
@@ -157,15 +172,14 @@ export function sourceCsv(data:SourceData,options:SourceCsvOptions={}):IterableI
   const rows=options.rowsPerChunk===undefined?256:options.rowsPerChunk;
   if(typeof protect!=='boolean')throw new TypeError('Invalid CSV formula protection');
   if(!Number.isInteger(rows)||rows<1||rows>4096)throw new RangeError('Invalid CSV chunk row count');
-  const {coordinateSystem,length}=data;
-  if((coordinateSystem!=='cartesian'&&coordinateSystem!=='radial')||!Number.isSafeInteger(length)||length<0||typeof data.at!=='function')throw new TypeError('Invalid source data');
-  return csvRecords(data,coordinateSystem,length,protect,rows);
+  return csvRecords(openSource(data),protect,rows);
 }
-function* csvRecords(data:SourceData,kind:SourceData['coordinateSystem'],length:number,protect:boolean,rows:number):IterableIterator<string> {
+function* csvRecords(source:SourceReader,protect:boolean,rows:number):IterableIterator<string> {
+  const {coordinateSystem:kind,length}=source;
   yield kind==='cartesian'?'series_id,series_label,visible,source_index,x,y,size\r\n':'datum_id,datum_label,visible,source_index,value\r\n';
   let chunk:string[]=[];
   for(let i=0;i<length;i++){
-    const row=readSourceRow(data,i,kind);
+    const row=source.read(i);
     const prefix=csvText(row.id,protect)+','+csvText(row.label,protect)+','+String(row.visible)+','+row.index+',';
     chunk.push(prefix+(row.kind==='cartesian'?[numeric(row.point.x),numeric(row.point.y),numeric(row.point.size)].join(','):numeric(row.value))+'\r\n');
     if(chunk.length===rows){yield chunk.join('');chunk=[];}

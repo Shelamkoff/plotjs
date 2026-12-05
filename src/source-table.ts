@@ -1,5 +1,5 @@
-import type {SourceData,SourceRow} from './source-data.js';
-import {readSourceRow} from './source-data.js';
+import type {SourceData,SourceReader,SourceRow} from './source-data.js';
+import {openSource} from './source-data.js';
 
 export interface SourceTableLabels {
   readonly title:string;readonly details:string;readonly position:string;readonly empty:string;
@@ -31,7 +31,7 @@ interface TableNodes {
   readonly table:HTMLTableElement;readonly head:Readonly<Record<Column,HTMLTableCellElement>>;
   readonly body:HTMLTableSectionElement;readonly input:HTMLInputElement;readonly buttons:Readonly<Record<Action,HTMLButtonElement>>;
 }
-interface Owner {readonly root:HTMLElement;readonly nodes:TableNodes;readonly labels:SourceTableLabels;readonly pageSize:number;data:SourceData}
+interface Owner {readonly root:HTMLElement;readonly nodes:TableNodes;readonly labels:SourceTableLabels;readonly pageSize:number;reader:SourceReader}
 function labelsOf(input:Partial<SourceTableLabels>|undefined):SourceTableLabels {
   if(input!==undefined&&(input===null||typeof input!=='object'))throw new TypeError('Invalid source table labels');
   const result={...defaults};
@@ -43,12 +43,6 @@ function labelsOf(input:Partial<SourceTableLabels>|undefined):SourceTableLabels 
     }
   }
   return Object.freeze(result);
-}
-function countOf(data:SourceData):number {
-  if(data===null||typeof data!=='object'||typeof data.at!=='function'||(data.coordinateSystem!=='cartesian'&&data.coordinateSystem!=='radial'))throw new TypeError('Invalid source data');
-  const length=data.length;
-  if(!Number.isSafeInteger(length)||length<0)throw new RangeError('Invalid source data length');
-  return length;
 }
 function nodesOf(doc:Document,labels:SourceTableLabels):TableNodes {
   const section=doc.createElement('section'),heading=doc.createElement('h2'),position=doc.createElement('p'),controls=doc.createElement('div'),input=doc.createElement('input'),jump=doc.createElement('label');
@@ -84,26 +78,28 @@ function clickListener(action:Action,dispatch:(action:Action)=>void):EventListen
 export function mountSourceTable(data:SourceData,root:HTMLElement,options:SourceTableOptions={}):SourceTable {
   const pageSize=options.pageSize===undefined?25:options.pageSize;
   if(!Number.isInteger(pageSize)||pageSize<1||pageSize>250)throw new RangeError('Invalid source table page size');
-  countOf(data);const labels=labelsOf(options.labels);
-  return bind({root,nodes:nodesOf(root.ownerDocument,labels),labels,pageSize,data});
+  const reader=openSource(data),labels=labelsOf(options.labels);
+  return bind({root,nodes:nodesOf(root.ownerDocument,labels),labels,pageSize,reader});
 }
 function bind(owner:Owner|undefined):SourceTable {
   const cleanups:(()=>void)[]=[];
   let page=0,pages=0,busy=false;
   function active():Owner {if(!owner)throw new Error('Source table has been destroyed');return owner;}
-  function show(data:SourceData,requested:number,strict:boolean,announce:boolean):void {
+  function show(candidate:()=>SourceReader,requested:number,strict:boolean,announce:boolean):void {
     const owned=active();
     if(busy)throw new Error('Source table is busy');
     busy=true;
     try{
-      const {nodes,pageSize,labels}=owned,length=countOf(data),kind=data.coordinateSystem;
+      const reader=candidate();
+      if(owner!==owned)return;
+      const {nodes,pageSize,labels}=owned,{length,coordinateSystem:kind}=reader;
       const nextPages=Math.ceil(length/pageSize);
       if(strict&&(!Number.isSafeInteger(requested)||requested<0||requested>=nextPages))throw new RangeError('Page outside current source range');
       const nextPage=nextPages?Math.min(requested,nextPages-1):0,start=nextPage*pageSize,end=Math.min(length,start+pageSize);
       if(owner!==owned)return;
       const doc=nodes.section.ownerDocument,fragment=doc.createDocumentFragment();
       for(let i=start;i<end;i++){
-        const source=readSourceRow(data,i,kind);
+        const source=reader.read(i);
         if(owner!==owned)return;
         fragment.append(rowOf(doc,source,labels));
       }
@@ -123,14 +119,14 @@ function bind(owner:Owner|undefined):SourceTable {
       if(announce||!nextPages||!pages||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=nextPages?String(nextPage+1):'';
       nodes.status.textContent=announce?message:'';
       if(owner!==owned)return;
-      owned.data=data;page=nextPage;pages=nextPages;
+      owned.reader=reader;page=nextPage;pages=nextPages;
     }finally{busy=false;}
   }
   function navigate(action:Action):void {
     const owned=owner;if(!owned||busy||!pages)return;
     const target=action==='first'?0:action==='previous'?Math.max(0,page-1):action==='next'?Math.min(pages-1,page+1):action==='last'?pages-1:owned.nodes.input.valueAsNumber-1;
     if(!Number.isSafeInteger(target)||target<0||target>=pages){owned.nodes.status.textContent=owned.labels.invalid;return;}
-    if(target!==page||action==='go')show(owned.data,target,true,true);
+    if(target!==page||action==='go')show(()=>owned.reader,target,true,true);
   }
   function keydown(event:Event):void {
     const owned=owner;if(!owned||busy)return;
@@ -152,11 +148,11 @@ function bind(owner:Owner|undefined):SourceTable {
   }
   try{
     const owned=active(),{nodes,root}=owned;
-    show(owned.data,0,false,false);
+    show(()=>owned.reader,0,false,false);
     for(const action of actions)listen(nodes.buttons[action],'click',clickListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Source table initialization and cleanup failed');}throw error;}
-  return Object.freeze({getPage(){active();return page;},goToPage(index:number){show(active().data,index,true,true);},update(data:SourceData){show(data,page,false,false);},destroy});
+  return Object.freeze({getPage(){active();return page;},goToPage(index:number){show(()=>active().reader,index,true,true);},update(data:SourceData){show(()=>openSource(data),page,false,false);},destroy});
 }

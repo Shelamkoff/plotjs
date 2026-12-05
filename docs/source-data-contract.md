@@ -22,7 +22,7 @@ By default, text beginning with spreadsheet formula triggers (including conserva
 
 This adds full-source inspection for the supplied snapshot, not a guarantee of screen-reader or WCAG conformance, automatic downloading, or a full-featured spreadsheet/grid.
 
-Structural adapters are checked at each consumed row: IDs/labels/visibility and index types, finite numeric values, and the coordinate-system discriminant must match the source contract. Malformed strings in numeric or ordinal fields are rejected, not written to CSV as unquoted text. Native source snapshots are privately recognized and avoid copying or validating an already captured row a second time.
+Both consumers capture the structural adapter's coordinate system, length and read method exactly once per CSV iterator creation or table publication. The method retains its original receiver; table pagination uses the committed reader rather than re-reading metadata. Invalid metadata is rejected before emitting a CSV header or replacing table content (invalid lengths raise RangeError, malformed source shape raises TypeError). This does not turn a mutable adapter into an immutable snapshot: its read method must still obey the source contract. Structural adapters are checked at each consumed row: IDs/labels/visibility and index types, finite numeric values, and the coordinate-system discriminant must match the source contract. Malformed strings in numeric or ordinal fields are rejected, not written to CSV as unquoted text. Native source snapshots are privately recognized and avoid copying or validating an already captured row a second time.
 
 ## Reproduction and verification
 

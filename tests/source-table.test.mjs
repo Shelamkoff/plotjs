@@ -97,3 +97,38 @@ test('reentrant terminal destruction during a structural data read prevents cand
  const next={coordinateSystem:'cartesian',length:7,at(i){table.destroy();return good.at(i);}};
  table.update(next);assert.equal(root.children.length,0);assert.deepEqual(values(panel),before);assert.throws(()=>table.getPage(),/destroyed/);
 });
+
+test('source table captures one reader per publication and retains it during pagination',()=>{
+ const root=fixture();
+ function tracked(snapshot){
+  const reads={kind:0,length:0,method:0,rows:0};
+  const data={
+   get coordinateSystem(){assert.equal(++reads.kind,1);return snapshot.coordinateSystem;},
+   get length(){assert.equal(++reads.length,1);return snapshot.length;},
+   get at(){assert.equal(++reads.method,1);return function(i){assert.equal(this,data);reads.rows++;return snapshot.at(i);};}
+  };
+  return {data,reads};
+ }
+ const first=tracked(source(7)),table=mountSourceTable(first.data,root,{pageSize:3}),panel=role(root,'source-table');
+ assert.deepEqual(first.reads,{kind:1,length:1,method:1,rows:3});
+ table.goToPage(2);assert.equal(values(panel)[0][4],'6');
+ action(panel,'previous').fire('click');
+ assert.deepEqual(first.reads,{kind:1,length:1,method:1,rows:7});
+ const second=tracked(createSourceData({data:[{id:'r',value:2}]}));
+ table.update(second.data);assert.equal(table.getPage(),0);
+ assert.deepEqual(values(panel),[['r','r','Visible','1','2']]);
+ table.goToPage(0);
+ assert.deepEqual(second.reads,{kind:1,length:1,method:1,rows:2});
+ assert.deepEqual(first.reads,{kind:1,length:1,method:1,rows:7});
+ table.destroy();
+});
+test('invalid replacement metadata cannot change committed table or reader',()=>{
+ const root=fixture(),table=mountSourceTable(source(7),root,{pageSize:3}),panel=role(root,'source-table');
+ table.goToPage(1);const before=values(panel);
+ for(const data of [null,{coordinateSystem:'unknown',length:0,at(){}},{coordinateSystem:'radial',length:-1,at(){}},{coordinateSystem:'radial',length:0,at:null}]){
+  assert.throws(()=>table.update(data),/Invalid source data/);assert.equal(table.getPage(),1);assert.deepEqual(values(panel),before);
+ }
+ const nested={get coordinateSystem(){table.update(source(2));return 'cartesian';},length:0,at(){}};
+ assert.throws(()=>table.update(nested),/busy/);assert.deepEqual(values(panel),before);
+ table.goToPage(2);assert.equal(values(panel)[0][4],'6');table.destroy();
+});
