@@ -1,0 +1,39 @@
+# Release readiness and supported scope
+
+Status: 0.1.0-alpha.69, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+
+## Public entry points
+
+| Entry point | Role |
+| --- | --- |
+| `plotjs` | Numeric scales, immutable data, ring ingestion, data/visibility updates, chart engines, scene building, hit queries, themes, custom series registry, sampling and frame coalescing |
+| `plotjs/canvas` | Canvas 2D Cartesian/radial factories, standalone renderer and Canvas options |
+| `plotjs/svg` | SVG Cartesian/radial factories, standalone renderer and SVG options |
+| `plotjs/interaction` | Pointer mapping, hit-based events, overlay, controlled legend, viewport navigation and size observation |
+
+Only these four package subpaths are public. TypeScript source files and source/declaration maps are distributed for inspection and debugging; they do not make internal functions part of the stable API. The core imports at runtime without a DOM and can be typechecked with an ES2022-only library environment. Browser adapters need DOM types and appropriate host capabilities; the default frame scheduler requires requestAnimationFrame/cancelAnimationFrame, or provide a custom scheduler. Node.js >=22 is the supported package environment; Node 22 and 24 and TypeScript 5.8.3 are the pinned verification targets. Browser compatibility is verified on specific engine versions, not every platform or browser version.
+
+## Implemented behavior and limits
+
+- Cartesian Line, Step Line, Area, Scatter, Bubble, overlay/grouped/signed stacked bars and single-ring Pie/Donut. Numeric X, numeric indexed categories, linear/log/time scales and independent value axes. Input order and null gaps are explicit. Fixed domains are strict; an active viewport permits finite offscreen builder coordinates.
+- Exact binary64 geometry and hit-source semantics, including latest draw-order tie resolution. Floating-point arithmetic is not exact decimal arithmetic. Exceptional affine overflow recovery rounds exact finite rational inputs; ordinary evaluation order remains unchanged. Sampling and X culling are opt-in, not hidden defaults.
+- Synchronous validated candidate construction, renderer ownership and committed-state failure handling. A host failure may change target pixels/DOM without committing the model. Observer errors occur after commit. Destroy is terminal, releases owned resources and leaves the last image. Do not mix external drawing or DOM mutation with active built-in charts.
+- Immutable columnar sources and bounded RingBuffer ingestion; snapshot copying and public scene materialization can be O(n). Native geometry and spatial indexes reuse proven immutable identities and FIFO transitions. No general sublinear publication guarantee. Grid and renderer budgets bound specific structures, not total process memory or arbitrary input sizes. Application code must limit untrusted data volume.
+- Canvas backing allocation is limited to 8192 per axis and 16,777,216 pixels. SVG path serialization stages bounded command arrays but must still construct the complete path text. Browser-native memory and rendering latency depend on the host. Dense full-domain charts can exceed frame budgets.
+- Optional browser controls and adapters are not a complete accessible charting system. No keyboard-driven datum navigation, screen-reader data table, automatic label collision handling, nice/calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL or framework-specific adapter is currently guaranteed. See the [roadmap](specification.md) for design targets.
+
+## Normative contract index
+
+Data and lifecycle: [baseline](alpha-contract.md), [columnar data](columnar-contract.md), [data updates](data-update-contract.md), [ring buffer](ring-buffer-contract.md), [frame updater](frame-updater-contract.md), [native buffer ownership](native-buffer-contract.md).
+
+Geometry and axes: [scales and SVG](scale-svg-contract.md), [bar layouts](bar-layout-contract.md), [radial](radial-contract.md), [multiple axes](multiple-axes-contract.md), [viewports](viewport-contract.md), [sampling](sampling-contract.md), [culling](culling-contract.md), [visibility](visibility-contract.md).
+
+Interaction and rendering: [picking](interaction-contract.md), [overlay](overlay-contract.md), [retained renderers](retained-renderers-contract.md), [hit-grid policy](hit-cache-contract.md), [compact hits](compact-hit-contract.md).
+
+Streaming and optimization: [columnar cache](columnar-cache-contract.md), [geometry cache](geometry-cache-contract.md), [ring summaries](ring-summary-contract.md), [stream geometry](stream-geometry-contract.md), [stream hits](stream-hit-contract.md), [Bubble](bubble-cache-contract.md), [performance history](performance-history.md).
+
+## Verification and release gates
+
+The ordinary CI uses the checked-in dependency lock, compiles strict TypeScript and typechecks the published import paths, executes the unit suite, checks a real local tarball in a separate consumer, and runs Chromium smoke. Extended quality checks exercise the full configured load matrix, curated mutants, independent arithmetic and ownership probes, pinned Chromium/Firefox/WebKit smoke and sustained browser memory checks. See [verification](verification.md) for actual run results and known performance tradeoffs. These checks do not prove exhaustive correctness, complete mutation coverage, unlimited resource safety, or absence of all leaks.
+
+Before publication: explicitly decide the package name and registry access, remove the intentional private guard only with release authorization, define the stable public API and compatibility policy, review license and package contents, and approve a version/tag/release note. Do not infer publication authorization from passing tests. Accessibility, broader user-facing examples and the appropriate stable scope remain product decisions. No npm publish action or version 1.0 claim is part of this audit.
