@@ -267,8 +267,8 @@ try {
  const nav=mountDatumNavigator(inspectionChart,inspectionRoot),panel=inspectionRoot.firstElementChild;
  const layerRoot=document.createElement('div');layerRoot.style.position='relative';document.body.append(layerRoot);
  const highlight=mountDatumHighlight(nav,layerRoot),layer=layerRoot.firstElementChild;
- const ring=layer.querySelector('[data-plotjs-role="datum-highlight-inner"]');
- const markerMatches=()=>Number(ring.getAttribute('cx'))===nav.getSelection().hit.geometry.x&&Number(ring.getAttribute('cy'))===nav.getSelection().hit.geometry.y;
+ const focusRing=layer.querySelector('[data-plotjs-role="datum-highlight-inner"]');
+ const markerMatches=()=>Number(focusRing.getAttribute('cx'))===nav.getSelection().hit.geometry.x&&Number(focusRing.getAttribute('cy'))===nav.getSelection().hit.geometry.y;
  check(markerMatches()&&layer.style.display==='','Initial datum highlight');
  check(layer.getAttribute('aria-hidden')==='true'&&getComputedStyle(layer).pointerEvents==='none','Decorative highlight semantics');
  const datumPosition=()=>panel.querySelector('[data-plotjs-role="datum-position"]').textContent;
