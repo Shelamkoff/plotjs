@@ -29,7 +29,7 @@ function throws(fn,label){let failed=false;try{fn();}catch{failed=true;}check(fa
 try{
  const p=new URLSearchParams(location.search);
  const backend=p.get('backend')??'canvas',kind=p.get('kind')??'line',count=Number(p.get('count')??20000),frames=Number(p.get('frames')??10);
- const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1',svgProbe=p.get('svgProbe')==='1',stable=p.get('stable')==='1',phases=p.get('phases')==='1';
+ const cached=p.get('cached')!=='0',hitTesting=p.get('hits')!=='0',orientation=p.get('orientation')??'vertical',gap=p.get('gaps')!=='0',viewport=p.get('viewport')==='1',probe=p.get('probe')==='1',pathProbe=p.get('pathProbe')==='1',svgProbe=p.get('svgProbe')==='1',stable=p.get('stable')==='1',mixed=p.get('mixed')==='1',phases=p.get('phases')==='1';
  check(['canvas','svg','model'].includes(backend),'Invalid backend');
  check(['line','step-line','area','scatter','bubble','bar','grouped','stacked'].includes(kind),'Invalid kind');
  check(Number.isInteger(count)&&count>=256&&count<=1000000&&Number.isInteger(frames)&&frames>=3&&frames<=60,'Invalid workload');
@@ -57,11 +57,12 @@ try{
  if(hitTesting)chart.hitTest(...q);
  // Two warmup FIFO changes ensure that a stable workload really starts
  // with chunked native disk paths, not a cold single-path cache.
- const snapshots=[],updates=[],queries=[],phaseSamples=[];
+ const snapshots=[],updates=[],queries=[],phaseSamples=[],changedUpdates=[],unchangedUpdates=[];
  let phaseRecord;
  if(phases)globalThis.__plotjsPhaseProbe=(name,elapsed)=>{if(phaseRecord)phaseRecord[name]=(phaseRecord[name]??0)+elapsed;};
  for(let t=0;t<frames+warmup;t++){
-  if(!stable||t<2){
+  const changed=mixed?t<2||t%2===0:!stable||t<2;
+  if(changed){
    for(let j=0;j<members;j++)rings[j].appendMany(Array.from({length:batch},(_,i)=>row(end+i,j)));
    end+=batch;
   }
@@ -72,7 +73,7 @@ try{
   else if(backend==='svg')target.getBoundingClientRect();
   const v=performance.now();
   if(hitTesting)chart.hitTest(...q);const w=performance.now();
-  if(t>=warmup){snapshots.push(u-s);updates.push(v-u);if(hitTesting)queries.push(w-v);if(phases){phaseRecord.layout=v-rendered;phaseRecord.total=v-u;check('serialize' in phaseRecord&&'model' in phaseRecord&&'nativeD' in phaseRecord&&'prepare' in phaseRecord&&'commit' in phaseRecord,'Missing diagnostic instrumentation');phaseSamples.push(phaseRecord);}}
+  if(t>=warmup){snapshots.push(u-s);updates.push(v-u);if(mixed)(changed?changedUpdates:unchangedUpdates).push(v-u);if(hitTesting)queries.push(w-v);if(phases){phaseRecord.layout=v-rendered;phaseRecord.total=v-u;check('serialize' in phaseRecord&&'model' in phaseRecord&&'nativeD' in phaseRecord&&'prepare' in phaseRecord&&'commit' in phaseRecord,'Missing diagnostic instrumentation');phaseSamples.push(phaseRecord);}}
  }
  if(phases){delete globalThis.__plotjsPhaseProbe;phaseRecord=undefined;}
  // Instrument one extra update after all timings. MutationObserver counts
@@ -159,7 +160,7 @@ try{
  check(chart.getFrame()===previous,'Failed update replaced frame');
  chart.destroy();throws(()=>chart.getFrame(),'Destroyed chart remained active');
  chart=create(target,{...final,hitTesting:false},cached);chart.destroy();target.remove();
- const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(stable?{stable}:{}),...(phases?{phases:Object.fromEntries(Object.keys(phaseSamples[0]).map(key=>[key,stats(phaseSamples.map(s=>s[key]))]))}:{}),...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),...(markupBytes!==undefined?{markupBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
+ const report={backend,kind,count,members,frames,batch,cached,hitTesting,orientation,gaps:gap,viewport,...(stable?{stable}:{}),...(mixed?{mixed,changedMs:stats(changedUpdates),unchangedMs:stats(unchangedUpdates)}:{}),...(phases?{phases:Object.fromEntries(Object.keys(phaseSamples[0]).map(key=>[key,stats(phaseSamples.map(s=>s[key]))]))}:{}),...(operations?{operations}:{}),...(pixelBytes!==undefined?{pixelBytes}:{}),...(markupBytes!==undefined?{markupBytes}:{}),initialMs:+initialMs.toFixed(3),snapshotMs:stats(snapshots),updateAndFlushMs:stats(updates),...(hitTesting?{queryMs:stats(queries)}:{}),...(domNodes!==undefined?{domNodes}:{}),geometryParity:true,geometryMode,queryOracle,...(outputParity!==undefined?{outputParity}:{}),ownershipReleased:true};
  document.querySelector('#result').textContent=JSON.stringify(report);document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
 </script></body></html>

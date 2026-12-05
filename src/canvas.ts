@@ -174,7 +174,13 @@ function renderMark(ctx: CanvasRenderingContext2D,mark:Mark,path?:Path2D|null,cl
 // unverifiable estimate of browser-native bytes. Small marks use immediate mode.
 const PATH_MAX_COORDINATES=2_000_000;
 // null records a completely invisible mark, not a missing cache entry.
-type PathCache={readonly pathConstructor:typeof Path2D;readonly clip:RenderClip|undefined;readonly paths:ReadonlyMap<Mark,Path2D|null>;readonly disks:ReadonlyMap<DiskMark,DiskBlocks>};
+interface DiskCacheEntry {
+  readonly blocks:DiskBlocks;
+  // One successful unchanged frame is not enough to distinguish a
+  // paused stream from an interleaved ingestion/display workload.
+  readonly unchanged:boolean;
+}
+type PathCache={readonly pathConstructor:typeof Path2D;readonly clip:RenderClip|undefined;readonly paths:ReadonlyMap<Mark,Path2D|null>;readonly disks:ReadonlyMap<DiskMark,DiskCacheEntry>};
 interface PreparedPaths {readonly cache:PathCache;readonly transient:ReadonlyMap<Mark,Path2D|null>|undefined}
 function sameClip(a:RenderClip|undefined,b:RenderClip|undefined):boolean {
   return a===b||a!==undefined&&b!==undefined&&a.left===b.left&&a.right===b.right&&a.top===b.top&&a.bottom===b.bottom&&a.limitX===b.limitX&&a.limitY===b.limitY;
@@ -183,7 +189,7 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
   const Constructor=canvas.ownerDocument?.defaultView?.Path2D;
   if(typeof Constructor!=='function')return undefined;
   const compatible=previous?.pathConstructor===Constructor&&sameClip(previous.clip,clip)?previous:undefined;
-  const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskBlocks>();
+  const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskCacheEntry>();
   let transient:Map<Mark,Path2D|null>|undefined,sources:Map<object,DiskBlocks>|undefined,remaining=PATH_MAX_COORDINATES;
   function drawOnce(mark:Mark,path:Path2D|null):void {
     (transient??=new Map()).set(mark,path);
@@ -197,11 +203,13 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
     if(path===undefined&&admission==='fifo'&&supportsBlocks&&isDiskMark(mark)&&length>=DISK_PATH_MIN_COORDINATES){
       const same=compatible?.disks.get(mark);
       if(same){
-        // An exact-identity update does not need a FIFO assembly on
-        // every subsequent unchanged frame. Promote to a single native
-        // path, dropping the chunks on successful commit. Never retain
-        // both representations or mutate the previous cache.
-        paths.set(mark,assembleDiskPath(Constructor,same));remaining-=length;continue;
+        // Promote only after two consecutive committed identity reuses.
+        // Keep chunks through a single unchanged frame so interleaved
+        // ingestion does not repeatedly rebuild the whole compound path.
+        const assembled=assembleDiskPath(Constructor,same.blocks);
+        if(same.unchanged)paths.set(mark,assembled);
+        else{drawOnce(mark,assembled);disks.set(mark,{blocks:same.blocks,unchanged:true});}
+        remaining-=length;continue;
       }
       const proof=pathTransition(mark);
       if(proof&&proof.retained>=diskMarkCount(mark)/2){
@@ -209,15 +217,15 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
         else{
           if(!sources){
             sources=new Map();
-            for(const [prior,blocks] of compatible?.disks??[]){
-              const token=pathToken(prior);if(token)sources.set(token,blocks);
+            for(const [prior,entry] of compatible?.disks??[]){
+              const token=pathToken(prior);if(token)sources.set(token,entry.blocks);
             }
           }
           // The first streaming transition primes the chunk cache;
           // static marks still use a single native path.
           const prepared=prepareDiskPath(Constructor,mark,sources.get(proof.previous),proof);
           if(prepared){
-            drawOnce(mark,prepared.path);disks.set(mark,prepared.blocks);remaining-=length;continue;
+            drawOnce(mark,prepared.path);disks.set(mark,{blocks:prepared.blocks,unchanged:false});remaining-=length;continue;
           }
         }
       }
