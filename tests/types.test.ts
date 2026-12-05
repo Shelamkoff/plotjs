@@ -192,3 +192,17 @@ mountDatumHighlight(navigator,root);
 observable.on('select',()=>{});
 // @ts-expect-error immutable selection
 if(currentDatum)currentDatum.index=2;
+
+import {createSourceData,sourceCsv} from 'plotjs';
+import type {SourceData,SourceRow,SourceCsvOptions} from 'plotjs';
+const fullSource:SourceData=createSourceData(cart);
+const fullRadialSource:SourceData=createSourceData(radial);
+const sourceRow:SourceRow|undefined=fullSource.at(0);
+const csvOptions:SourceCsvOptions={rowsPerChunk:128,formulaProtection:true};
+for(const chunk of sourceCsv(fullRadialSource,csvOptions)){const text:string=chunk;}
+// @ts-expect-error immutable source metadata
+if(sourceRow)sourceRow.index=2;
+// @ts-expect-error only numeric ordinals
+fullSource.at('1');
+// @ts-expect-error invalid CSV option
+sourceCsv(fullSource,{formulaProtection:'yes'});

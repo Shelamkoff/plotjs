@@ -18,7 +18,7 @@ function run(args,cwd){
  return result.stdout.trim();
 }
 const expected={
- 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','darkTheme','extent','lightTheme','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','zoomViewport'],
+ 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','sourceCsv','zoomViewport'],
  'plotjs/canvas':['createChart','createRadialChart','renderCanvas'],
  'plotjs/svg':['createChart','createRadialChart','renderSvg'],
  'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','observeChartSize']

@@ -33,3 +33,6 @@ export {createFrameUpdater} from './frame-updater.js';
 export type {FrameScheduler,FrameUpdater} from './frame-updater.js';
 
 export {RingBuffer} from './ring-buffer.js';
+
+export {createSourceData,sourceCsv} from './source-data.js';
+export type {SourceData,SourceRow,CartesianSourceRow,RadialSourceRow,SourceCsvOptions} from './source-data.js';
