@@ -282,3 +282,14 @@ attachViewportNavigation(pickable,canvas,{prepareZoomRange:()=>{const p=prepareV
 preparedViewport.preview();
 // @ts-expect-error factory must be synchronous
 attachViewportNavigation(pickable,canvas,{prepareZoomRange:async()=>()=>[0,100],onChange(){}});
+
+import {solveViewportPan} from 'plotjs';
+import type {ViewportPanOptions,ViewportPanResult} from 'plotjs';
+const panOptions:ViewportPanOptions={sourcePosition:100,targetPosition:140,nextRange:layoutPreview.navigation.x.range,previewRange:v=>preparedViewport.preview(v).navigation.x.range};
+const solvedPan:ViewportPanResult|undefined=solveViewportPan(layoutPreview.navigation.x,panOptions);
+attachViewportNavigation(pickable,canvas,{preparePanRange:()=>{const p=prepareViewportLayout(cart);return v=>p.preview(v).navigation.x.range;},onChange:r=>r.pan?.pixelError});
+attachViewportNavigation(pickable,canvas,{previewPanRange:panOptions.previewRange,onChange(){}});
+// @ts-expect-error pan positions are numeric
+solveViewportPan(layoutPreview.navigation.x,{...panOptions,targetPosition:'100'});
+// @ts-expect-error pan factory must be synchronous
+attachViewportNavigation(pickable,canvas,{preparePanRange:async()=>()=>[0,100],onChange(){}});

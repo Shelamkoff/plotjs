@@ -183,6 +183,36 @@ try {
  check(Math.abs(anchoredNew.xScale.map(anchoredValue)-pointer)<=.25,'Cursor anchor after inset change');
  check(JSON.stringify(anchoredNew.navigation)===JSON.stringify(anchoredVector.navigation),'Layout-aware zoom renderer parity');
  anchoredBinding.destroy();anchoredCanvas.destroy();anchoredSvg.destroy();
+ let dragSpec={...anchoredSpec,width:600,height:400,xAxis:{...anchoredSpec.xAxis,viewport:[3,9]}};
+ const dragCanvas=createChart(canvas,dragSpec,{pixelRatio:2}),dragSvg=createSvgChart(svg,dragSpec);
+ const dragOld=dragCanvas.getScene(),dragStart=Math.round(dragOld.xScale.map(6)),dragValue=dragOld.xScale.invert(dragStart),dragY=Math.round(dragOld.plot.y+dragOld.plot.height/2);
+ // Synthetic PointerEvents do not create an active native pointer. Stub
+ // only host capture here; real event dispatch/rendering is exercised.
+ const capture=new Set();
+ canvas.setPointerCapture=id=>capture.add(id);canvas.hasPointerCapture=id=>capture.has(id);canvas.releasePointerCapture=id=>capture.delete(id);
+ let dragPrepares=0,dragPredictions=0,dragRequests=0;
+ const dragBinding=attachViewportNavigation(dragCanvas,canvas,{mapPointer:p=>p,
+  preparePanRange:()=>{dragPrepares++;const p=prepareViewportLayout(dragSpec);return viewport=>{dragPredictions++;return p.preview(viewport).navigation.x.range;};},
+  onChange:request=>{dragRequests++;check(request.pan?.converged,'Layout pan convergence');dragSpec={...dragSpec,xAxis:{...dragSpec.xAxis,viewport:request.viewport}};dragCanvas.update(dragSpec);dragSvg.update(dragSpec);}
+ });
+ function sendDrag(type,x){
+  const event=new PointerEvent(type,{pointerId:71,pointerType:'mouse',isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:dragY,cancelable:true});
+  canvas.dispatchEvent(event);return event;
+ }
+ try{
+  sendDrag('pointerdown',dragStart);check(capture.has(71)&&dragPrepares===0,'Drag capture before preparation');
+  check(sendDrag('pointermove',dragStart+60).defaultPrevented,'Corrected pan event');
+  const moved=dragCanvas.getScene();
+  check(dragRequests===1&&dragPrepares===1&&dragPredictions===2,'One corrected pan publication');
+  check(JSON.stringify(moved.plot)!==JSON.stringify(dragOld.plot),'Pan changed automatic insets');
+  check(Math.abs(moved.xScale.map(dragValue)-dragStart-60)<=.25,'Pan anchor after inset change');
+  check(JSON.stringify(moved.navigation)===JSON.stringify(dragSvg.getScene().navigation),'Layout-aware pan renderer parity');
+  check(Math.abs(moved.navigation.x.domain[1]-moved.navigation.x.domain[0]-6)<1e-10,'Pan preserves domain span');
+  sendDrag('pointerup',dragStart+60);check(capture.size===0,'Pan releases capture');
+ }finally{
+  dragBinding.destroy();dragCanvas.destroy();dragSvg.destroy();
+  delete canvas.setPointerCapture;delete canvas.hasPointerCapture;delete canvas.releasePointerCapture;
+ }
  // Both real adapters receive the same reduced source geometry and pick the original peak.
  const sampledConfig={width:400,height:240,hitTesting:true,series:[{id:'sampled',kind:'line',data:new ColumnarData({x:Float64Array.of(0,1,2,3,4),y:Float64Array.of(0,1,20,1,0)}),sampling:{algorithm:'lttb',maxPointsPerSegment:3}}]};
  const sampledCanvas=createChart(canvas,sampledConfig),sampledSvg=createSvgChart(svg,sampledConfig);

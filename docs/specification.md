@@ -66,3 +66,8 @@ Alpha.78 introduces a pure layout preview and bounded pre-commit wheel-anchor so
 ## Prepared viewport layout
 
 Alpha.79 captures a compact one-configuration layout snapshot for repeated explicit logical X viewport candidates. Domain validation, series measurement, composed extents and other axis measurements run once; only X tick values/labels and physical layout vary per candidate. The controlled wheel factory scopes preparation to one gesture, avoiding retained stale source data. See [viewport contracts](viewport-contract.md).
+
+
+## Layout-aware pan
+
+Alpha.80 adds a bounded solver for preserving the virtual pointer anchor during incremental logical-X drag while keeping transformed viewport span unchanged (subject to domain limits and representable endpoints). Direct and prepared prediction are optional per pointer move; wheel-only and legacy drag behavior remain compatible. External updates during prediction cancel stale capture; accepted synchronous updates preserve capture. See [viewport contracts](viewport-contract.md).

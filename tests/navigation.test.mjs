@@ -200,3 +200,79 @@ test('prepared wheel factory cancellation, validation and reentrant destruction 
  assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},prepareZoomRange(){},previewZoomRange(){}}),TypeError);
  assert.equal(target.listeners.size,0);chart.destroy();
 });
+
+test('layout-aware drag creates one prepared predictor per move and preserves anchor across inset changes',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  let spec={...base,width:600,height:400,orientation,xAxis:{domain:[0,10],viewport:[3,9],ticks:5,format:v=>v>=9?'wide':'short'},
+   axisLabelLayout:{autoInsets:true,measure:label=>label==='wide'?{width:200,height:120}:{width:20,height:12}}};
+  let renders=0,prepares=0,predictions=0,requests=0;
+  const chart=createChartEngine(spec,{render(){renders++;},destroy(){}}),target=new Target();
+  const first=chart.getScene(),logical=s=>orientation==='horizontal'?s.yScale:s.xScale,pos=logical(first).map(6);
+  const coord=p=>orientation==='horizontal'?{clientX:first.plot.x+first.plot.width/2,clientY:p}:{clientX:p,clientY:first.plot.y+first.plot.height/2};
+  const options={mapPointer:p=>p,preparePanRange(frame){
+   assert.equal(this,options);assert.equal(frame,chart.getFrame());assert.equal(renders,requests+1);prepares++;
+   const prepared=prepareViewportLayout(spec);
+   return viewport=>{predictions++;return prepared.preview(viewport).navigation.x.range;};
+  },onChange(request){
+   requests++;assert.ok(request.pan?.converged);assert.equal(request.reason,'pan');assert.equal(request.zoom,undefined);assert.equal(request.viewport,request.pan.viewport);
+   spec={...spec,xAxis:{...spec.xAxis,viewport:request.viewport}};chart.update(spec);
+  }};
+  const binding=attachViewportNavigation(chart,target,options);
+  target.fire('pointerdown',coord(pos));assert.ok(target.captured.has(1));assert.equal(prepares,0);
+  target.fire('pointermove',coord(pos));assert.equal(prepares,0);
+  assert.equal(target.fire('pointermove',coord(pos+60)).defaultPrevented,true);
+  assert.equal(requests,1);assert.equal(prepares,1);assert.equal(predictions,2);assert.equal(renders,2);
+  assert.ok(target.captured.has(1));assert.notDeepEqual(chart.getScene().plot,first.plot);
+  close(logical(chart.getScene()).map(6),pos+60);
+  target.fire('pointermove',coord(pos+70));
+  assert.equal(prepares,2);assert.equal(requests,2);assert.ok(target.captured.has(1));close(logical(chart.getScene()).map(6),pos+70);
+  target.fire('pointerup');assert.equal(target.captured.size,0);
+  binding.destroy();chart.destroy();
+ }
+});
+test('cancelled or failed pan preview does not consume movement; accepted no-op at a bound advances baseline',()=>{
+ const spec={...base,xAxis:{viewport:[2,8]}},chart=createChartEngine(spec,renderer),target=new Target(),requests=[];
+ let mode='cancel';
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,previewPanRange(viewport,frame){
+  if(mode==='throw')throw Error('pan preview failure');
+  return mode==='cancel'?undefined:frame.navigation.x.range;
+ },onChange(r){requests.push(r);chart.update({...spec,xAxis:{viewport:r.viewport}});}});
+ const range=chart.getFrame().navigation.x.range,pos=(range[0]+range[1])/2,span=range[1]-range[0];
+ target.fire('pointerdown',{clientX:pos});
+ assert.equal(target.fire('pointermove',{clientX:pos-span/10}).defaultPrevented,false);
+ mode='throw';assert.throws(()=>target.fire('pointermove',{clientX:pos-span/5}),/pan preview failure/);
+ assert.equal(requests.length,0);assert.ok(target.captured.has(1));
+ mode='ok';target.fire('pointermove',{clientX:pos-span/4});
+ assert.equal(requests.length,1);close(requests[0].viewport[0],3.5);close(requests[0].viewport[1],9.5);
+ target.fire('pointermove',{clientX:pos-span/2});assert.equal(requests.length,2);close(chart.getFrame().navigation.x.domain[1],10);
+ assert.equal(target.fire('pointermove',{clientX:pos-span}).defaultPrevented,false);assert.equal(requests.length,2);
+ target.fire('pointermove',{clientX:pos-span+span/10});
+ assert.equal(requests.length,3);close(chart.getFrame().navigation.x.domain[1],9.4);
+ binding.destroy();chart.destroy();
+});
+test('pan preview reentrant update, capture loss, cancellation and nested input cannot publish stale requests',()=>{
+ for(const mode of ['update','destroy','binding','lost','nested','cancel','invalid','predict-update']){
+  const spec={...base,xAxis:{viewport:[2,8]}},chart=createChartEngine(spec,renderer),target=new Target();
+  let requests=0,prepares=0,predictions=0,binding;
+  binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,preparePanRange(){
+   prepares++;
+   if(mode==='update')chart.update({...spec,width:410});
+   if(mode==='destroy')chart.destroy();
+   if(mode==='binding')binding.destroy();
+   if(mode==='lost')target.fire('lostpointercapture');
+   if(mode==='nested'){assert.equal(target.fire('pointermove',{clientX:100}).defaultPrevented,false);return undefined;}
+   if(mode==='cancel')return undefined;
+   if(mode==='invalid')return 123;
+   return ()=>{predictions++;if(mode==='predict-update')chart.update({...spec,width:410});return [64,376];};
+  },onChange(){requests++;}});
+  target.fire('pointerdown');assert.ok(target.captured.has(1));
+  if(mode==='invalid')assert.throws(()=>target.fire('pointermove',{clientX:150}),/Invalid prepared pan range predictor/);
+  else assert.equal(target.fire('pointermove',{clientX:150}).defaultPrevented,false);
+  assert.equal(prepares,1);assert.equal(requests,0);assert.equal(predictions,mode==='predict-update'?1:0);
+  assert.equal(target.captured.size,['nested','cancel','invalid'].includes(mode)?1:0);
+  binding.destroy();chart.destroy();assert.equal(target.captured.size,0);
+ }
+ const chart=createChartEngine(base,renderer),target=new Target();
+ for(const options of [{preparePanRange:null},{previewPanRange:null},{preparePanRange(){},previewPanRange(){}}])assert.throws(()=>attachViewportNavigation(chart,target,{...options,onChange(){}}),TypeError);
+ assert.equal(target.listeners.size,0);chart.destroy();
+});

@@ -109,8 +109,7 @@ export function panViewport(axis:AxisView,delta:number):Bounds {
 
 
 /** Synchronous, controlled prediction of the next logical-X pixel range. */
-export interface ViewportZoomOptions {
-  readonly position:number;
+interface ViewportRangePreviewOptions {
   /** Initial predicted range (normally the current plot without mark padding). */
   readonly nextRange:Bounds;
   /** Return undefined to cancel the complete proposal. No chart update here. */
@@ -120,12 +119,22 @@ export interface ViewportZoomOptions {
   /** Acceptable absolute anchor error in logical pixels (default 0.25). */
   readonly tolerance?:number;
 }
+export interface ViewportZoomOptions extends ViewportRangePreviewOptions {
+  readonly position:number;
+}
+export interface ViewportPanOptions extends ViewportRangePreviewOptions {
+  /** Previous and current pointer coordinates along logical X. */
+  readonly sourcePosition:number;
+  readonly targetPosition:number;
+}
 export interface ViewportZoomResult {
   readonly viewport:Bounds;
   readonly pixelError:number;
   readonly converged:boolean;
   readonly passes:number;
 }
+/** Pan and zoom report the same bounded prediction diagnostics. */
+export type ViewportPanResult=ViewportZoomResult;
 function zoomRange(range:Bounds):Bounds {
   if(!Array.isArray(range)||range.length!==2)throw new TypeError('Expected zoom pixel range pair');
   const [a,b]=range;
@@ -144,22 +153,34 @@ export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZo
   if(!Number.isFinite(position)||!Number.isFinite(factor)||factor<=0||!Number.isInteger(maxPasses)||maxPasses<1||maxPasses>8||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid layout zoom options');
   if(typeof previewRange!=='function')throw new TypeError('Invalid zoom range preview');
   const originalRange=zoomRange(axis.range);
-  let predicted=zoomRange(nextRange);
+  const predicted=zoomRange(nextRange);
   const sourceAnchor=rangeFraction(position,originalRange);
   const sourcePixel=Math.max(originalRange[0],Math.min(originalRange[1],position));
   // Time uses a continuous millisecond coordinate for error measurement,
   // while proposed viewport endpoints still obey TimeScale's integer rule.
   const scoringKind=axis.kind==='time'?'linear':axis.kind;
   const anchorValue=numericScale(scoringKind,axis.domain,originalRange).invert(sourcePixel);
+  return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,
+    range=>zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,range)),
+    (viewport,range)=>{
+      const scale=numericScale(scoringKind,viewport,range);
+      try{
+        const projected=projectionScale(scale,{kind:scoringKind,fullDomain:axis.fullDomain,domain:viewport,range}).map(anchorValue);
+        return Math.abs(projected-position);
+      }catch(error){
+        if(!(error instanceof UnrepresentableProjectionError))throw error;
+        return Infinity;
+      }
+    },Math.abs(sourcePixel-position));
+}
+function solveRangeCandidates(axis:AxisView,predicted:Bounds,previewRange:ViewportRangePreviewOptions['previewRange'],maxPasses:number,tolerance:number,
+  propose:(range:Bounds)=>Bounds,score:(viewport:Bounds,range:Bounds)=>number,unchangedError:number):ViewportZoomResult|undefined {
   const seen:Bounds[]=[];
   let best:Bounds|undefined,bestError=Infinity;
   for(let pass=0;pass<maxPasses;pass++){
-    const viewport=zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,predicted));
+    const viewport=propose(predicted);
     if(sameBounds(viewport,axis.domain)){
-      if(best===undefined){
-        const error=Math.abs(sourcePixel-position);
-        return Object.freeze({viewport,pixelError:error,converged:error<=tolerance,passes:0});
-      }
+      if(best===undefined)return Object.freeze({viewport,pixelError:unchangedError,converged:unchangedError<=tolerance,passes:0});
       break;
     }
     if(seen.some(domain=>sameBounds(domain,viewport)))break;
@@ -167,17 +188,53 @@ export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZo
     if(observed===undefined)return undefined;
     const range=zoomRange(observed);
     seen.push(viewport);
-    const scale=numericScale(scoringKind,viewport,range);
-    let error=Infinity;
-    try{
-      const projected=projectionScale(scale,{kind:scoringKind,fullDomain:axis.fullDomain,domain:viewport,range}).map(anchorValue);
-      error=Math.abs(projected-position);
-    }catch(error){
-      if(!(error instanceof UnrepresentableProjectionError))throw error;
-    }
+    const error=score(viewport,range);
     if(best===undefined||error<bestError){best=viewport;bestError=error;}
     if(bestError<=tolerance)break;
     predicted=range;
   }
   return Object.freeze({viewport:best!,pixelError:bestError,converged:bestError<=tolerance,passes:seen.length});
+}
+function panFraction(position:number,range:Bounds):number {
+  const fraction=outsideFraction(position,range[0],range[1]);
+  if(!Number.isFinite(fraction))throw new RangeError('Unrepresentable pan anchor');
+  return fraction;
+}
+function linearSpanRatio(a:number,b:number,c:number,d:number):number {
+  const original=b-a,candidate=d-c;
+  return Number.isFinite(original)&&Number.isFinite(candidate)?original/candidate:(b/2-a/2)/(d/2-c/2);
+}
+/** Predict the virtual source anchor without converting an out-of-range
+ * pointer to a data value. Log-space extrapolation therefore never
+ * exponentiates an unbounded cursor displacement. */
+function panAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourceFraction:number,target:number):number {
+  const [a,b]=axis.domain,[c,d]=viewport;
+  const log=axis.kind==='log',span=log?logDelta(c,d):0;
+  const origin=log?logDelta(c,a)/span:outsideFraction(a,c,d);
+  const ratio=log?logDelta(a,b)/span:linearSpanRatio(a,b,c,d);
+  const fraction=origin+sourceFraction*ratio;
+  if(!Number.isFinite(fraction))return Infinity;
+  const projected=range[0]+(range[1]-range[0])*fraction;
+  const finite=Number.isFinite(projected)?projected:exactAffine(fraction,0,1,range[0],range[1]);
+  return Number.isFinite(finite)?Math.abs(finite-target):Infinity;
+}
+/** Pan by preserving the original transformed window span and carrying
+ * a virtual cursor anchor from sourcePosition to targetPosition. */
+export function solveViewportPan(axis:AxisView,options:ViewportPanOptions):ViewportPanResult|undefined {
+  const {sourcePosition,targetPosition,nextRange,previewRange,maxPasses=6,tolerance=.25}=options;
+  if(!Number.isFinite(sourcePosition)||!Number.isFinite(targetPosition)||!Number.isInteger(maxPasses)||maxPasses<1||maxPasses>8||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid layout pan options');
+  if(typeof previewRange!=='function')throw new TypeError('Invalid pan range preview');
+  const original=zoomRange(axis.range),predicted=zoomRange(nextRange);
+  // Validate even a no-op; equal pointer positions must not change the
+  // window merely because the caller predicts another physical range.
+  const sourceFraction=panFraction(sourcePosition,original);
+  const unchangedError=Math.abs(sourcePosition-targetPosition);
+  return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,range=>{
+    if(sourcePosition===targetPosition)return panViewport(axis,0);
+    // Keep the established displacement expression on a fixed range.
+    const delta=sourceFraction-panFraction(targetPosition,range);
+    const difference=sourcePosition-targetPosition;
+    const shift=sameBounds(range,original)&&Number.isFinite(difference)?difference/(original[1]-original[0]):delta;
+    return panViewport(axis,shift);
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),unchangedError);
 }

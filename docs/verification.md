@@ -718,3 +718,8 @@ See [viewport contracts](viewport-contract.md). The prepared session captures on
 Commit 93ba8d9da5859aaa148c396db4e1834bb54fd622 and ordinary workflow 47529166077 passed Node 22/24, 635 tests, strict compilation, installed package (49 runtime exports, four entry points, three type consumers) and Chromium smoke. The million-row stacked pair regression blocks public scalar/row access after preparation. Full extended quality and separate timing/retention evidence were not part of this original ordinary run.
 
 The dedicated Layout quality workflow adds a reproducible paired benchmark and an isolated forced-GC ownership probe. It does not change library behavior or publish a package. See [viewport contracts](viewport-contract.md#layout-performance-and-ownership-verification) for methodology; actual measurements are available in workflow logs, not inferred from asymptotic complexity.
+
+
+# Alpha.80 layout-aware pan correction
+
+See [viewport contracts](viewport-contract.md#layout-aware-drag-correction-alpha80). New tests compare transformed pan with real changing insets and fixed-range behavior, cover exterior pointer anchors, log/time/category axes, bounded and cyclic proposals, 600 seeded affine cases, cancelled predictions, capture lifecycle, prepared per-move reuse and synthetic browser PointerEvent dispatch with capture stubbed (the headless fixture has no active native pointer). Canvas/SVG actual rendered layout parity is exercised in Chromium. Candidate CI and Layout quality record actual results.

@@ -2,12 +2,12 @@ import type {Chart,ChartFrame} from './engine.js';
 import type {ChartTarget,PointerMapper,Position} from './pointer.js';
 import type {Bounds} from './scales.js';
 import {mapClientPoint} from './pointer.js';
-import {panViewport,solveViewportZoom,zoomViewportAt} from './viewport.js';
-import type {ViewportZoomResult} from './viewport.js';
+import {panViewport,solveViewportPan,solveViewportZoom,zoomViewportAt} from './viewport.js';
+import type {ViewportPanResult,ViewportZoomResult} from './viewport.js';
 
 export interface DomBinding {destroy():void}
 type LifecycleChart=Pick<Chart,'getFrame'|'on'>;
-export interface ViewportRequest {readonly reason:'wheel'|'pan';readonly viewport:Bounds;readonly frame:ChartFrame;readonly zoom?:ViewportZoomResult}
+export interface ViewportRequest {readonly reason:'wheel'|'pan';readonly viewport:Bounds;readonly frame:ChartFrame;readonly zoom?:ViewportZoomResult;readonly pan?:ViewportPanResult}
 export interface ViewportNavigationOptions {
   readonly onChange:(request:ViewportRequest)=>void;
   readonly mapPointer?:PointerMapper;
@@ -21,6 +21,11 @@ export interface ViewportNavigationOptions {
   /** Create one range predictor lazily for a wheel gesture. Mutually
    * exclusive with previewZoomRange; undefined cancels the proposal. */
   readonly prepareZoomRange?:(frame:ChartFrame)=>((viewport:Bounds)=>Bounds|undefined)|undefined;
+  /** Optional synchronous prediction for one pointer-move proposal. */
+  readonly previewPanRange?:(viewport:Bounds,frame:ChartFrame)=>Bounds|undefined;
+  /** Create a predictor lazily for each changed pointer move; mutually
+   * exclusive with previewPanRange. Undefined cancels the proposal. */
+  readonly preparePanRange?:(frame:ChartFrame)=>((viewport:Bounds)=>Bounds|undefined)|undefined;
 }
 function cleanupAll(cleanups:(()=>void)[],message:string):void {
   const errors:unknown[]=[];
@@ -34,7 +39,7 @@ function rethrowSetup(error:unknown,destroy:()=>void):never {
 function inside(p:Position,frame:ChartFrame):boolean {
   const r=frame.plot;return p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height;
 }
-interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange'];readonly prepareZoomRange:ViewportNavigationOptions['prepareZoomRange']}
+interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange'];readonly prepareZoomRange:ViewportNavigationOptions['prepareZoomRange'];readonly previewPanRange:ViewportNavigationOptions['previewPanRange'];readonly preparePanRange:ViewportNavigationOptions['preparePanRange']}
 /** Controlled logical-X navigation. The caller owns the next spec and its application. */
 export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget,options:ViewportNavigationOptions):DomBinding {
   const wheel=options.wheel??true,pan=options.pan??true,sensitivity=options.wheelSensitivity??.002;
@@ -43,14 +48,19 @@ export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget
   const preview=options.previewZoomRange,prepare=options.prepareZoomRange;
   if(preview!==undefined&&typeof preview!=='function'||prepare!==undefined&&typeof prepare!=='function')throw new TypeError('Invalid zoom range preview');
   if(preview!==undefined&&prepare!==undefined)throw new TypeError('Choose either a prepared or direct zoom range preview');
+  const panPreview=options.previewPanRange,panPrepare=options.preparePanRange;
+  if(panPreview!==undefined&&typeof panPreview!=='function'||panPrepare!==undefined&&typeof panPrepare!=='function')throw new TypeError('Invalid pan range preview');
+  if(panPreview!==undefined&&panPrepare!==undefined)throw new TypeError('Choose either a prepared or direct pan range preview');
   if(!chart.getFrame().navigation)throw new TypeError('Viewport navigation requires a Cartesian chart');
   const previewZoomRange=preview===undefined?undefined:Function.prototype.bind.call(preview,options) as NonNullable<ViewportNavigationOptions['previewZoomRange']>;
   const prepareZoomRange=prepare===undefined?undefined:Function.prototype.bind.call(prepare,options) as NonNullable<ViewportNavigationOptions['prepareZoomRange']>;
-  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange,prepareZoomRange},wheel,pan);
+  const previewPanRange=panPreview===undefined?undefined:Function.prototype.bind.call(panPreview,options) as NonNullable<ViewportNavigationOptions['previewPanRange']>;
+  const preparePanRange=panPrepare===undefined?undefined:Function.prototype.bind.call(panPrepare,options) as NonNullable<ViewportNavigationOptions['preparePanRange']>;
+  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange,prepareZoomRange,previewPanRange,preparePanRange},wheel,pan);
 }
 function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean):DomBinding {
   const cleanups:(()=>void)[]=[];
-  let publishing=false,revision=0;
+  let publishing=false,previewing=false,revision=0;
   let drag:{id:number;last:Position}|undefined;
   function endDrag(target:ChartTarget):void {
     const old=drag;drag=undefined;
@@ -64,16 +74,36 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function current(owned:NavigationOwner,frame:ChartFrame,token:number):boolean{return owner===owned&&revision===token&&owned.chart.getFrame()===frame;}
   function along(p:Position,frame:ChartFrame):number{return frame.navigation!.orientation==='horizontal'?p.y:p.x;}
-  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event,zoom?:ViewportZoomResult):void {
+  /** Prediction is not publication: an external update during a pan
+   * preview cancels capture, while an accepted onChange may keep it. */
+  function withRangePreview<T>(owned:NavigationOwner,frame:ChartFrame,token:number,reason:'zoom'|'pan',valid:()=>boolean,
+    preview:ViewportNavigationOptions['previewZoomRange'],prepare:ViewportNavigationOptions['prepareZoomRange'],
+    solve:(predict:(viewport:Bounds)=>Bounds|undefined)=>T):T {
+    let prepared:((viewport:Bounds)=>Bounds|undefined)|undefined;
+    previewing=true;
+    try{
+      return solve(viewport=>{
+        if(!current(owned,frame,token)||!valid())return undefined;
+        if(prepare!==undefined&&prepared===undefined){
+          prepared=prepare(frame);
+          if(!current(owned,frame,token)||!valid()||prepared===undefined)return undefined;
+          if(typeof prepared!=='function')throw new TypeError('Invalid prepared '+reason+' range predictor');
+        }
+        const range=prepared===undefined?preview!(viewport,frame):prepared(viewport);
+        return current(owned,frame,token)&&valid()?range:undefined;
+      });
+    }finally{previewing=false;}
+  }
+  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event,details?:Pick<ViewportRequest,'zoom'|'pan'>):void {
     const domain=frame.navigation!.x.domain;
     if(viewport[0]===domain[0]&&viewport[1]===domain[1])return;
     if(event.cancelable)event.preventDefault();
     publishing=true;
-    try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame,...(zoom===undefined?{}:{zoom})}));}finally{publishing=false;}
+    try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame,...details}));}finally{publishing=false;}
   }
   function onWheel(e:Event):void {
     const event=e as WheelEvent,owned=owner;
-    if(!owned||publishing||drag||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
+    if(!owned||publishing||previewing||drag||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis)return;
     const token=++revision,p=position(owned,{x:event.clientX,y:event.clientY},frame);
     if(!p||!current(owned,frame,token)||!inside(p,frame))return;
@@ -84,21 +114,9 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const factor=Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)));
     const preview=owned.previewZoomRange,prepare=owned.prepareZoomRange;
     if(preview!==undefined||prepare!==undefined){
-      let zoom:ViewportZoomResult|undefined,prepared:((viewport:Bounds)=>Bounds|undefined)|undefined;
-      publishing=true;
-      try{
-        zoom=solveViewportZoom(axis,factor,{position:along(p,frame),nextRange:[nextStart,nextStart+nextSpan],previewRange:viewport=>{
-          if(!current(owned,frame,token))return undefined;
-          if(prepare!==undefined&&prepared===undefined){
-            prepared=prepare(frame);
-            if(!current(owned,frame,token)||prepared===undefined)return undefined;
-            if(typeof prepared!=='function')throw new TypeError('Invalid prepared zoom range predictor');
-          }
-          const range=prepared===undefined?preview!(viewport,frame):prepared(viewport);
-          return current(owned,frame,token)?range:undefined;
-        }});
-      }finally{publishing=false;}
-      if(zoom!==undefined&&current(owned,frame,token))publish(owned,'wheel',zoom.viewport,frame,event,zoom);
+      const zoom=withRangePreview(owned,frame,token,'zoom',()=>true,preview,prepare,predict=>
+        solveViewportZoom(axis,factor,{position:along(p,frame),nextRange:[nextStart,nextStart+nextSpan],previewRange:predict}));
+      if(zoom!==undefined&&current(owned,frame,token))publish(owned,'wheel',zoom.viewport,frame,event,{zoom});
       return;
     }
     const nextAnchor=Math.max(0,Math.min(1,(along(p,frame)-nextStart)/nextSpan));
@@ -106,7 +124,7 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function onDown(e:Event):void {
     const event=e as PointerEvent,owned=owner;
-    if(!owned||publishing||drag||event.defaultPrevented||event.isPrimary===false||event.button!==0||!Number.isInteger(event.pointerId))return;
+    if(!owned||publishing||previewing||drag||event.defaultPrevented||event.isPrimary===false||event.button!==0||!Number.isInteger(event.pointerId))return;
     const frame=owned.chart.getFrame();if(!frame.navigation)return;
     const token=++revision,client={x:event.clientX,y:event.clientY},p=position(owned,client,frame);
     if(!p||!current(owned,frame,token)||!inside(p,frame))return;
@@ -129,14 +147,27 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function onMove(e:Event):void {
     const event=e as PointerEvent,old=drag,owned=owner;
-    if(!owned||publishing||!old||event.pointerId!==old.id)return;
+    if(!owned||publishing||previewing||!old||event.pointerId!==old.id)return;
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endDrag(owned.target);return;}
     const token=++revision,client={x:event.clientX,y:event.clientY},before=position(owned,old.last,frame);
     if(!before||!current(owned,frame,token)||drag!==old)return;
     const after=position(owned,client,frame);
     if(!after||!current(owned,frame,token)||drag!==old)return;
-    const delta=(along(before,frame)-along(after,frame))/(axis.range[1]-axis.range[0]);
+    const sourcePosition=along(before,frame),targetPosition=along(after,frame);
+    const delta=(sourcePosition-targetPosition)/(axis.range[1]-axis.range[0]);
     if(!Number.isFinite(delta))return;
+    const preview=owned.previewPanRange,prepare=owned.preparePanRange;
+    if(preview!==undefined||prepare!==undefined){
+      if(delta===0){old.last=client;return;}
+      const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
+      const start=horizontal?plot.y:plot.x,span=horizontal?plot.height:plot.width;
+      const pan=withRangePreview(owned,frame,token,'pan',()=>drag===old,preview,prepare,predict=>
+        solveViewportPan(axis,{sourcePosition,targetPosition,nextRange:[start,start+span],previewRange:predict}));
+      if(pan===undefined||!current(owned,frame,token)||drag!==old)return;
+      old.last=client;
+      publish(owned,'pan',pan.viewport,frame,event,{pan});
+      return;
+    }
     old.last=client;
     publish(owned,'pan',panViewport(axis,delta),frame,event);
   }
