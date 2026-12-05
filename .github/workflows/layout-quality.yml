@@ -1,0 +1,37 @@
+name: Layout quality
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/layout-quality.yml'
+      - 'benchmarks/viewport-layout.mjs'
+      - 'scripts/layout-release-probe.mjs'
+      - 'src/scene.ts'
+      - 'src/axis-label-layout.ts'
+      - 'src/navigation.ts'
+      - 'src/viewport.ts'
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Detached layout ownership
+        run: node --expose-gc scripts/layout-release-probe.mjs
+      - name: Small row input
+        run: node --expose-gc benchmarks/viewport-layout.mjs 1000 rows
+      - name: Million mutable rows
+        run: node --expose-gc benchmarks/viewport-layout.mjs 1000000 rows
+      - name: Million immutable columns
+        run: node --expose-gc benchmarks/viewport-layout.mjs 1000000 columns
+      - name: Two million stacked rows
+        run: node --expose-gc benchmarks/viewport-layout.mjs 1000000 stacked

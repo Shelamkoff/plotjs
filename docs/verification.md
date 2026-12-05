@@ -711,3 +711,10 @@ Commit fa758a2789072736bbca232c09f5ad2c95753545 passed ordinary workflow 4752852
 # Alpha.79 prepared viewport layout
 
 See [viewport contracts](viewport-contract.md). The prepared session captures only reusable layout metadata and value-axis measurements, with one lazy predictor per changed wheel gesture. Tests compare against fresh layout previews for all four axis kinds, both orientations and layout policies, instrument callbacks and source access (including a million-row stacked pair), verify immutable snapshot semantics and lifecycle rejection, and exercise the browser gesture. Candidate CI records actual results.
+
+
+# Integrated alpha.79 prepared viewport layout
+
+Commit 93ba8d9da5859aaa148c396db4e1834bb54fd622 and ordinary workflow 47529166077 passed Node 22/24, 635 tests, strict compilation, installed package (49 runtime exports, four entry points, three type consumers) and Chromium smoke. The million-row stacked pair regression blocks public scalar/row access after preparation. Full extended quality and separate timing/retention evidence were not part of this original ordinary run.
+
+The dedicated Layout quality workflow adds a reproducible paired benchmark and an isolated forced-GC ownership probe. It does not change library behavior or publish a package. See [viewport contracts](viewport-contract.md#layout-performance-and-ownership-verification) for methodology; actual measurements are available in workflow logs, not inferred from asymptotic complexity.

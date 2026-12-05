@@ -82,7 +82,9 @@
     "benchmark:hit-directory": "npm run build && node benchmarks/hit-directory.mjs",
     "test:mutation": "node scripts/mutation-check.mjs",
     "benchmark:browser": "npm run build && node scripts/browser-load.mjs",
-    "benchmark:svg-path-blocks": "npm run build && node benchmarks/svg-path-blocks.mjs"
+    "benchmark:svg-path-blocks": "npm run build && node benchmarks/svg-path-blocks.mjs",
+    "benchmark:viewport-layout": "npm run build && node --expose-gc benchmarks/viewport-layout.mjs",
+    "test:layout-ownership": "npm run build && node --expose-gc scripts/layout-release-probe.mjs"
   },
   "engines": {
     "node": ">=22"

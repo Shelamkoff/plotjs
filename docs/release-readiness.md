@@ -64,7 +64,7 @@ Optional layout-aware wheel correction uses a layout-only preview and bounded cu
 
 ## Alpha.79 changes
 
-A detached prepared viewport layout reuses validated domains, composed extent preparation and value-axis metrics across candidate X viewports. The optional lazy wheel factory creates one predictor per changed gesture. No speculative reuse of mutable data across gestures. See [viewport contracts](viewport-contract.md).
+A detached prepared viewport layout reuses validated domains, composed extent preparation and value-axis metrics across candidate X viewports. The optional lazy wheel factory creates one predictor per changed gesture. No speculative reuse of mutable data across gestures. A dedicated layout quality workflow provides paired headless timings including setup and a detached ownership probe. See [viewport contracts](viewport-contract.md).
 
 ## Latest fully extended candidate
 
