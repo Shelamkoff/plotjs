@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChartEngine,createRadialChartEngine} from '../dist/index.js';
+import {createChartEngine,createRadialChartEngine,previewChartLayout} from '../dist/index.js';
 import {attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 const base={width:400,height:300,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:10,y:10}]}]};
 const renderer={render(){},destroy(){}};
@@ -110,4 +110,47 @@ test('capture failure following reentrant destruction also releases acquired cap
  target.setPointerCapture=id=>{binding.destroy();target.captured.add(id);throw Error('capture failed');};
  assert.throws(()=>target.fire('pointerdown'),/capture failed/);assert.equal(target.captured.size,0);
  chart.destroy();
+});
+
+test('layout-aware wheel previews without intermediate commits and publishes one corrected request',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  let spec={...base,width:600,height:400,orientation,xAxis:{domain:[0,10],ticks:5,format:v=>v>=9?'wide':'short'},
+   axisLabelLayout:{autoInsets:true,measure:label=>label==='wide'?{width:200,height:120}:{width:20,height:12}}};
+  let renders=0,previews=0,requests=0;
+  const chart=createChartEngine(spec,{render(){renders++;},destroy(){}}),target=new Target();
+  const first=chart.getScene(),logical=orientation==='horizontal'?first.yScale:first.xScale,pos=logical.map(4);
+  const options={mapPointer:p=>p,wheelSensitivity:Math.log(2)/100,previewZoomRange(viewport,frame){
+   assert.equal(this,options);assert.equal(frame,chart.getFrame());assert.equal(renders,1);previews++;
+   return previewChartLayout({...spec,xAxis:{...spec.xAxis,viewport}}).navigation.x.range;
+  },onChange(request){
+   requests++;assert.ok(request.zoom?.converged);assert.equal(request.zoom.passes,previews);assert.equal(request.viewport,request.zoom.viewport);
+   spec={...spec,xAxis:{...spec.xAxis,viewport:request.viewport}};chart.update(spec);
+  }};
+  const binding=attachViewportNavigation(chart,target,options);
+  const event=target.fire('wheel',{clientX:orientation==='horizontal'?first.plot.x+first.plot.width/2:pos,clientY:orientation==='horizontal'?pos:first.plot.y+first.plot.height/2});
+  assert.equal(event.defaultPrevented,true);assert.equal(requests,1);assert.equal(previews,2);assert.equal(renders,2);
+  const next=chart.getScene();close((orientation==='horizontal'?next.yScale:next.xScale).map(4),pos);
+  binding.destroy();chart.destroy();
+ }
+});
+test('stale preview, cancellation and reentrant wheel cannot publish or cancel the initiating event',()=>{
+ for(const action of ['update','destroy','binding','cancel','throw','nested']){
+  const chart=createChartEngine(base,renderer),target=new Target();let calls=0,requests=0,binding;
+  binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,previewZoomRange(){
+   calls++;
+   if(action==='update')chart.update({...base,width:410});
+   if(action==='destroy')chart.destroy();
+   if(action==='binding')binding.destroy();
+   if(action==='throw')throw Error('preview failed');
+   if(action==='nested'){assert.equal(target.fire('wheel').defaultPrevented,false);return undefined;}
+   return undefined;
+  },onChange(){requests++;}});
+  if(action==='throw')assert.throws(()=>target.fire('wheel'),/preview failed/);
+  else assert.equal(target.fire('wheel').defaultPrevented,false);
+  assert.equal(calls,1);assert.equal(requests,0);
+  binding.destroy();chart.destroy();
+ }
+ const chart=createChartEngine(base,renderer),target=new Target();
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},previewZoomRange:null}),TypeError);
+ assert.equal(target.listeners.size,0);chart.destroy();
 });

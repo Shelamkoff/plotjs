@@ -4,9 +4,9 @@ export { lightTheme, darkTheme, resolveTheme } from './theme.js';
 export type { Theme, SeriesStyle, ResolvedStyle } from './theme.js';
 export { createRegistry, SeriesRegistry } from './series.js';
 export type { DataPoint, SeriesSpec, StepMode, Mark, CartesianMark, Circles, Sector, Polyline, Dots, Polygon, Rects, SeriesContext, SeriesScale, SeriesDefinition, SeriesMeasurement } from './series.js';
-export { buildScene } from './scene.js';
+export { buildScene, previewChartLayout } from './scene.js';
 export type {AxisLabelMetrics,AxisLabelMeasurer,AxisLabelLayoutOptions} from './axis-label-layout.js';
-export type { Insets, PlotRect, AxisSpec, LegendItem, NamedValueAxisSpec, ValueAxis, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene } from './scene.js';
+export type { Insets, PlotRect, AxisSpec, LegendItem, NamedValueAxisSpec, ValueAxis, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene, ChartLayoutPreview } from './scene.js';
 export { createChartEngine, createRadialChartEngine, ChartEventError } from './engine.js';
 export type { Chart, InspectableChart, Renderer, ChartFrame, ChartEvents } from './engine.js';
 export type { BarLayout } from './bar-layout.js';
@@ -17,8 +17,8 @@ export { NO_POINT } from './series.js';
 export { createHitIndex } from './hit.js';
 export type { HitIndex, HitTarget, HitResult, HitSource, HitGeometry } from './hit.js';
 
-export {zoomViewport,panViewport} from './viewport.js';
-export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation} from './viewport.js';
+export {zoomViewport,panViewport,solveViewportZoom} from './viewport.js';
+export type {AxisKind,AxisView,ValueAxisView,CartesianNavigation,ViewportZoomOptions,ViewportZoomResult} from './viewport.js';
 
 export {setItemVisibility} from './visibility.js';
 export {replaceSeriesData,appendSeriesData} from './data-update.js';

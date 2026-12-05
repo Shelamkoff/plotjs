@@ -202,6 +202,15 @@ function projectAxis(draft:AxisDraft,range:Bounds):AxisDraft {
   const ticks=Object.freeze(draft.ticks.map(tick=>Object.freeze({...tick,position:scale.map(tick.value)})));
   return {scale,view,ticks};
 }
+/** Layout-only candidate, with the same final physical ranges as a scene
+ * built from the same deterministic configuration and registry. */
+export interface ChartLayoutPreview {
+  readonly plot:PlotRect;
+  readonly navigation:CartesianNavigation;
+}
+export function previewChartLayout(spec:ChartSpec,registry:SeriesRegistry=createRegistry()):ChartLayoutPreview {
+  return assembleScene(spec,registry,false,undefined,true);
+}
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
   return assembleScene(spec,registry,false).scene;
 }
@@ -209,7 +218,9 @@ export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry
 export function buildCachedScene(spec:ChartSpec,registry:SeriesRegistry,previous?:CartesianBuild):CartesianBuild {
   return assembleScene(spec,registry,true,previous);
 }
-function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild):CartesianBuild {
+function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild,layoutOnly?:false):CartesianBuild;
+function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous:undefined,layoutOnly:true):ChartLayoutPreview;
+function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,previous?:CartesianBuild,layoutOnly=false):CartesianBuild|ChartLayoutPreview {
   if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   const orientation=spec.orientation??'vertical';
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
@@ -313,6 +324,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const {scale:xScale,view:xView}=xDraft;
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
+  if(layoutOnly)return Object.freeze({plot,navigation});
   const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
   const marks:Mark[]=[],ranges:HitRange[]=[],hitTesting=spec.hitTesting===true;
   // Standalone builds retain the original eager, single-array path.

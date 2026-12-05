@@ -106,3 +106,78 @@ export function panViewport(axis:AxisView,delta:number):Bounds {
   if(delta===0||!(b>a))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
   return interval(axis,full,a+delta*(b-a),b-a);
 }
+
+
+/** Synchronous, controlled prediction of the next logical-X pixel range. */
+export interface ViewportZoomOptions {
+  readonly position:number;
+  /** Initial predicted range (normally the current plot without mark padding). */
+  readonly nextRange:Bounds;
+  /** Return undefined to cancel the complete proposal. No chart update here. */
+  readonly previewRange:(viewport:Bounds)=>Bounds|undefined;
+  /** Maximum distinct candidate evaluations, 1..8 (default 6). */
+  readonly maxPasses?:number;
+  /** Acceptable absolute anchor error in logical pixels (default 0.25). */
+  readonly tolerance?:number;
+}
+export interface ViewportZoomResult {
+  readonly viewport:Bounds;
+  readonly pixelError:number;
+  readonly converged:boolean;
+  readonly passes:number;
+}
+function zoomRange(range:Bounds):Bounds {
+  if(!Array.isArray(range)||range.length!==2)throw new TypeError('Expected zoom pixel range pair');
+  const [a,b]=range;
+  if(!Number.isFinite(a)||!Number.isFinite(b)||!(a<b)||!Number.isFinite(b-a))throw new RangeError('Zoom pixel range must be finite and ascending');
+  return [a,b];
+}
+function rangeFraction(position:number,range:Bounds):number {
+  return Math.max(0,Math.min(1,(position-range[0])/(range[1]-range[0])));
+}
+function sameBounds(a:Bounds,b:Bounds):boolean{return a[0]===b[0]&&a[1]===b[1];}
+/** Solve a wheel-like zoom against candidate-dependent layout. Every
+ * candidate derives from the original axis and factor, never from an
+ * already zoomed candidate. No rendering, mutation or unbounded retry. */
+export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZoomOptions):ViewportZoomResult|undefined {
+  const {position,nextRange,previewRange,maxPasses=6,tolerance=.25}=options;
+  if(!Number.isFinite(position)||!Number.isFinite(factor)||factor<=0||!Number.isInteger(maxPasses)||maxPasses<1||maxPasses>8||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid layout zoom options');
+  if(typeof previewRange!=='function')throw new TypeError('Invalid zoom range preview');
+  const originalRange=zoomRange(axis.range);
+  let predicted=zoomRange(nextRange);
+  const sourceAnchor=rangeFraction(position,originalRange);
+  const sourcePixel=Math.max(originalRange[0],Math.min(originalRange[1],position));
+  // Time uses a continuous millisecond coordinate for error measurement,
+  // while proposed viewport endpoints still obey TimeScale's integer rule.
+  const scoringKind=axis.kind==='time'?'linear':axis.kind;
+  const anchorValue=numericScale(scoringKind,axis.domain,originalRange).invert(sourcePixel);
+  const seen:Bounds[]=[];
+  let best:Bounds|undefined,bestError=Infinity;
+  for(let pass=0;pass<maxPasses;pass++){
+    const viewport=zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,predicted));
+    if(sameBounds(viewport,axis.domain)){
+      if(best===undefined){
+        const error=Math.abs(sourcePixel-position);
+        return Object.freeze({viewport,pixelError:error,converged:error<=tolerance,passes:0});
+      }
+      break;
+    }
+    if(seen.some(domain=>sameBounds(domain,viewport)))break;
+    const observed=previewRange(viewport);
+    if(observed===undefined)return undefined;
+    const range=zoomRange(observed);
+    seen.push(viewport);
+    const scale=numericScale(scoringKind,viewport,range);
+    let error=Infinity;
+    try{
+      const projected=projectionScale(scale,{kind:scoringKind,fullDomain:axis.fullDomain,domain:viewport,range}).map(anchorValue);
+      error=Math.abs(projected-position);
+    }catch(error){
+      if(!(error instanceof UnrepresentableProjectionError))throw error;
+    }
+    if(best===undefined||error<bestError){best=viewport;bestError=error;}
+    if(bestError<=tolerance)break;
+    predicted=range;
+  }
+  return Object.freeze({viewport:best!,pixelError:bestError,converged:bestError<=tolerance,passes:seen.length});
+}

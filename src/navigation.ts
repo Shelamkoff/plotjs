@@ -2,11 +2,12 @@ import type {Chart,ChartFrame} from './engine.js';
 import type {ChartTarget,PointerMapper,Position} from './pointer.js';
 import type {Bounds} from './scales.js';
 import {mapClientPoint} from './pointer.js';
-import {panViewport,zoomViewportAt} from './viewport.js';
+import {panViewport,solveViewportZoom,zoomViewportAt} from './viewport.js';
+import type {ViewportZoomResult} from './viewport.js';
 
 export interface DomBinding {destroy():void}
 type LifecycleChart=Pick<Chart,'getFrame'|'on'>;
-export interface ViewportRequest {readonly reason:'wheel'|'pan';readonly viewport:Bounds;readonly frame:ChartFrame}
+export interface ViewportRequest {readonly reason:'wheel'|'pan';readonly viewport:Bounds;readonly frame:ChartFrame;readonly zoom?:ViewportZoomResult}
 export interface ViewportNavigationOptions {
   readonly onChange:(request:ViewportRequest)=>void;
   readonly mapPointer?:PointerMapper;
@@ -14,6 +15,9 @@ export interface ViewportNavigationOptions {
   readonly pan?:boolean;
   /** Exponential zoom sensitivity per wheel pixel; positive and finite. */
   readonly wheelSensitivity?:number;
+  /** Predict the exact next logical-X range for a proposed viewport.
+   * Optional; return undefined to cancel. Must not commit an update. */
+  readonly previewZoomRange?:(viewport:Bounds,frame:ChartFrame)=>Bounds|undefined;
 }
 function cleanupAll(cleanups:(()=>void)[],message:string):void {
   const errors:unknown[]=[];
@@ -27,14 +31,17 @@ function rethrowSetup(error:unknown,destroy:()=>void):never {
 function inside(p:Position,frame:ChartFrame):boolean {
   const r=frame.plot;return p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height;
 }
-interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number}
+interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange']}
 /** Controlled logical-X navigation. The caller owns the next spec and its application. */
 export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget,options:ViewportNavigationOptions):DomBinding {
   const wheel=options.wheel??true,pan=options.pan??true,sensitivity=options.wheelSensitivity??.002;
   const onChange=options.onChange,mapper=options.mapPointer??((p,f,t)=>mapClientPoint(t,f,p));
   if(typeof wheel!=='boolean'||typeof pan!=='boolean'||typeof mapper!=='function'||typeof onChange!=='function'||!Number.isFinite(sensitivity)||sensitivity<=0)throw new TypeError('Invalid viewport navigation options');
+  const preview=options.previewZoomRange;
+  if(preview!==undefined&&typeof preview!=='function')throw new TypeError('Invalid zoom range preview');
   if(!chart.getFrame().navigation)throw new TypeError('Viewport navigation requires a Cartesian chart');
-  return bindNavigation({chart,target,mapper,onChange,sensitivity},wheel,pan);
+  const previewZoomRange=preview===undefined?undefined:Function.prototype.bind.call(preview,options) as NonNullable<ViewportNavigationOptions['previewZoomRange']>;
+  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange},wheel,pan);
 }
 function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean):DomBinding {
   const cleanups:(()=>void)[]=[];
@@ -52,12 +59,12 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function current(owned:NavigationOwner,frame:ChartFrame,token:number):boolean{return owner===owned&&revision===token&&owned.chart.getFrame()===frame;}
   function along(p:Position,frame:ChartFrame):number{return frame.navigation!.orientation==='horizontal'?p.y:p.x;}
-  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event):void {
+  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event,zoom?:ViewportZoomResult):void {
     const domain=frame.navigation!.x.domain;
     if(viewport[0]===domain[0]&&viewport[1]===domain[1])return;
     if(event.cancelable)event.preventDefault();
     publishing=true;
-    try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame}));}finally{publishing=false;}
+    try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame,...(zoom===undefined?{}:{zoom})}));}finally{publishing=false;}
   }
   function onWheel(e:Event):void {
     const event=e as WheelEvent,owned=owner;
@@ -68,8 +75,24 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const range=axis.range,anchor=Math.max(0,Math.min(1,(along(p,frame)-range[0])/(range[1]-range[0])));
     const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?frame.height:1);
     const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
-    const nextAnchor=Math.max(0,Math.min(1,(along(p,frame)-(horizontal?plot.y:plot.x))/(horizontal?plot.height:plot.width)));
-    publish(owned,'wheel',zoomViewportAt(axis,Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity))),anchor,nextAnchor),frame,event);
+    const nextStart=horizontal?plot.y:plot.x,nextSpan=horizontal?plot.height:plot.width;
+    const factor=Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)));
+    const preview=owned.previewZoomRange;
+    if(preview!==undefined){
+      let zoom:ViewportZoomResult|undefined;
+      publishing=true;
+      try{
+        zoom=solveViewportZoom(axis,factor,{position:along(p,frame),nextRange:[nextStart,nextStart+nextSpan],previewRange:viewport=>{
+          if(!current(owned,frame,token))return undefined;
+          const range=preview(viewport,frame);
+          return current(owned,frame,token)?range:undefined;
+        }});
+      }finally{publishing=false;}
+      if(zoom!==undefined&&current(owned,frame,token))publish(owned,'wheel',zoom.viewport,frame,event,zoom);
+      return;
+    }
+    const nextAnchor=Math.max(0,Math.min(1,(along(p,frame)-nextStart)/nextSpan));
+    publish(owned,'wheel',zoomViewportAt(axis,factor,anchor,nextAnchor),frame,event);
   }
   function onDown(e:Event):void {
     const event=e as PointerEvent,owned=owner;

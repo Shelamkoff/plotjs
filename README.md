@@ -315,7 +315,30 @@ const sizing = observeChartSize(chart, wrapper, size => {
 
 The DOM controller emits controlled logical-X requests, including horizontal charts; it does not own the specification or call `update` itself. Wheel input is anchored in transformed axis coordinates and cancels default scrolling only when a new range is requested. Primary-pointer dragging captures the pointer and pans within the full domain. Use CSS `touch-action` appropriate for your layout; browser gesture cancellation and normal click events are not overridden globally. External updates cancel an active drag; synchronous updates in the request callback preserve it. Radial charts support `observeChartSize`, not Cartesian navigation. Set `pan: false` or `wheel: false` as needed.
 
-For custom controls, use `chart.getFrame().navigation` (Cartesian only), `zoomViewport(axis, factor, anchor)` and `panViewport(axis, delta)`. Both helpers return immutable domain pairs, bounded to the full domain. For responsive sizing, zero-size and duplicate observations are ignored. CSS sizes remain owned by the application; do not observe a box whose size depends on the intrinsic chart size. Each applied request builds a complete scene, reusing eligible unchanged series geometry as described below. No incremental rasterization, event coalescing, pinch-to-zoom, or automatic label layout is implied.
+For custom controls, use `chart.getFrame().navigation` (Cartesian only), `zoomViewport(axis, factor, anchor)` and `panViewport(axis, delta)`. Both helpers return immutable domain pairs, bounded to the full domain. For responsive sizing, zero-size and duplicate observations are ignored. CSS sizes remain owned by the application; do not observe a box whose size depends on the intrinsic chart size. Each applied request builds a complete scene, reusing eligible unchanged series geometry as described below. No incremental rasterization, event coalescing or pinch-to-zoom is implied.
+
+### Cursor anchor with changing automatic insets
+
+For a deterministic candidate layout, opt in to pre-commit wheel correction:
+
+```ts
+import { previewChartLayout } from 'plotjs';
+import { attachViewportNavigation } from 'plotjs/interaction';
+
+const nextSpec = (viewport: readonly [number, number]) => ({
+  ...spec, xAxis: { ...spec.xAxis, viewport },
+});
+attachViewportNavigation(chart, canvas, {
+  previewZoomRange: viewport =>
+    previewChartLayout(nextSpec(viewport)).navigation.x.range,
+  onChange: request => {
+    spec = nextSpec(request.viewport);
+    chart.update(spec);
+  },
+});
+```
+
+The preview shares the normal layout path, including series measurement, axis domains, formatted labels and automatic insets, but does not build projected marks, hits or render. Pass the same custom registry as the chart if applicable. Wheel correction evaluates up to six distinct candidates, each with the original zoom factor, and publishes at most one request; `request.zoom` reports predicted absolute pixel error, convergence and passes. The standalone `solveViewportZoom(axis, factor, options)` exposes this bounded policy. A preview may cancel by returning undefined. At domain limits, quantized time endpoints or discontinuous label layouts an exact anchor can be impossible; the solver returns the best evaluated proposal rather than retrying indefinitely. Preview and actual update must use the same deterministic spec, metrics and logical coordinate system. Preview still validates/scans source data and prepares stack extents; repeated previews may be expensive for very large datasets. Drag correction is not included. See [the viewport contract](docs/viewport-contract.md).
 
 
 ## Controlled series and slice visibility

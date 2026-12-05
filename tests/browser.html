@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
+import {ColumnarData,RingBuffer,buildScene,previewChartLayout, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas,createCanvasTextMeasurer} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
@@ -162,6 +162,26 @@ try {
  check(middle[0]===255&&middle[1]===0&&middle[2]===0&&outside[0]===255&&outside[1]===255&&outside[2]===255,'Viewport Canvas clipping');
  check(viewSvg.getScene().marks[0].coordinates.every((v,i)=>v===coords[i])&&svg.querySelector('[data-plotjs-role="plot"]').getAttribute('overflow')==='hidden','Viewport SVG parity');
  viewChart.destroy();viewSvg.destroy();zoomBinding.destroy();
+ const anchoredSpec={...viewSpec,xAxis:{domain:[0,10],ticks:5,format:v=>v>=9?'A very wide value label '+v:'x'+v},
+  theme:{...viewSpec.theme,font:'16px monospace'},axisLabelLayout:{measure,autoInsets:true,minGap:6}};
+ const anchoredCanvas=createChart(canvas,anchoredSpec,{pixelRatio:2}),anchoredSvg=createSvgChart(svg,anchoredSpec);
+ const anchoredOld=anchoredCanvas.getScene(),anchoredRect=canvas.getBoundingClientRect();
+ const pointer=Math.round(anchoredOld.xScale.map(4)),anchoredValue=anchoredOld.xScale.invert(pointer);
+ let anchorPreviews=0,anchorRequests=0;
+ const anchoredBinding=attachViewportNavigation(anchoredCanvas,canvas,{wheelSensitivity:Math.log(2)/100,
+  mapPointer:({x,y})=>({x:x-anchoredRect.left,y:y-anchoredRect.top}),
+  previewZoomRange:viewport=>{anchorPreviews++;return previewChartLayout({...anchoredSpec,xAxis:{...anchoredSpec.xAxis,viewport}}).navigation.x.range;},
+  onChange:request=>{anchorRequests++;check(request.zoom?.converged,'Layout zoom convergence');
+   const next={...anchoredSpec,xAxis:{...anchoredSpec.xAxis,viewport:request.viewport}};anchoredCanvas.update(next);anchoredSvg.update(next);
+  }});
+ const anchoredWheel=new WheelEvent('wheel',{clientX:anchoredRect.left+pointer,clientY:anchoredRect.top+120,deltaY:-100,cancelable:true});
+ canvas.dispatchEvent(anchoredWheel);
+ const anchoredNew=anchoredCanvas.getScene(),anchoredVector=anchoredSvg.getScene();
+ check(anchoredWheel.defaultPrevented&&anchorRequests===1&&anchorPreviews===2,'One corrected wheel request');
+ check(JSON.stringify(anchoredNew.plot)!==JSON.stringify(anchoredOld.plot),'Viewport changed automatic insets');
+ check(Math.abs(anchoredNew.xScale.map(anchoredValue)-pointer)<=.25,'Cursor anchor after inset change');
+ check(JSON.stringify(anchoredNew.navigation)===JSON.stringify(anchoredVector.navigation),'Layout-aware zoom renderer parity');
+ anchoredBinding.destroy();anchoredCanvas.destroy();anchoredSvg.destroy();
  // Both real adapters receive the same reduced source geometry and pick the original peak.
  const sampledConfig={width:400,height:240,hitTesting:true,series:[{id:'sampled',kind:'line',data:new ColumnarData({x:Float64Array.of(0,1,2,3,4),y:Float64Array.of(0,1,20,1,0)}),sampling:{algorithm:'lttb',maxPointsPerSegment:3}}]};
  const sampledCanvas=createChart(canvas,sampledConfig),sampledSvg=createSvgChart(svg,sampledConfig);

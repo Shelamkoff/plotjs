@@ -57,4 +57,8 @@ Alpha.76 optionally reserves chart-edge margins for all measured axis-label cand
 
 ## Secondary axis spacing and corner avoidance
 
-Alpha.77 adds opt-in measured axis bands and an independent perpendicular label conflict policy on top of auto insets. Secondary axes are packed in input order; explicit offsets are floors. Logical X labels have priority over conflicting value-axis candidates. Both modes reuse captured metrics, preserve tick values/grid, and project geometry once. Rotation, truncation, cursor-anchor compensation across layout changes and global label optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).
+Alpha.77 adds opt-in measured axis bands and an independent perpendicular label conflict policy on top of auto insets. Secondary axes are packed in input order; explicit offsets are floors. Logical X labels have priority over conflicting value-axis candidates. Both modes reuse captured metrics, preserve tick values/grid, and project geometry once. Rotation, truncation and global label optimization remain deferred; alpha.78 adds bounded wheel-anchor compensation. See [the layout contract](axis-label-layout-contract.md).
+
+## Layout-aware wheel zoom
+
+Alpha.78 introduces a pure layout preview and bounded pre-commit wheel-anchor solver. The controlled binding optionally predicts candidate-dependent X ranges, retries against the original axis and zoom factor and publishes one best evaluated request. No intermediate rendering or geometry build. Drag compensation, global optimality and exact convergence across arbitrary discontinuities remain deferred. See [viewport contracts](viewport-contract.md).

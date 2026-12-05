@@ -693,3 +693,12 @@ Commit 27e61d0b71c259e6c6b30fc374ba6510339acf22 passed ordinary workflow 4752458
 # Alpha.77 measured axis spacing and corner avoidance
 
 See [label layout and insets](axis-label-layout-contract.md). The optional policies reserve secondary bands in declaration order and resolve perpendicular measured label conflicts in favor of logical X. Tests cover manual equivalence, explicit floors, randomized rectangular conflicts, unchanged tick/geometry contracts, transactional updates and browser label bounds. Candidate CI records actual results.
+
+
+# Integrated alpha.77 axis spacing and corner avoidance
+
+Commit 8c57ae4750debbe7463745b475a2f3fcc645e1fe passed ordinary workflow 47525423235 on Node 22 and 24, 620 tests, strict compilation, installed package (46 runtime exports, four entry points, three type consumers) and Chromium smoke. The tests include 180 seeded measured axis layouts and actual SVG bounds. No full extended matrix or separate performance benchmark was run for alpha.77.
+
+# Alpha.78 layout-aware wheel correction
+
+See [viewport contracts](viewport-contract.md). The optional layout preview shares final axis construction but skips projected geometry/hits. The bounded solver preserves the original zoom factor and evaluates predicted range-dependent anchor error before one controlled publication. Tests cover real automatic inset changes in both orientations, log/time/category coordinates, repeated and unreachable proposals, strict validation, cancellation, reentry and actual Chromium wheel behavior. Candidate CI records actual results.

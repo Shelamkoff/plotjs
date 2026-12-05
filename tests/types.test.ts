@@ -259,3 +259,16 @@ buildScene({...cart,axisLabelLayout:automaticAxisOptions});
 buildScene({...cart,axisLabelLayout:{measure:textMeasurer,autoAxisSpacing:'yes'}});
 // @ts-expect-error corner collision flag is boolean
 buildScene({...cart,axisLabelLayout:{measure:textMeasurer,avoidCornerCollisions:1}});
+
+import {previewChartLayout,solveViewportZoom} from 'plotjs';
+import type {ChartLayoutPreview,ViewportZoomOptions,ViewportZoomResult} from 'plotjs';
+const layoutPreview:ChartLayoutPreview=previewChartLayout(cart);
+const zoomOptions:ViewportZoomOptions={position:100,nextRange:layoutPreview.navigation.x.range,previewRange:viewport=>previewChartLayout({...cart,xAxis:{viewport}}).navigation.x.range};
+const solvedZoom:ViewportZoomResult|undefined=solveViewportZoom(layoutPreview.navigation.x,2,zoomOptions);
+attachViewportNavigation(pickable,canvas,{previewZoomRange:zoomOptions.previewRange,onChange:request=>request.zoom?.pixelError});
+// @ts-expect-error a layout preview has no built geometry
+layoutPreview.marks;
+// @ts-expect-error preview must be synchronous
+attachViewportNavigation(pickable,canvas,{previewZoomRange:async()=>[0,100],onChange(){}});
+// @ts-expect-error preview has a numeric pair, not a scalar
+solveViewportZoom(layoutPreview.navigation.x,2,{...zoomOptions,previewRange:()=>123});
