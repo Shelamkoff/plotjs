@@ -29,6 +29,11 @@ try {
  chart.update(multi);const ms=chart.getScene();const rate=ms.valueAxes[1];
  const ratePixel=canvas.getContext('2d').getImageData(Math.round(ms.xScale.map(1)*2),Math.round(rate.scale.map(50)*2),1,1).data;
  check(ratePixel[0]===255&&ratePixel[1]===0&&ratePixel[2]===0,'Secondary value axis scatter pixel');
+ const niceSpec={...config,xAxis:{domain:[0,10],viewport:[1.1,8.9],ticks:5,tickMode:'nice'},yAxis:{domain:[0,2],ticks:5,tickMode:'nice'}};
+ chart.update(niceSpec);
+ const niceScene=chart.getScene();
+ check(niceScene.xTicks.map(t=>t.value).join(',')==='2,4,6,8','Canvas nice linear viewport ticks');
+ check(niceScene.yTicks.map(t=>t.value).join(',')==='0,0.5,1,1.5,2','Canvas decimal grid');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -45,6 +50,10 @@ try {
  check(['x','y','width','height'].every((name,i)=>Number(svgRects[2].getAttribute(name))===blue[i]),'SVG/Canvas stack geometry parity');svgChart.destroy();
  const multiSvg=createSvgChart(svg,multi);
  check([...svg.querySelectorAll('text')].some(node=>node.textContent==='100%'&&Number(node.getAttribute('x'))===rate.position+ms.theme.tickGap),'SVG secondary label');
+ multiSvg.update(niceSpec);
+ const niceSvg=multiSvg.getScene();
+ check(JSON.stringify(niceSvg.xTicks)===JSON.stringify(niceScene.xTicks)&&JSON.stringify(niceSvg.yTicks)===JSON.stringify(niceScene.yTicks),'SVG/Canvas nice tick parity');
+ check([...svg.querySelectorAll('text')].some(node=>node.textContent==='1.5'),'SVG decimal label');
  multiSvg.destroy();
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);

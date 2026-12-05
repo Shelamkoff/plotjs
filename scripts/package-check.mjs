@@ -18,7 +18,7 @@ function run(args,cwd){
  return result.stdout.trim();
 }
 const expected={
- 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','sourceCsv','zoomViewport'],
+ 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','niceLinearTicks','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','sourceCsv','zoomViewport'],
  'plotjs/canvas':['createChart','createRadialChart','renderCanvas'],
  'plotjs/svg':['createChart','createRadialChart','renderSvg'],
  'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','mountSourceTable','observeChartSize']
@@ -69,7 +69,7 @@ try{
  assert.ok(maps>0&&localLinks>0);
  const runtime=`
 import assert from 'node:assert/strict';
-import {LinearScale,RingBuffer,createChartEngine,buildRadialScene,createHitIndex} from 'plotjs';
+import {LinearScale,RingBuffer,createChartEngine,buildRadialScene,createHitIndex,niceLinearTicks} from 'plotjs';
 const expected=${JSON.stringify(expected)};
 for(const [path,names] of Object.entries(expected)){
  const api=await import(path);
@@ -77,6 +77,7 @@ for(const [path,names] of Object.entries(expected)){
 }
 assert.equal(typeof globalThis.document,'undefined');
 assert.equal(new LinearScale([0,2],[0,10]).map(1),5);
+assert.deepEqual(niceLinearTicks([1.1,8.9],5),[2,4,6,8]);
 const ring=new RingBuffer(2);ring.appendMany([{x:0,y:1},{x:1,y:2},{x:2,y:3}]);
 const data=ring.snapshot();assert.equal(data.at(0).x,1);
 const chart=createChartEngine({width:400,height:300,hitTesting:true,series:[{id:'a',kind:'scatter',data}]},{render(){},destroy(){}});
@@ -110,7 +111,7 @@ const resized:DomBinding=observeChartSize(radialInteractive,root,()=>{});
 import {recordPathTransition} from 'plotjs/dist/path-transition.js';
 `);
  await writeFile(join(consumer,'headless.ts'),`
-import {ColumnarData,LinearScale,RingBuffer,createChartEngine,createFrameUpdater} from 'plotjs';
+import {ColumnarData,LinearScale,RingBuffer,createChartEngine,createFrameUpdater,niceLinearTicks} from 'plotjs';
 import type {ChartSpec,FrameScheduler,Renderer,Scene} from 'plotjs';
 const ring=new RingBuffer(4);ring.append({x:1,y:2});
 const data:ColumnarData=ring.snapshot();
@@ -120,6 +121,7 @@ const chart=createChartEngine(spec,renderer);
 const scheduler:FrameScheduler={request(){return 1;},cancel(){}};
 createFrameUpdater(chart,scheduler).schedule(spec);
 new LinearScale([0,1],[0,2]).map(0);
+const decimal:readonly number[]=niceLinearTicks([-.3,.3],7);
 `);
  const flags=['--noEmit','--strict','--noUncheckedIndexedAccess','--exactOptionalPropertyTypes','--verbatimModuleSyntax','--target','ES2022'];
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM','types.test.ts'],consumer);

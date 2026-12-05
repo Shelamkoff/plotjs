@@ -12,7 +12,7 @@ Future decisions to resolve before coding affected slices: direct string categor
 
 1. Write tests for numerical/data contracts, then implement the scale and scene. Verify finite endpoints, monotonicity, inverse tolerance on well-conditioned domains, extreme and subnormal ranges, gap behavior, invalid inputs, unknown/duplicate series, and input nonmutation.
 2. Implement renderer and chart lifecycle against tests; verify allocation guards and update validation ordering. Smoke-test actual Chromium using the demo. Typecheck declarations and package entry points.
-3. Audit the bounded scope, disclose unverified browsers and unimplemented requirements. Add nice ticks, direct string categories and calendar ticks, other marks, automatic label layout and accessibility before a general-purpose release. Add property-based random cases, cross-renderer tests, visual regression and a reproducible browser benchmark suite before claiming performance. Benchmark original and rendered point counts separately; measure initial rendering, incremental updates, zoom/pan, memory and long tasks at comparable visual fidelity.
+3. Audit the bounded scope, disclose unverified browsers and unimplemented requirements. Add direct string categories and calendar ticks, other marks, automatic label layout and accessibility before a general-purpose release. Add property-based random cases, cross-renderer tests, visual regression and a reproducible browser benchmark suite before claiming performance. Benchmark original and rendered point counts separately; measure initial rendering, incremental updates, zoom/pan, memory and long tasks at comparable visual fidelity.
 
 Committed independent native series geometry reuse is implemented for owned immutable columns; see [geometry-cache-contract.md](geometry-cache-contract.md). It is not incremental renderer drawing or streaming append geometry.
 
@@ -38,3 +38,7 @@ Fixed-capacity mutable streaming ingestion with atomically validated batches and
 ## Compact hit records
 
 Cached Cartesian scenes keep ordered indexed hit ranges. Native unsampled/unculled ring-backed Line ranges with bounded run metadata store run spans and current committed mark/source references instead of per-vertex records. The engine resolves a winning hit on demand; `getFrame()` and grid construction do not flatten hit ranges. Public `hitTargets` is an ordinary immutable array on first read, and standalone builds remain eager. See [compact hit storage](compact-hit-contract.md).
+
+## Decimal linear ticks
+
+Alpha.73 implements the opt-in decimal 1/2/5 grid with bounded count and unchanged scale domains. Nice ticks are available only for linear axes; time/calendar intervals and automatic label layout remain separate tasks. See [the contract](nice-ticks-contract.md).
