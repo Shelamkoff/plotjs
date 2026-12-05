@@ -1,37 +1,90 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.69 final release readiness quality control
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
+  mutation:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        group: ["kahan-correction overflow zero-lane","ordered-shared ordered-touch ordered-zero","directory-minimum directory-skip directory-refresh","ring-epoch fifo-tail fifo-extent","stack-projection-lineage stack-exact-lineage"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- ${{ matrix.group }}
+  browser-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run benchmark:browser -- --full --shard=${{ matrix.shard }}/7
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'
+
+  independent-oracles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run test:package
-      - name: Chromium browser smoke
-        if: matrix.node == 22
-        shell: bash
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+      - run: npm run build
+      - run: python3 scripts/affine-oracle.py
+      - run: node --expose-gc scripts/engine-release-probe.mjs
+      - run: node --expose-gc scripts/binding-release-probe.mjs
+  browser-compat:
+    # Playwright's pinned browser binaries target Ubuntu 24.04, not
+    # the rolling ubuntu-latest runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium,firefox,webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
+
+  browser-retention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [canvas-line,canvas-scatter,canvas-bubble,svg-bubble,svg-full-bubble,svg-bar]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/browser-retention.mjs ${{ matrix.workload }}
