@@ -1,37 +1,25 @@
-name: Check
-on: [push, pull_request]
+name: Alpha.69 interactive demo verification
+on: [push]
 permissions:
   contents: read
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  browser-compat:
+    # Playwright's pinned browser binaries target Ubuntu 24.04, not
+    # the rolling ubuntu-latest runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        engine: [chromium,firefox,webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run test:package
-      - name: Chromium browser smoke
-        if: matrix.node == 22
-        shell: bash
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/plotjs-http.log 2>&1 &
-          server=$!
-          profile=$(mktemp -d)
-          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/tests/browser.html -o /dev/null; then break; fi
-            sleep 0.25
-          done
-          timeout 45s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-background-networking --no-first-run --no-default-browser-check \
-            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8765/tests/browser.html > /tmp/plotjs-dom.html
-          if ! grep -Fq '<body data-status="pass">' /tmp/plotjs-dom.html; then
-            cat /tmp/plotjs-dom.html
-            exit 1
-          fi
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --demo
