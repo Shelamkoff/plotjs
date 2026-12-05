@@ -675,3 +675,12 @@ Commit e995fcbbb7d23197a8ecb50737979d3de28c3b59 and ordinary workflow 4752007983
 # Alpha.75 measured axis-label density
 
 See [label layout](axis-label-layout-contract.md). Opt-in per-axis interval scheduling and Canvas TextMetrics preserve tick/grid geometry, use explicit measurement callbacks and do not change insets. Tests cover interval-selection optimality, measured density, orientation, retained SVG invalidation, invalid callback failure and actual browser label boxes. Candidate CI records the verification results.
+
+
+# Integrated alpha.75 measured axis-label density
+
+Commit e927da3d298a1182b31c998ff85751c99a2fe14a passed ordinary workflow 47520858578 on Node 22 and 24, 607 unit tests, strict compilation, installed package (46 runtime exports, four entry points, three type consumers) and Chromium smoke. The tests include 150 exhaustive small-axis interval-scheduling comparisons, retained SVG visibility invalidation and actual SVG text bounds in a controlled font fixture. No full extended matrix or separate performance benchmark was run for alpha.75.
+
+# Alpha.76 automatic insets
+
+See [label layout and insets](axis-label-layout-contract.md). Automatic insets are optional, conservative floors-plus-reservations using all candidate label metrics and existing secondary offsets, followed by final projection and one geometry build. Tests compare against manual final-layout scenes, check measured edge containment and callback counts, exercise cache invalidation and failure atomicity, and verify browser bounds in Chromium. Candidate CI records the actual results.

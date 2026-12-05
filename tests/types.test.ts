@@ -247,3 +247,8 @@ textMetrics.width=1;
 buildScene({...cart,axisLabelLayout:{measure:textMeasurer,minGap:'6'}});
 // @ts-expect-error measurer must return numeric dimensions
 buildScene({...cart,axisLabelLayout:{measure:()=>({width:'10',height:12})}});
+
+const automaticInsetOptions:AxisLabelLayoutOptions={measure:textMeasurer,autoInsets:true,minGap:6};
+buildScene({...cart,axisLabelLayout:automaticInsetOptions});
+// @ts-expect-error automatic inset option must be boolean
+buildScene({...cart,axisLabelLayout:{measure:textMeasurer,autoInsets:'yes'}});
