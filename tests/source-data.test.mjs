@@ -77,3 +77,11 @@ test('CSV rejects malformed structural row metadata and nonnumeric formula-like 
   const chunks=sourceCsv(data);chunks.next();assert.throws(()=>chunks.next(),/Invalid source|nonempty/);
  }
 });
+
+test('structural row discriminant is captured once before reading matching scalar fields',()=>{
+ let kinds=0;
+ const row={get kind(){return ++kinds===1?'cartesian':'radial';},id:'a',label:'A',visible:true,index:0,point:{x:1,y:2},value:99};
+ const data={coordinateSystem:'cartesian',length:1,at(){return row;}};
+ assert.deepEqual([...sourceCsv(data)],['series_id,series_label,visible,source_index,x,y,size\r\n','"a","A",true,0,1,2,\r\n']);
+ assert.equal(kinds,1);
+});

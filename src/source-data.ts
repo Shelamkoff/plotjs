@@ -118,12 +118,14 @@ export function createSourceData(spec:Pick<ChartSpec,'series'|'hiddenIds'>|Pick<
  * scalar copy or per-row validation. */
 export function readSourceRow(data:SourceData,i:number,kind:SourceData['coordinateSystem']):SourceRow {
   const row=data.at(i);
-  if(!row||row.kind!==kind)throw new TypeError('Invalid source row');
+  if(!row)throw new TypeError('Invalid source row');
+  const observedKind=row.kind;
+  if(observedKind!==kind)throw new TypeError('Invalid source row');
   if(nativeSources.has(data))return row;
   const {id,label,visible,index}=row;
   nonempty(id);
   if(typeof label!=='string'||typeof visible!=='boolean'||!Number.isSafeInteger(index)||index<0||index>=Number.MAX_SAFE_INTEGER)throw new TypeError('Invalid source row metadata');
-  if(row.kind==='cartesian'){
+  if(observedKind==='cartesian'){
     const {x,y,size}=row.point;
     if(!Number.isFinite(x)||(y!==null&&!Number.isFinite(y))||(size!==undefined&&!Number.isFinite(size)))throw new RangeError('Invalid source point');
     return {kind:'cartesian',id,label,visible,index,point:size===undefined?{x,y}:{x,y,size}};

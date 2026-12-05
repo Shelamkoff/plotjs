@@ -1,5 +1,5 @@
 import {createSourceData,sourceCsv,ColumnarData} from '../dist/index.js';
-import {writeFileSync,createWriteStream} from 'node:fs';
+import {createWriteStream} from 'node:fs';
 import {once} from 'node:events';
 import {join} from 'node:path';
 const root=process.argv[2];if(!root)throw Error('Missing output directory');

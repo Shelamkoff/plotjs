@@ -50,7 +50,7 @@ Use `createRegistry()` to create an isolated registry containing the `line`, `sc
 
 Included: step lines, area-scaled bubbles, single-ring pie/donut charts, linear, logarithmic, UTC time and indexed category axes, explicit strict domains, independent additional value axes, numeric extents, gap-preserving polylines, scatter batches, area fills and numeric vertical/horizontal, grouped and signed stacked bars, fixed and externally resized layout, axis labels, independent axis viewports, controlled wheel zoom and drag pan, Canvas and SVG clipping, DPR for Canvas, bounded Canvas allocation, shared theme tokens, custom series registry, renderer-independent lifecycle, deterministic tests, a core benchmark and browser smoke fixture, controlled legend visibility and bounded data updates, binary64 columnar data, bounded streaming ingestion with immutable publication, opt-in line/area sampling and conservative X viewport culling for line/area/step-line.
 
-Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, automatic on-chart focus/panning and complete source-data accessibility, Canvas incremental rasterization and raster-layer caching, adapters for frameworks. Real Chromium load benchmarks and pinned Chromium/Firefox/WebKit smoke checks are implemented; see [verification](docs/verification.md) for measured workloads and versions. No universal frame-rate guarantee. Not published to npm.
+Deferred: multi-ring radial charts, direct string-valued categories, calendar-aware time ticks, general two-dimensional CPU clipping, automatic layout and label measurement, WebGL, Canvas CSS-variable bridge, automatic on-chart focus/panning and manual assistive-technology conformance review, Canvas incremental rasterization and raster-layer caching, adapters for frameworks. Real Chromium load benchmarks and pinned Chromium/Firefox/WebKit smoke checks are implemented; see [verification](docs/verification.md) for measured workloads and versions. No universal frame-rate guarantee. Not published to npm.
 
 ## Additional chart types
 
@@ -455,7 +455,7 @@ npm run benchmark:browser -- --full
 npm run test:mutation -- --list
 ```
 
-The optional Extended quality workflow adds the full load matrix, curated mutation checks, independent exact arithmetic and ownership probes, pinned three-engine browser smoke and interactive demo checks, and repeated Chromium retention checks. Results and known regressions are recorded in [verification](docs/verification.md). The mutation suite is targeted, not a whole-library mutation score. Timings are workload-specific and do not guarantee compositor FPS.
+The optional Extended quality workflow adds the full load matrix, curated mutation checks, independent exact arithmetic, CSV roundtrip and ownership probes, pinned three-engine browser smoke and interactive demo checks, and repeated Chromium retention checks. Results and known regressions are recorded in [verification](docs/verification.md). The mutation suite is targeted, not a whole-library mutation score. Timings are workload-specific and do not guarantee compositor FPS.
 
 ## Package and distribution
 
