@@ -7,7 +7,7 @@ export type { DataPoint, SeriesSpec, StepMode, Mark, CartesianMark, Circles, Sec
 export { buildScene } from './scene.js';
 export type { Insets, PlotRect, AxisSpec, LegendItem, NamedValueAxisSpec, ValueAxis, CategoryAxisSpec, XAxisSpec, Orientation, ChartSpec, Tick, Scene } from './scene.js';
 export { createChartEngine, createRadialChartEngine, ChartEventError } from './engine.js';
-export type { Chart, Renderer, ChartFrame, ChartEvents } from './engine.js';
+export type { Chart, InspectableChart, Renderer, ChartFrame, ChartEvents } from './engine.js';
 export type { BarLayout } from './bar-layout.js';
 export { buildRadialScene } from './radial.js';
 export type { RadialChartSpec, RadialDatum, RadialSlice, RadialScene, RenderScene } from './radial.js';

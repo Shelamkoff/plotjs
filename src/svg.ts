@@ -1,5 +1,5 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
-import type { Chart } from './engine.js';
+import type { InspectableChart } from './engine.js';
 import type { Scene, ChartSpec } from './scene.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
@@ -251,15 +251,15 @@ function chartRenderer(svg:SVGSVGElement,incremental:boolean|undefined):{render(
   ownedSvgs.add(svg);
   return {render:renderer.render,destroy(){try{renderer.destroy();}finally{ownedSvgs.delete(svg);}}};
 }
-export function createChart(svg:SVGSVGElement,spec:ChartSpec,options:SvgChartOptions={}):Chart {
+export function createChart(svg:SVGSVGElement,spec:ChartSpec,options:SvgChartOptions={}):InspectableChart {
   checkTarget(svg);
   if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
   const registry=options.registry??createRegistry();
   return createChartEngine(spec,chartRenderer(svg,options.incremental),registry);
 }
-export function createRadialChart(svg:SVGSVGElement,spec:RadialChartSpec,options:Pick<SvgChartOptions,'incremental'>={}):Chart<RadialChartSpec,RadialScene> {
+export function createRadialChart(svg:SVGSVGElement,spec:RadialChartSpec,options:Pick<SvgChartOptions,'incremental'>={}):InspectableChart<RadialChartSpec,RadialScene> {
   checkTarget(svg);
   if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
   return createRadialChartEngine(spec,chartRenderer(svg,options.incremental));
 }
-export type { Chart } from './engine.js';
+export type { Chart, InspectableChart } from './engine.js';

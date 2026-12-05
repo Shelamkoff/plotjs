@@ -148,3 +148,18 @@ radialScheduled.scheduleLazy(()=>radial);
 scheduled.scheduleLazy(()=>radial);
 // @ts-expect-error a lazy factory is synchronous
 scheduled.scheduleLazy(async()=>cart);
+
+
+import type {Chart,InspectableChart,HitTarget} from 'plotjs';
+const inspection:InspectableChart=pickable;
+const oldChartContract:Chart=inspection;
+const datum:HitTarget|undefined=inspection.getHitTargetAt(0);
+inspection.getHitTargetCount();
+canvasChart(canvas,cart).getHitTargetAt(1);
+svgRadial(svg,radial).getHitTargetCount();
+// @ts-expect-error indexed access uses a numeric ordinal
+inspection.getHitTargetAt('1');
+// @ts-expect-error immutable original hit source
+if(datum?.source.kind==='cartesian')datum.source.point.x=0;
+// @ts-expect-error existing structural Chart contract has not been extended
+oldChartContract.getHitTargetCount();

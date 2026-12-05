@@ -1,5 +1,5 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
-import type { Chart } from './engine.js';
+import type { InspectableChart } from './engine.js';
 import type { ChartSpec, Scene } from './scene.js';
 import type {AxisView} from './viewport.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
@@ -306,14 +306,14 @@ function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|
   ownedCanvases.add(canvas);
   return {render(scene){committed=render(canvas,scene,ratio,cachePaths??false,committed);},destroy(){committed=undefined;ownedCanvases.delete(canvas);}};
 }
-export function createChart(canvas:HTMLCanvasElement,spec:ChartSpec,options:CanvasChartOptions={}):Chart {
+export function createChart(canvas:HTMLCanvasElement,spec:ChartSpec,options:CanvasChartOptions={}):InspectableChart {
   if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
   const registry=options.registry??createRegistry(),ratio=options.pixelRatio??1;
   return createChartEngine(spec,chartRenderer(canvas,ratio,options.cachePaths),registry);
 }
 /** A single radial ring, using the same Canvas ownership as Cartesian charts. */
-export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,options:Pick<CanvasChartOptions,'pixelRatio'|'cachePaths'>={}):Chart<RadialChartSpec,RadialScene> {
+export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,options:Pick<CanvasChartOptions,'pixelRatio'|'cachePaths'>={}):InspectableChart<RadialChartSpec,RadialScene> {
   if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
   return createRadialChartEngine(spec,chartRenderer(canvas,options.pixelRatio??1,options.cachePaths));
 }
-export type { Chart } from './engine.js';
+export type { Chart, InspectableChart } from './engine.js';

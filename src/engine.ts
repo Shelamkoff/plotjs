@@ -6,7 +6,8 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
 import { createHitIndex,createCachedHitIndex,carryStreamGrids,validateQuery,insidePlot } from './hit.js';
-import type { HitIndex, HitResult,HitGridCache } from './hit.js';
+import type { HitIndex, HitResult,HitGridCache,HitTarget } from './hit.js';
+import type {HitList} from './hit-storage.js';
 import { EventHub } from './events.js';
 import type { LegendItem, PlotRect } from './scene.js';
 import type { Theme } from './theme.js';
@@ -44,14 +45,24 @@ export interface Chart<C=ChartSpec,S extends RenderScene=Scene> {
   update(spec: C): void;
   destroy(): void;
 }
-export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): Chart {
+/** Indexed inspection of the current committed hit targets. No spatial
+ * grid, scene clone or full hit-list materialization is required. */
+export interface InspectableChart<C=ChartSpec,S extends RenderScene=Scene> extends Chart<C,S> {
+  /** Throws when hit testing is disabled or this chart is destroyed. */
+  getHitTargetCount():number;
+  /** Zero-based paint-order ordinal; invalid/out-of-range index returns undefined.
+   * Throws when hit testing is disabled or this chart is destroyed. */
+  getHitTargetAt(index:number):HitTarget|undefined;
+}
+interface EngineBuild<S extends RenderScene> {readonly scene:S;readonly hits?:HitList}
+export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): InspectableChart {
   let grids:HitGridCache|undefined=new WeakMap();
   return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>{const candidate=buildCachedScene(next,registry,previous);if(previous)carryStreamGrids(previous,candidate,grids!);return candidate;},scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids!),()=>{grids=undefined;});
 }
-export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):Chart<RadialChartSpec,RadialScene> {
+export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):InspectableChart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
 }
-interface EngineOwner<C,S extends RenderScene,B extends {readonly scene:S}> {
+interface EngineOwner<C,S extends RenderScene,B extends EngineBuild<S>> {
   readonly renderer:Renderer<S>;
   readonly build:(spec:C,previous?:B)=>B;
   readonly snapshot:(scene:S)=>S;
@@ -60,7 +71,7 @@ interface EngineOwner<C,S extends RenderScene,B extends {readonly scene:S}> {
 }
 /** Initialization is deliberately separate from the returned chart closure.
  * The initial spec and factory parameters cannot become retained history. */
-function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void):Chart<C,S> {
+function createEngine<C,S extends RenderScene,B extends EngineBuild<S>>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void):InspectableChart<C,S> {
   try {
     const initial=build(spec);
     renderer.render(initial.scene);
@@ -73,7 +84,7 @@ function createEngine<C,S extends RenderScene,B extends {readonly scene:S}>(spec
     throw error;
   }
 }
-function bindEngine<C,S extends RenderScene,B extends {readonly scene:S}>(current:B|undefined,owner:EngineOwner<C,S,B>|undefined):Chart<C,S> {
+function bindEngine<C,S extends RenderScene,B extends EngineBuild<S>>(current:B|undefined,owner:EngineOwner<C,S,B>|undefined):InspectableChart<C,S> {
   let busy=false;
   let frame:ChartFrame|undefined=frameOf(current!.scene);
   const events=new EventHub<ChartEvents>();
@@ -84,6 +95,18 @@ function bindEngine<C,S extends RenderScene,B extends {readonly scene:S}>(curren
       const scene=active();return owner!.snapshot(scene);
     },
     getFrame(){active();return frame!;},
+    getHitTargetCount(){
+      const scene=active();
+      if(!frame!.hitTesting)throw new Error('Hit testing is disabled');
+      return current!.hits?.length??scene.hitTargets!.length;
+    },
+    getHitTargetAt(i){
+      const scene=active();
+      if(!frame!.hitTesting)throw new Error('Hit testing is disabled');
+      if(!Number.isSafeInteger(i)||i<0)return undefined;
+      const hits=current!.hits;
+      return hits?(i<hits.length?hits.at(i):undefined):scene.hitTargets![i];
+    },
     on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
     hitTest(x,y,tolerance=6) {
       active();
