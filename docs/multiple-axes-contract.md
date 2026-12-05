@@ -11,3 +11,5 @@
 ## Verification
 
 Test auto and explicit extents, independent scales (including log), unknown and duplicate IDs, reserved IDs, empty axes, stable offsets, horizontal transposition, group/stack isolation and baseline measurement, per-axis padding, frozen snapshots, and Canvas/SVG label/line output. Existing tests remain mandatory. Browser rendering and visual overlap remain separate verification gates.
+
+Alpha.77 adds optional automatic measured spacing with `axisLabelLayout: {measure, autoInsets: true, autoAxisSpacing: true}`. In that mode offsets become minimums and axes are packed in input order; manual/default semantics above are unchanged. See [axis-label layout](axis-label-layout-contract.md) for band placement and optional corner avoidance.

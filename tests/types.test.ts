@@ -252,3 +252,10 @@ const automaticInsetOptions:AxisLabelLayoutOptions={measure:textMeasurer,autoIns
 buildScene({...cart,axisLabelLayout:automaticInsetOptions});
 // @ts-expect-error automatic inset option must be boolean
 buildScene({...cart,axisLabelLayout:{measure:textMeasurer,autoInsets:'yes'}});
+
+const automaticAxisOptions:AxisLabelLayoutOptions={measure:textMeasurer,autoInsets:true,autoAxisSpacing:true,avoidCornerCollisions:true};
+buildScene({...cart,axisLabelLayout:automaticAxisOptions});
+// @ts-expect-error axis spacing flag is boolean
+buildScene({...cart,axisLabelLayout:{measure:textMeasurer,autoAxisSpacing:'yes'}});
+// @ts-expect-error corner collision flag is boolean
+buildScene({...cart,axisLabelLayout:{measure:textMeasurer,avoidCornerCollisions:1}});

@@ -54,3 +54,7 @@ Alpha.75 adds opt-in measured per-axis label thinning without changing scales, p
 ## Automatic insets
 
 Alpha.76 optionally reserves chart-edge margins for all measured axis-label candidates and existing secondary-axis offsets, then projects axes and builds geometry once using the final plot. Existing insets are floors. No convergence loop, duplicate formatter/measurement calls or extra source-data scan. Cross-axis collision and automatic secondary-axis offset allocation remain deferred. See [label layout and insets](axis-label-layout-contract.md).
+
+## Secondary axis spacing and corner avoidance
+
+Alpha.77 adds opt-in measured axis bands and an independent perpendicular label conflict policy on top of auto insets. Secondary axes are packed in input order; explicit offsets are floors. Logical X labels have priority over conflicting value-axis candidates. Both modes reuse captured metrics, preserve tick values/grid, and project geometry once. Rotation, truncation, cursor-anchor compensation across layout changes and global label optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).

@@ -20,7 +20,7 @@ import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
-import {arrangeAxisLabels,measureAxisLabels,reserveAxisInsets,resolveAxisLabelLayout} from './axis-label-layout.js';
+import {arrangeAxisLabels,createCornerFilter,measureAxisLabels,reserveAxisInsets,resolveAxisLabelLayout,secondaryAxisBand} from './axis-label-layout.js';
 import type {AxisLabelLayoutOptions,AxisLabelMetrics} from './axis-label-layout.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
@@ -160,12 +160,12 @@ function transpose(mark: Mark): void {
 interface ValueAxisPlan {
   readonly id: string;
   readonly spec: AxisSpec;
-  readonly offset: number;
+  offset: number;
   readonly series: SeriesSpec[];
   readonly extraValues: number[];
   padding: number;
 }
-function planValueAxes(spec: ChartSpec): Map<string, ValueAxisPlan> {
+function planValueAxes(spec: ChartSpec,autoSpacing:boolean): Map<string, ValueAxisPlan> {
   const plans = new Map<string, ValueAxisPlan>();
   plans.set('primary', {id:'primary', spec:spec.yAxis??{}, offset:0, series:[], extraValues:[], padding:0});
   const additional = spec.yAxes === undefined ? [] : spec.yAxes;
@@ -174,8 +174,9 @@ function planValueAxes(spec: ChartSpec): Map<string, ValueAxisPlan> {
   for (const [index, axis] of additional.entries()) {
     const id = nonempty(axis.id);
     if (plans.has(id)) throw new TypeError('Duplicate value axis ID: '+id);
-    const offset = axis.offset === undefined ? index*64 : axis.offset;
-    if (!Number.isFinite(offset) || offset<0 || offsets.has(offset)) throw new RangeError('Invalid or duplicate value axis offset');
+    const requested=axis.offset;
+    const offset = requested === undefined ? (autoSpacing?0:index*64) : requested;
+    if (!Number.isFinite(offset) || offset<0 || (!autoSpacing&&offsets.has(offset))) throw new RangeError('Invalid or duplicate value axis offset');
     offsets.add(offset);
     plans.set(id, {id, spec:axis, offset, series:[], extraValues:[], padding:0});
   }
@@ -213,10 +214,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const orientation=spec.orientation??'vertical';
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
   const horizontal=orientation==='horizontal';
-  const plans=planValueAxes(spec);
+  const labelLayout=resolveAxisLabelLayout(spec.axisLabelLayout);
+  const autoLayout=labelLayout?.autoInsets?labelLayout:undefined,autoSpacing=autoLayout?.autoAxisSpacing===true;
+  const plans=planValueAxes(spec,autoSpacing);
   let insets=valueAxisInsets(spec,plans,horizontal),plot=layout({width:spec.width,height:spec.height,insets});validateSeries(spec.series,registry);
-  const theme=resolveTheme(spec.theme),labelLayout=resolveAxisLabelLayout(spec.axisLabelLayout);
-  const autoLayout=labelLayout?.autoInsets?labelLayout:undefined;
+  const theme=resolveTheme(spec.theme);
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.series);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
   const allDefinitions=spec.series.map((series,index)=>{
@@ -260,12 +262,19 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
   const pending=autoLayout?[] as {plan:ValueAxisPlan;draft:AxisDraft;metrics:readonly AxisLabelMetrics[]}[]:undefined;
+  let cornerFilter:ReturnType<typeof createCornerFilter>|undefined;
+  let previousOffset:number|undefined,previousBand=0,previousPosition:number|undefined;
   function valueSide(plan:ValueAxisPlan):ValueAxis['side'] {return plan.id==='primary'?(horizontal?'bottom':'left'):(horizontal?'top':'right');}
   function addAxis(plan:ValueAxisPlan,{scale,ticks,view}:AxisDraft,metrics?:readonly AxisLabelMetrics[]):void {
     const primary=plan.id==='primary',side=valueSide(plan);
     const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
     if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
-    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout,metrics)}));
+    if(autoSpacing&&!primary){
+      if(previousPosition!==undefined&&!(horizontal?position<previousPosition:position>previousPosition))throw new RangeError('Unrepresentable automatic axis spacing');
+      previousPosition=position;
+    }
+    const blocked=cornerFilter===undefined?undefined:(tick:Tick,metric:AxisLabelMetrics)=>cornerFilter!(tick,metric,side,position);
+    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout,metrics,blocked)}));
     valueViews.set(plan.id,view);
   }
   for(const plan of plans.values()) {
@@ -275,6 +284,20 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const draft=continuousAxis(plan.spec,yValues(),range);
     if(autoLayout){
       const metrics=measureAxisLabels(draft.ticks,theme.font,autoLayout);
+      if(autoSpacing&&plan.id!=='primary'){
+        const band=secondaryAxisBand(metrics,horizontal,theme.tickGap,theme.axisWidth);
+        if(previousOffset!==undefined){
+          const step=Math.max(1,previousBand+autoLayout.minGap+theme.axisWidth/2);
+          const next=previousOffset+step;
+          if(!Number.isFinite(next)||!(next>previousOffset))throw new RangeError('Unrepresentable automatic axis spacing');
+          plan.offset=Math.max(plan.offset,next);
+        }
+        const outer=plan.offset+band;
+        if(!Number.isFinite(outer))throw new RangeError('Unrepresentable automatic axis band');
+        const edge=horizontal?'top':'right';
+        insets={...insets,[edge]:Math.max(insets[edge],outer)};
+        previousOffset=plan.offset;previousBand=band;
+      }
       insets=reserveAxisInsets(insets,valueSide(plan),plan.offset,theme.tickGap,metrics);
       pending!.push({plan,draft,metrics});
     }else addAxis(plan,draft);
@@ -284,6 +307,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
     xDraft=projectAxis(xDraft,axisRange(plot,!horizontal,xPadding,false,'X'));
     xTicks=arrangeAxisLabels(xDraft.ticks,!horizontal,theme.font,labelLayout,xMetrics);
+    if(autoLayout.avoidCornerCollisions)cornerFilter=createCornerFilter(xTicks,xMetrics!,horizontal?'left':'bottom',horizontal?plot.x:plot.y+plot.height,theme.tickGap,autoLayout.minGap);
     for(const {plan,draft,metrics} of pending!)addAxis(plan,projectAxis(draft,axisRange(plot,horizontal,plan.padding,!horizontal,'Y')),metrics);
   }
   const {scale:xScale,view:xView}=xDraft;

@@ -51,6 +51,13 @@ try {
   axisLabelLayout:{measure,minGap:6,autoInsets:true}};
  chart.update(autoInsetSpec);const autoInsetScene=chart.getScene();
  check(autoInsetScene.plot.x>64&&autoInsetScene.width-autoInsetScene.plot.x-autoInsetScene.plot.width>84,'Automatic measured insets expand both sides');
+ const spacingSpec={...autoInsetSpec,width:1100,height:420,
+  xAxis:{domain:[0,2],ticks:3,format:v=>'Wide calendar '+v},
+  yAxis:{domain:[0,2],ticks:3,format:v=>'Primary value '+v},
+  yAxes:[{id:'secondary',domain:[0,1],ticks:3,format:v=>'Secondary rate '+v},{id:'third',domain:[0,1],ticks:3,format:v=>'Third quantity '+v}],
+  axisLabelLayout:{measure,minGap:8,autoInsets:true,autoAxisSpacing:true,avoidCornerCollisions:true}};
+ chart.update(spacingSpec);const spacingScene=chart.getScene();
+ check(spacingScene.valueAxes[2].position-spacingScene.valueAxes[1].position>64,'Secondary measured band exceeds legacy offset');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -89,6 +96,17 @@ try {
  for(const node of svg.querySelectorAll('[data-plotjs-role="labels"] text')){
   const box=node.getBBox();
   check(box.x>=-.25&&box.y>=-.25&&box.x+box.width<=autoInsetSpec.width+.25&&box.y+box.height<=autoInsetSpec.height+.25,'SVG automatic inset bounds '+node.textContent);
+ }
+ multiSvg.update(spacingSpec);
+ const spacingSvg=multiSvg.getScene();
+ check(JSON.stringify(spacingSvg.plot)===JSON.stringify(spacingScene.plot)&&JSON.stringify(spacingSvg.xTicks)===JSON.stringify(spacingScene.xTicks)&&JSON.stringify(spacingSvg.yTicks)===JSON.stringify(spacingScene.yTicks)&&JSON.stringify(spacingSvg.valueAxes.map(a=>[a.position,a.ticks]))===JSON.stringify(spacingScene.valueAxes.map(a=>[a.position,a.ticks])),'Canvas/SVG axis spacing parity');
+ const spacedBoxes=[...svg.querySelectorAll('[data-plotjs-role="labels"] text')].map(n=>n.getBBox());
+ for(let i=0;i<spacedBoxes.length;i++){
+  const a=spacedBoxes[i];check(a.x>=-.25&&a.y>=-.25&&a.x+a.width<=spacingSpec.width+.25&&a.y+a.height<=spacingSpec.height+.25,'Spaced label bounds');
+  for(let j=i+1;j<spacedBoxes.length;j++){
+   const b=spacedBoxes[j];
+   check(Math.max(b.x-a.x-a.width,a.x-b.x-b.width,b.y-a.y-a.height,a.y-b.y-b.height)>=7.5,'Measured cross-axis text separation');
+  }
  }
  multiSvg.destroy();
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};

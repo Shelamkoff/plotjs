@@ -684,3 +684,12 @@ Commit e927da3d298a1182b31c998ff85751c99a2fe14a passed ordinary workflow 4752085
 # Alpha.76 automatic insets
 
 See [label layout and insets](axis-label-layout-contract.md). Automatic insets are optional, conservative floors-plus-reservations using all candidate label metrics and existing secondary offsets, followed by final projection and one geometry build. Tests compare against manual final-layout scenes, check measured edge containment and callback counts, exercise cache invalidation and failure atomicity, and verify browser bounds in Chromium. Candidate CI records the actual results.
+
+
+# Integrated alpha.76 automatic insets
+
+Commit 27e61d0b71c259e6c6b30fc374ba6510339acf22 passed ordinary workflow 47524585194 on Node 22 and 24, 614 tests, strict compilation, installed package (46 runtime exports, four entry points, three type consumers) and Chromium smoke. Initial candidate 47e9609638c62ab855912b677912540248fecf09 failed a test incorrectly expecting a positive 4-pixel plot width to be rejected; the final test checks widths below/equal to the required insets and a valid one-pixel plot. Includes 150 seeded final-layout and containment comparisons, exact callback counts and cache invalidation. No full extended matrix or separate performance benchmark was run for alpha.76.
+
+# Alpha.77 measured axis spacing and corner avoidance
+
+See [label layout and insets](axis-label-layout-contract.md). The optional policies reserve secondary bands in declaration order and resolve perpendicular measured label conflicts in favor of logical X. Tests cover manual equivalence, explicit floors, randomized rectangular conflicts, unchanged tick/geometry contracts, transactional updates and browser label bounds. Candidate CI records actual results.

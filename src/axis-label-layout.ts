@@ -12,20 +12,28 @@ export interface AxisLabelLayoutOptions {
   /** Expand configured/default insets to contain all candidate label
    * envelopes; false by default. Reject when the plot cannot fit. */
   readonly autoInsets?:boolean;
+  /** Allocate nonoverlapping secondary-axis bands; requires autoInsets. */
+  readonly autoAxisSpacing?:boolean;
+  /** Hide perpendicular label conflicts in favor of logical X; requires autoInsets. */
+  readonly avoidCornerCollisions?:boolean;
 }
 interface LabelLayout {
   readonly measure:AxisLabelMeasurer;
   readonly minGap:number;
   readonly autoInsets:boolean;
+  readonly autoAxisSpacing:boolean;
+  readonly avoidCornerCollisions:boolean;
 }
 export function resolveAxisLabelLayout(options:AxisLabelLayoutOptions|undefined):LabelLayout|undefined {
   if(options===undefined)return undefined;
   if(options===null||typeof options!=='object')throw new TypeError('Invalid axis label layout');
-  const {measure,minGap=4,autoInsets=false}=options;
+  const {measure,minGap=4,autoInsets=false,autoAxisSpacing=false,avoidCornerCollisions=false}=options;
   if(typeof measure!=='function')throw new TypeError('Invalid axis label measurer');
   if(!Number.isFinite(minGap)||minGap<0)throw new RangeError('Invalid axis label minimum gap');
   if(typeof autoInsets!=='boolean')throw new TypeError('Invalid automatic axis insets option');
-  return {measure:Function.prototype.bind.call(measure,options) as AxisLabelMeasurer,minGap,autoInsets};
+  if(typeof autoAxisSpacing!=='boolean'||typeof avoidCornerCollisions!=='boolean')throw new TypeError('Invalid axis spacing or corner collision option');
+  if(!autoInsets&&(autoAxisSpacing||avoidCornerCollisions))throw new TypeError('Automatic axis spacing and corner collision avoidance require autoInsets');
+  return {measure:Function.prototype.bind.call(measure,options) as AxisLabelMeasurer,minGap,autoInsets,autoAxisSpacing,avoidCornerCollisions};
 }
 function measureLabel(label:string,font:string,options:LabelLayout):AxisLabelMetrics {
   const metrics=options.measure(label,font);
@@ -55,15 +63,68 @@ export function reserveAxisInsets(insets:Insets,side:ValueAxis['side'],offset:nu
        left:side==='left'?Math.max(insets.left,outward):insets.left,
        right:side==='right'?Math.max(insets.right,outward):insets.right};
 }
+/** Extent beyond a secondary axis center, including its half stroke. */
+export function secondaryAxisBand(metrics:readonly AxisLabelMetrics[],horizontal:boolean,gap:number,stroke:number):number {
+  let extent=0;
+  for(const metric of metrics)extent=Math.max(extent,horizontal?metric.height:metric.width);
+  const band=Math.max(stroke/2,metrics.length?gap+extent:0);
+  if(!Number.isFinite(band))throw new RangeError('Unrepresentable automatic axis band');
+  return band;
+}
+type Side=ValueAxis['side'];
+interface LabelBox {readonly left:number;readonly right:number;readonly top:number;readonly bottom:number}
+function labelBox(tick:Tick,metric:AxisLabelMetrics,side:Side,position:number,gap:number):LabelBox {
+  const {width:w,height:h}=metric,p=tick.position;
+  let left:number,right:number,top:number,bottom:number;
+  if(side==='top'||side==='bottom'){
+    left=p-w/2;right=p+w/2;
+    if(side==='top'){bottom=position-gap;top=bottom-h;}else{top=position+gap;bottom=top+h;}
+  }else{
+    top=p-h/2;bottom=p+h/2;
+    if(side==='left'){right=position-gap;left=right-w;}else{left=position+gap;right=left+w;}
+  }
+  if(![left,right,top,bottom].every(Number.isFinite))throw new RangeError('Unrepresentable axis label box');
+  return {left,right,top,bottom};
+}
+function separated(end:number,start:number,gap:number):boolean {return start>=end&&start-end>=gap;}
+type CornerFilter=(tick:Tick,metric:AxisLabelMetrics,side:Side,position:number)=>boolean;
+/** X has already been thinned. Its label intervals are ordered and
+ * disjoint along X's physical direction, so a binary search skips
+ * nonintersecting prefixes before exact rectangular conflict checks. */
+export function createCornerFilter(ticks:readonly Tick[],metrics:readonly AxisLabelMetrics[],side:Side,position:number,gap:number,minGap:number):CornerFilter {
+  const horizontal=side==='bottom'||side==='top';
+  const start=(box:LabelBox)=>horizontal?box.left:box.top,end=(box:LabelBox)=>horizontal?box.right:box.bottom;
+  const boxes:LabelBox[]=[];
+  for(let i=0;i<ticks.length;i++)if(ticks[i]!.labelVisible!==false)boxes.push(labelBox(ticks[i]!,metrics[i]!,side,position,gap));
+  boxes.sort((a,b)=>start(a)-start(b)||end(a)-end(b));
+  return (tick,metric,valueSide,valuePosition)=>{
+    if(!boxes.length)return false;
+    const candidate=labelBox(tick,metric,valueSide,valuePosition,gap);
+    let lo=0,hi=boxes.length;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(separated(end(boxes[mid]!),start(candidate),minGap))lo=mid+1;else hi=mid;
+    }
+    for(let i=lo;i<boxes.length;i++){
+      const box=boxes[i]!;
+      if(separated(end(candidate),start(box),minGap))break;
+      if(!(separated(box.right,candidate.left,minGap)||separated(candidate.right,box.left,minGap)||
+        separated(box.bottom,candidate.top,minGap)||separated(candidate.bottom,box.top,minGap)))return true;
+    }
+    return false;
+  };
+}
 interface Interval {readonly index:number;readonly start:number;readonly end:number}
 /** Select a maximum-cardinality nonoverlapping subset of one axis's
  * measured label intervals. Preserve tick order and grid geometry. */
-export function arrangeAxisLabels(ticks:readonly Tick[],horizontal:boolean,font:string,options:LabelLayout|undefined,measured?:readonly AxisLabelMetrics[]):readonly Tick[] {
+export function arrangeAxisLabels(ticks:readonly Tick[],horizontal:boolean,font:string,options:LabelLayout|undefined,measured?:readonly AxisLabelMetrics[],blocked?:(tick:Tick,metric:AxisLabelMetrics)=>boolean):readonly Tick[] {
   if(options===undefined||!ticks.length)return ticks;
   const {minGap}=options;
   const intervals:Interval[]=[];
   for(let index=0;index<ticks.length;index++){
-    const tick=ticks[index]!,{width,height}=measured===undefined?measureLabel(tick.label,font,options):measured[index]!;
+    const tick=ticks[index]!,metric=measured===undefined?measureLabel(tick.label,font,options):measured[index]!;
+    if(blocked?.(tick,metric))continue;
+    const {width,height}=metric;
     const half=(horizontal?width:height)/2,start=tick.position-half,end=tick.position+half;
     if(!Number.isFinite(start)||!Number.isFinite(end))throw new RangeError('Unrepresentable axis label interval');
     intervals.push({index,start,end});
