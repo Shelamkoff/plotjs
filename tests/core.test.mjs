@@ -95,3 +95,40 @@ test('invalid tick counts and plugin mark buffers are rejected', () => {
   const r=createRegistry();r.register('broken',{build(){return [{type:'dots',coordinates:new Float64Array([NaN,0]),color:'red',radius:1}];}});
   assert.throws(()=>buildScene(spec([line([pt(0,0)],{kind:'broken'})]),r),RangeError);
 });
+
+
+test('registry captures validated callbacks exactly once and preserves their receiver',()=>{
+ const r=createRegistry();let builds=0,measures=0;
+ const build=function(){assert.equal(this,definition);return [];};
+ // A valid callable can have a nonstandard own bind property.
+ Object.defineProperty(build,'bind',{value:null});
+ const measure=function(){assert.equal(this,definition);return {yPadding:2};};
+ const definition={
+  get build(){builds++;return builds===1?build:null;},
+  get measure(){measures++;return measures===1?measure:null;}
+ };
+ assert.equal(r.register('once',definition),r);
+ const captured=r.get('once');
+ assert.equal(builds,1);assert.equal(measures,1);
+ assert.ok(Object.isFrozen(captured));
+ assert.deepEqual(captured.build({},{}),[]);
+ assert.deepEqual(captured.measure({},{}),{yPadding:2});
+ assert.equal(builds,1);assert.equal(measures,1);
+ assert.throws(()=>r.register('once',{build(){return [];}}),/Duplicate series kind/);
+});
+test('reentrant registration cannot overwrite a reserved series kind and failed captures release the reservation',()=>{
+ const r=createRegistry(),definition={get build(){
+  assert.throws(()=>r.get('outer'),/Unknown series kind/);
+  assert.throws(()=>r.register('outer',{build(){return [];}}),/Duplicate series kind/);
+  r.register('other',{build(){return [];}});return ()=>[];
+ }};
+ r.register('outer',definition);
+ assert.ok(r.get('other'));assert.ok(r.get('outer'));
+ const invalid={get build(){r.register('retry',{build(){return [];}});return ()=>[];}};
+ assert.throws(()=>r.register('retry',invalid),/Duplicate series kind/);
+ assert.throws(()=>r.get('retry'),/Unknown series kind/);
+ assert.throws(()=>r.register('retry',{build(){return [];},get measure(){throw Error('capture failed');}}),/capture failed/);
+ assert.throws(()=>r.get('retry'),/Unknown series kind/);
+ assert.throws(()=>r.register('retry',{build(){return [];},measure:5}),/Invalid series measurement/);
+ r.register('retry',{build(){return [];}});assert.ok(r.get('retry'));
+});

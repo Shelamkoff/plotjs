@@ -42,15 +42,25 @@ export interface SeriesDefinition {
 }
 export class SeriesRegistry {
   readonly #definitions = new Map<string, SeriesDefinition>();
+  readonly #registering = new Set<string>();
   register(kind: string, definition: SeriesDefinition): this {
     nonempty(kind);
-    if (this.#definitions.has(kind)) throw new Error(`Duplicate series kind: ${kind}`);
-    if (typeof definition?.build !== 'function') throw new TypeError('Invalid series definition');
-    if (definition.measure !== undefined && typeof definition.measure !== 'function') throw new TypeError('Invalid series measurement');
-    const build = definition.build.bind(definition);
-    const measure = definition.measure?.bind(definition);
-    this.#definitions.set(kind,Object.freeze(measure ? {build,measure} : {build}));
-    return this;
+    if (this.#definitions.has(kind)||this.#registering.has(kind)) throw new Error(`Duplicate series kind: ${kind}`);
+    // User-defined getters or callable proxies can reenter registration.
+    // Reserve only this key, then capture each callback once and publish
+    // the complete frozen definition only after successful validation.
+    this.#registering.add(kind);
+    try {
+      const buildCallback=definition?.build;
+      if(typeof buildCallback!=='function')throw new TypeError('Invalid series definition');
+      const measureCallback=definition.measure;
+      if(measureCallback!==undefined&&typeof measureCallback!=='function')throw new TypeError('Invalid series measurement');
+      // Bind via the intrinsic, not an arbitrary callback.bind property.
+      const build=Reflect.apply(Function.prototype.bind,buildCallback,[definition]) as SeriesDefinition['build'];
+      const measure=measureCallback===undefined?undefined:Reflect.apply(Function.prototype.bind,measureCallback,[definition]) as NonNullable<SeriesDefinition['measure']>;
+      this.#definitions.set(kind,Object.freeze(measure ? {build,measure} : {build}));
+      return this;
+    }finally{this.#registering.delete(kind);}
   }
   get(kind: string): SeriesDefinition {
     const definition = this.#definitions.get(kind);

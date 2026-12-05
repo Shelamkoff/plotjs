@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,writeFile,mkdir,rm,readdir,stat,access} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,mkdir,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -69,7 +69,6 @@ try{
  assert.ok(maps>0&&localLinks>0);
  const runtime=`
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {LinearScale,RingBuffer,createChartEngine,buildRadialScene,createHitIndex} from 'plotjs';
 const expected=${JSON.stringify(expected)};
 for(const [path,names] of Object.entries(expected)){
@@ -101,7 +100,8 @@ const rasterOptions:CanvasChartOptions={cachePaths:true,pixelRatio:2};
 const vectorOptions:SvgChartOptions={incremental:true};
 const radialInteractive=createRadialChartEngine({...radial,hitTesting:true},{render(){},destroy(){}});
 const radialBinding:InteractionController=attachInteractions(radialInteractive,canvas);
-mountLegend(radialInteractive,root,{onToggle(){}} satisfies LegendOptions);
+const legendOptions:LegendOptions={onToggle(){}};
+mountLegend(radialInteractive,root,legendOptions);
 mountChartOverlay(radialInteractive,svg,root);
 const mapper:PointerMapper=(p)=>p;
 const navigation:ViewportNavigationOptions={onChange(){},mapPointer:mapper};
