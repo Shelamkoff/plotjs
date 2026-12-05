@@ -5,15 +5,15 @@ import {dirname,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const name=process.argv[2]??'chromium';
-if(!['chromium','firefox','webkit'].includes(name)||process.argv.length>3)throw Error('Usage: browser-compat.mjs [chromium|firefox|webkit]');
+const name=process.argv[2]??'chromium',demo=process.argv[3]==='--demo';
+if(!['chromium','firefox','webkit'].includes(name)||process.argv.length>4||(process.argv[3]!==undefined&&!demo))throw Error('Usage: browser-compat.mjs [chromium|firefox|webkit] [--demo]');
 const playwright=await import('playwright');
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
-  if(req.method!=='GET'||(path!=='/tests/browser.html'&&!/^\/dist\/[a-zA-Z0-9._/-]+\.js$/.test(path))){res.writeHead(404);res.end();return;}
+  if(req.method!=='GET'||(!['/tests/browser.html','/demo/index.html'].includes(path)&&!/^\/dist\/[a-zA-Z0-9._/-]+\.js$/.test(path))){res.writeHead(404);res.end();return;}
   const file=resolve(root,'.'+path),rel=relative(root,file).split(sep).join('/');
-  if(rel!=='tests/browser.html'&&!rel.startsWith('dist/')){res.writeHead(404);res.end();return;}
+  if(!['tests/browser.html','demo/index.html'].includes(rel)&&!rel.startsWith('dist/')){res.writeHead(404);res.end();return;}
   const bytes=await readFile(file);res.writeHead(200,{'Content-Type':path.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store'});res.end(bytes);
  }catch{res.writeHead(404);res.end();}
 });
@@ -24,12 +24,73 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:960}});
  const errors=[];
  page.on('pageerror',error=>errors.push(String(error.stack??error)));
- await page.goto('http://127.0.0.1:'+server.address().port+'/tests/browser.html',{waitUntil:'load',timeout:120000});
- await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});
- const result=await page.evaluate(()=>({status:document.body.dataset.status,result:document.querySelector('#result').textContent}));
- console.log(JSON.stringify({browser:name,version:browser.version(),...result,errors}));
- assert.deepEqual(errors,[]);
- assert.equal(result.status,'pass',result.result);
+ const url='http://127.0.0.1:'+server.address().port;
+ if(demo){
+  await page.goto(url+'/demo/index.html',{waitUntil:'load',timeout:120000});
+  await page.waitForFunction(()=>!!document.querySelector('#vector [data-plotjs-role="plot"]')&&!!document.querySelector('#canvas-legend button'));
+  const settled=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await settled();
+  const options=await page.locator('#kind option').evaluateAll(nodes=>nodes.map(n=>n.value));
+  assert.deepEqual(options,['line','area','bar','horizontal','grouped','stacked','multi','log','time','step','bubble','large-minmax','large-lttb','pie','donut']);
+  function state(){
+   const canvas=document.querySelector('#chart'),svg=document.querySelector('#vector'),plot=svg.querySelector('[data-plotjs-role="plot"]');
+   const labels=id=>[...document.querySelectorAll(id+' button')].map(b=>({label:b.textContent,pressed:b.getAttribute('aria-pressed')}));
+   return {canvasWidth:canvas.width,canvasHeight:canvas.height,width:Number(svg.getAttribute('width')),height:Number(svg.getAttribute('height')),
+    axes:!!svg.querySelector('[data-plotjs-role="axes"]'),marks:plot?.children.length??0,
+    canvasLabels:labels('#canvas-legend'),svgLabels:labels('#svg-legend'),
+    overlays:document.querySelectorAll('[data-plotjs-role="overlay"]').length,
+    markup:plot?.innerHTML??'',background:svg.querySelector('[data-plotjs-role="background"]')?.style.color};
+  }
+  for(const kind of options){
+   await page.selectOption('#kind',kind);await settled();
+   const s=await page.evaluate(state);
+   assert.ok(s.marks>0,kind+' empty geometry');
+   assert.equal(s.axes,kind!=='pie'&&kind!=='donut',kind+' axes');
+   assert.equal(s.canvasWidth,Math.round(s.width),kind+' width');
+   assert.equal(s.canvasHeight,Math.round(s.height),kind+' height');
+   assert.ok(s.canvasLabels.length>0,kind+' legend');
+   assert.deepEqual(s.canvasLabels,s.svgLabels,kind+' synchronized legends');
+   assert.equal(s.overlays,2,kind+' duplicate/missing overlay');
+   await page.locator('#canvas-legend button').first().click();await settled();
+   const hidden=await page.evaluate(state);
+   assert.equal(hidden.canvasLabels[0].pressed,'false',kind+' toggle');
+   assert.deepEqual(hidden.canvasLabels,hidden.svgLabels);
+   await page.locator('#svg-legend button').first().click();await settled();
+   const restored=await page.evaluate(state);
+   assert.equal(restored.canvasLabels[0].pressed,'true',kind+' restored toggle');
+   assert.deepEqual(restored.canvasLabels,restored.svgLabels);
+   assert.equal(restored.markup,s.markup,kind+' geometry restoration');
+  }
+  await page.selectOption('#kind','large-lttb');await settled();
+  const original=await page.evaluate(state);
+  const prevented=await page.evaluate(()=>{
+   const c=document.querySelector('#chart'),r=c.getBoundingClientRect();
+   const e=new WheelEvent('wheel',{clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,deltaY:-350,cancelable:true});
+   c.dispatchEvent(e);return e.defaultPrevented;
+  });
+  assert.equal(prevented,true,'Demo wheel did not request zoom');await settled();
+  assert.notEqual((await page.evaluate(state)).markup,original.markup,'Viewport did not change sampled geometry');
+  await page.click('#reset');await settled();
+  assert.equal((await page.evaluate(state)).markup,original.markup,'Reset did not restore full domain');
+  await page.click('#theme');await settled();
+  assert.notEqual((await page.evaluate(state)).background,original.background,'Theme did not change');
+  await page.setViewportSize({width:540,height:900});
+  await page.waitForFunction(()=>Number(document.querySelector('#vector').getAttribute('width'))<600);
+  await settled();
+  const resized=await page.evaluate(state);
+  assert.equal(resized.canvasWidth,Math.round(resized.width));
+  assert.equal(resized.canvasHeight,Math.round(resized.height));
+  assert.equal(resized.overlays,2);
+  assert.deepEqual(errors,[]);
+  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
+ }else{
+  await page.goto(url+'/tests/browser.html',{waitUntil:'load',timeout:120000});
+  await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});
+  const result=await page.evaluate(()=>({status:document.body.dataset.status,result:document.querySelector('#result').textContent}));
+  console.log(JSON.stringify({browser:name,version:browser.version(),...result,errors}));
+  assert.deepEqual(errors,[]);
+  assert.equal(result.status,'pass',result.result);
+ }
 }finally{
  try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}
 }

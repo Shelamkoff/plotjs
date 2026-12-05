@@ -409,7 +409,7 @@ npm run benchmark:browser -- --full
 npm run test:mutation -- --list
 ```
 
-The optional Extended quality workflow adds the full load matrix, curated mutation checks, independent exact arithmetic and ownership probes, pinned three-engine browser smoke checks and repeated Chromium retention checks. Results and known regressions are recorded in [verification](docs/verification.md). The mutation suite is targeted, not a whole-library mutation score. Timings are workload-specific and do not guarantee compositor FPS.
+The optional Extended quality workflow adds the full load matrix, curated mutation checks, independent exact arithmetic and ownership probes, pinned three-engine browser smoke and interactive demo checks, and repeated Chromium retention checks. Results and known regressions are recorded in [verification](docs/verification.md). The mutation suite is targeted, not a whole-library mutation score. Timings are workload-specific and do not guarantee compositor FPS.
 
 ## Package and distribution
 

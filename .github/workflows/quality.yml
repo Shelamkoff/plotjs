@@ -71,6 +71,7 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --demo
 
   browser-retention:
     runs-on: ubuntu-24.04
