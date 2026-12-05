@@ -23,3 +23,7 @@ By default, text beginning with spreadsheet formula triggers (including conserva
 This adds full-source inspection for the supplied snapshot, not a guarantee of screen-reader or WCAG conformance, automatic downloading, or a full-featured spreadsheet/grid.
 
 Structural adapters are checked at each consumed row: IDs/labels/visibility and index types, finite numeric values, and the coordinate-system discriminant must match the source contract. Malformed strings in numeric or ordinal fields are rejected, not written to CSV as unquoted text. Native source snapshots are privately recognized and avoid copying or validating an already captured row a second time.
+
+## Reproduction and verification
+
+The independent CSV oracle streams 1,000,001 Cartesian records to disk, then verifies them with Python's strict CSV reader and binary64 bit comparisons, plus radial protected/raw controls. Run the manually dispatched Extended quality workflow or the two scripts documented in [verification](verification.md). The browser demo checks all chart modes, hidden rows, schema switching, last-page entry for a 100,000-row source and zoom-independent source counts in pinned Chromium, Firefox and WebKit. These checks do not constitute a manual screen reader review or a guarantee of CSV formula safety in arbitrary importers.
