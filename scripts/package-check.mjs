@@ -19,7 +19,7 @@ function run(args,cwd){
 }
 const expected={
  'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','calendarTimeTicks','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','niceLinearTicks','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','sourceCsv','zoomViewport'],
- 'plotjs/canvas':['createChart','createRadialChart','renderCanvas'],
+ 'plotjs/canvas':['createCanvasTextMeasurer','createChart','createRadialChart','renderCanvas'],
  'plotjs/svg':['createChart','createRadialChart','renderSvg'],
  'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','mountSourceTable','observeChartSize']
 };

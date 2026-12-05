@@ -340,3 +340,18 @@ test('interleaved changed and unchanged disk frames retain chunks without repeat
   chart.destroy();
  }
 });
+
+test('retained SVG invalidates only axes when measured label visibility changes',()=>{
+ const {svg}=svgFixture();let width=1;
+ const first=config([stable],{xAxis:{domain:[0,100],ticks:25,format:v=>'X'+v},axisLabelLayout:{measure:()=>({width,height:12})}});
+ const chart=createSvgChart(svg,first,{incremental:true}),plot=role(svg,'plot'),mark=plot.firstChild,axes=role(svg,'axes'),grid=role(svg,'grid').attrs.get('d');
+ const before=role(svg,'labels').children.length;
+ width=80;chart.update(first);
+ const nextAxes=role(svg,'axes');
+ assert.notEqual(nextAxes,axes);assert.equal(role(svg,'plot'),plot);assert.equal(plot.firstChild,mark);
+ assert.equal(role(svg,'grid').attrs.get('d'),grid);assert.ok(role(svg,'labels').children.length<before);
+ assert.deepEqual(tree(svg),fullTree(first));
+ chart.update(first);assert.equal(role(svg,'axes'),nextAxes);
+ width=1;chart.update(first);assert.equal(role(svg,'labels').children.length,before);
+ assert.deepEqual(tree(svg),fullTree(first));chart.destroy();
+});

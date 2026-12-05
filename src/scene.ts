@@ -20,6 +20,8 @@ import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
+import {arrangeAxisLabels,resolveAxisLabelLayout} from './axis-label-layout.js';
+import type {AxisLabelLayoutOptions} from './axis-label-layout.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -38,8 +40,8 @@ export interface ValueAxis {
   readonly ticks: readonly Tick[];
 }
 export type Orientation = 'vertical' | 'horizontal';
-export interface ChartSpec { readonly hiddenIds?: readonly string[]; readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[] }
-export interface Tick { readonly value: number; readonly position: number; readonly label: string }
+export interface ChartSpec { readonly hiddenIds?: readonly string[]; readonly hitTesting?: boolean; readonly orientation?: Orientation; readonly barLayout?: BarLayout; readonly width: number; readonly height: number; readonly series: readonly SeriesSpec[]; readonly theme?: Partial<Theme>; readonly insets?: Partial<Insets>; readonly xAxis?: XAxisSpec; readonly yAxis?: AxisSpec; readonly yAxes?: readonly NamedValueAxisSpec[]; readonly axisLabelLayout?:AxisLabelLayoutOptions }
+export interface Tick { readonly value: number; readonly position: number; readonly label: string; /** False suppresses text only, not the tick/grid line. */ readonly labelVisible?:boolean }
 export interface LegendItem {readonly id:string;readonly label:string;readonly kind:string;readonly color:string;readonly visible:boolean}
 export interface SceneBase { readonly legend:readonly LegendItem[]; readonly hitTargets?: readonly HitTarget[]; readonly width: number; readonly height: number; readonly plot: PlotRect; readonly marks: readonly Mark[]; readonly theme: Theme }
 export interface Scene extends SceneBase { readonly coordinateSystem: 'cartesian'; readonly navigation:CartesianNavigation; readonly orientation: Orientation; readonly xScale: NumericScale; readonly yScale: NumericScale; readonly xTicks: readonly Tick[]; readonly yTicks: readonly Tick[]; readonly valueAxes: readonly ValueAxis[] }
@@ -201,7 +203,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const horizontal=orientation==='horizontal';
   const plans=planValueAxes(spec);
   const plot=valueAxisLayout(spec,plans,horizontal);validateSeries(spec.series,registry);
-  const theme=resolveTheme(spec.theme);
+  const theme=resolveTheme(spec.theme),labelLayout=resolveAxisLabelLayout(spec.axisLabelLayout);
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.series);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
   const allDefinitions=spec.series.map((series,index)=>{
@@ -240,7 +242,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
   if(!(start<end)) throw new RangeError('X padding exhausts plot width');
   const xAxis=spec.xAxis??{};
-  const {scale:xScale,ticks:xTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]);
+  const {scale:xScale,ticks:rawXTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]);
+  const xTicks=arrangeAxisLabels(rawXTicks,!horizontal,theme.font,labelLayout);
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
   for(const plan of plans.values()) {
@@ -253,7 +256,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const side=primary?(horizontal?'bottom':'left'):(horizontal?'top':'right');
     const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
     if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
-    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks}));
+    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout)}));
     valueViews.set(plan.id,view);
   }
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;

@@ -36,9 +36,10 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   labels.style.font=scene.theme.font;
   if(labels.style.font==='')throw new TypeError('Invalid SVG font: '+scene.theme.font);
   paint(labels,scene.theme.foreground,'fill');
-  for(const tick of scene.xTicks){const text=element(doc,'text',{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'});text.textContent=tick.label;labels.append(text);}
-  for(const tick of scene.yTicks){const text=element(doc,'text',{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'});text.textContent=tick.label;labels.append(text);}
+  for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;const text=element(doc,'text',{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'});text.textContent=tick.label;labels.append(text);}
+  for(const tick of scene.yTicks){if(tick.labelVisible===false)continue;const text=element(doc,'text',{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'});text.textContent=tick.label;labels.append(text);}
   for(const axis of scene.valueAxes.slice(1))for(const tick of axis.ticks) {
+    if(tick.labelVisible===false)continue;
     const text=axis.side==='right'
       ?element(doc,'text',{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':'start','dominant-baseline':'central'})
       :element(doc,'text',{x:tick.position,y:axis.position-scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'text-after-edge'});
@@ -121,7 +122,7 @@ function plotKey(scene:RenderScene):readonly number[] {
 }
 function axesKey(scene:Scene):readonly (string|number)[] {
   const t=scene.theme,key:(string|number)[]=[...plotKey(scene),t.grid,t.axis,t.foreground,t.font,t.gridWidth,t.axisWidth,t.tickGap];
-  function ticks(values:Scene['xTicks']):void {key.push(values.length);for(const v of values)key.push(v.position,v.label);}
+  function ticks(values:Scene['xTicks']):void {key.push(values.length);for(const v of values)key.push(v.position,v.label,v.labelVisible===false?0:1);}
   ticks(scene.xTicks);ticks(scene.yTicks);key.push(scene.valueAxes.length);
   for(const a of scene.valueAxes.slice(1)){key.push(a.side,a.position);ticks(a.ticks);}
   return key;

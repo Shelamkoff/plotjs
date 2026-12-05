@@ -45,4 +45,8 @@ Alpha.73 implements the opt-in decimal 1/2/5 grid with bounded count and unchang
 
 ## UTC calendar ticks
 
-Alpha.74 implements opt-in calendar grids on UTC time axes, bounded by the requested count and preserving the visible domain. Month/year boundaries use real Gregorian dates; local-zone boundaries, adaptive formatting and label measurement remain separate tasks. See [the calendar contract](calendar-ticks-contract.md).
+Alpha.74 implements opt-in calendar grids on UTC time axes, bounded by the requested count and preserving the visible domain. Month/year boundaries use real Gregorian dates; local-zone boundaries, adaptive formatting and automatic inset layout remain separate tasks. See [the calendar contract](calendar-ticks-contract.md).
+
+## Measured axis labels
+
+Alpha.75 adds opt-in measured per-axis label thinning without changing scales, plot insets, grid or geometry. The synchronous headless measurement contract and Canvas TextMetrics helper work with both renderers. Automatic insets, cross-axis collisions and rotation remain separate design tasks. See [the contract](axis-label-layout-contract.md).

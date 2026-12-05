@@ -1,6 +1,7 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { InspectableChart } from './engine.js';
 import type { ChartSpec, Scene } from './scene.js';
+import type {AxisLabelMeasurer} from './axis-label-layout.js';
 import type {AxisView} from './viewport.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
@@ -37,16 +38,16 @@ function axes(ctx: CanvasRenderingContext2D,s:Scene):void {
     ctx.stroke();
   }
   ctx.fillStyle=s.theme.foreground;ctx.font=s.theme.font;ctx.textAlign='center';ctx.textBaseline='top';
-  for(const t of s.xTicks) ctx.fillText(t.label,t.position,bottom+s.theme.tickGap);
+  for(const t of s.xTicks)if(t.labelVisible!==false)ctx.fillText(t.label,t.position,bottom+s.theme.tickGap);
   ctx.textAlign='right';ctx.textBaseline='middle';
-  for(const t of s.yTicks) ctx.fillText(t.label,x-s.theme.tickGap,t.position);
+  for(const t of s.yTicks)if(t.labelVisible!==false)ctx.fillText(t.label,x-s.theme.tickGap,t.position);
   for(const a of s.valueAxes.slice(1)) {
     if(a.side==='right') {
       ctx.textAlign='left';ctx.textBaseline='middle';
-      for(const t of a.ticks)ctx.fillText(t.label,a.position+s.theme.tickGap,t.position);
+      for(const t of a.ticks)if(t.labelVisible!==false)ctx.fillText(t.label,a.position+s.theme.tickGap,t.position);
     } else {
       ctx.textAlign='center';ctx.textBaseline='bottom';
-      for(const t of a.ticks)ctx.fillText(t.label,t.position,a.position-s.theme.tickGap);
+      for(const t of a.ticks)if(t.labelVisible!==false)ctx.fillText(t.label,t.position,a.position-s.theme.tickGap);
     }
   }
 }
@@ -238,6 +239,35 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
   }
   return {cache:{pathConstructor:Constructor,clip,paths,disks},transient};
 }
+function setFont(ctx:Pick<CanvasRenderingContext2D,'font'>,font:string):void {
+  ctx.font='10px sans-serif';const first=ctx.font;
+  ctx.font=font;
+  if(ctx.font===first) {
+    ctx.font='20px serif';const second=ctx.font;
+    ctx.font=font;
+    if(ctx.font===second)throw new TypeError('Invalid Canvas font: '+font);
+  }
+}
+/** Browser text measurement in logical pixels; no drawing or resize.
+ * Prefer an application-owned measurement context separate from charts. */
+export function createCanvasTextMeasurer(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D):AxisLabelMeasurer {
+  return (label,font)=>{
+    ctx.save();
+    try{
+      setFont(ctx,font);ctx.textAlign='center';ctx.textBaseline='middle';
+      const m=ctx.measureText(label);
+      const {width,actualBoundingBoxLeft:left,actualBoundingBoxRight:right,actualBoundingBoxAscent:ascent,actualBoundingBoxDescent:descent}=m;
+      if(![width,left,right,ascent,descent].every(Number.isFinite)||width<0)throw new RangeError('Invalid Canvas axis label metrics');
+      // Envelope includes glyph overhang, advance and font box where
+      // available; symmetric along each possible physical axis.
+      const fontAscent=m.fontBoundingBoxAscent,fontDescent=m.fontBoundingBoxDescent;
+      const w=2*Math.max(width/2,Math.abs(left),Math.abs(right));
+      const h=2*Math.max(Math.abs(ascent),Math.abs(descent),Number.isFinite(fontAscent)?Math.abs(fontAscent):0,Number.isFinite(fontDescent)?Math.abs(fontDescent):0);
+      if(!Number.isFinite(w)||!Number.isFinite(h))throw new RangeError('Invalid Canvas axis label metrics');
+      return {width:w,height:h};
+    }finally{ctx.restore();}
+  };
+}
 function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
   const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis]);
   for(const mark of s.marks)paints.add(mark.color);
@@ -254,13 +284,7 @@ function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
         if(ctx.fillStyle===second) throw new TypeError('Invalid or unresolved Canvas paint: '+paint);
       }
     }
-    ctx.font='10px sans-serif';const first=ctx.font;
-    ctx.font=s.theme.font;
-    if(ctx.font===first) {
-      ctx.font='20px serif';const second=ctx.font;
-      ctx.font=s.theme.font;
-      if(ctx.font===second) throw new TypeError('Invalid Canvas font: '+s.theme.font);
-    }
+    setFont(ctx,s.theme.font);
   } finally {ctx.restore();}
 }
 function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cachePaths:boolean,previous?:PathCache):PathCache|undefined {

@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
 import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
-import {createChart,createRadialChart,renderCanvas} from '../dist/canvas.js';
+import {createChart,createRadialChart,renderCanvas,createCanvasTextMeasurer} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -39,6 +39,11 @@ try {
  chart.update(calendarSpec);
  const calendarScene=chart.getScene(),calendarLabels=['2024-01-01T00:00:00.000Z','2024-02-01T00:00:00.000Z','2024-03-01T00:00:00.000Z','2024-04-01T00:00:00.000Z'];
  check(JSON.stringify(calendarScene.xTicks.map(t=>t.label))===JSON.stringify(calendarLabels),'Canvas UTC calendar ticks');
+ const measurementContext=document.createElement('canvas').getContext('2d');
+ const measure=createCanvasTextMeasurer(measurementContext),labelSpec={...config,width:640,theme:{font:'16px monospace'},xAxis:{domain:[0,12],ticks:13,format:v=>'Long label '+v},axisLabelLayout:{measure,minGap:8}};
+ chart.update(labelSpec);
+ const labelScene=chart.getScene(),labelVisible=labelScene.xTicks.filter(t=>t.labelVisible!==false);
+ check(labelVisible.length>=2&&labelVisible.length<13&&labelScene.xTicks.length===13,'Canvas measured label density');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -63,6 +68,14 @@ try {
  const calendarSvg=multiSvg.getScene();
  check(JSON.stringify(calendarSvg.xTicks)===JSON.stringify(calendarScene.xTicks),'SVG/Canvas calendar tick parity');
  for(const label of calendarLabels)check([...svg.querySelectorAll('text')].some(node=>node.textContent===label),'SVG UTC calendar label '+label);
+ multiSvg.update(labelSpec);
+ const labelSvg=multiSvg.getScene();
+ check(JSON.stringify(labelSvg.xTicks)===JSON.stringify(labelScene.xTicks),'Canvas/SVG measured label parity');
+ const labelNodes=[...svg.querySelectorAll('[data-plotjs-role="labels"] text')].filter(n=>n.textContent.startsWith('Long label '));
+ check(labelNodes.length===labelVisible.length,'SVG visible label count');
+ const boxes=labelNodes.map(node=>node.getBBox()).sort((a,b)=>a.x-b.x);
+ for(let i=1;i<boxes.length;i++)check(boxes[i].x-(boxes[i-1].x+boxes[i-1].width)>=7.5,'SVG measured label separation');
+ check((svg.querySelector('[data-plotjs-role="grid"]').getAttribute('d').match(/M/g)||[]).length===labelSvg.xTicks.length+labelSvg.yTicks.length,'Grid retained when text is hidden');
  multiSvg.destroy();
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);

@@ -232,3 +232,18 @@ buildScene({...cart,xAxis:{scale:'time',tickMode:'calendar'},yAxes:[{id:'timesta
 calendarTimeTicks(['2024-01-01','2024-02-01']);
 // @ts-expect-error tick values are read-only
 utcCalendarTicks.push(1);
+
+import type {AxisLabelLayoutOptions,AxisLabelMeasurer,AxisLabelMetrics} from 'plotjs';
+import {createCanvasTextMeasurer} from 'plotjs/canvas';
+declare const measurementContext:CanvasRenderingContext2D;
+const textMeasurer:AxisLabelMeasurer=createCanvasTextMeasurer(measurementContext);
+const axisLabelOptions:AxisLabelLayoutOptions={measure:textMeasurer,minGap:6};
+const measuredScene=buildScene({...cart,axisLabelLayout:axisLabelOptions});
+const labelIsVisible:boolean|undefined=measuredScene.xTicks[0]?.labelVisible;
+const textMetrics:AxisLabelMetrics=textMeasurer('Hello','12px monospace');
+// @ts-expect-error metrics are read-only
+textMetrics.width=1;
+// @ts-expect-error minimum gap is numeric
+buildScene({...cart,axisLabelLayout:{measure:textMeasurer,minGap:'6'}});
+// @ts-expect-error measurer must return numeric dimensions
+buildScene({...cart,axisLabelLayout:{measure:()=>({width:'10',height:12})}});

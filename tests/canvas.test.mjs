@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScene } from '../dist/index.js';
-import { renderCanvas, createChart, createRadialChart } from '../dist/canvas.js';
+import { renderCanvas, createChart, createRadialChart, createCanvasTextMeasurer } from '../dist/canvas.js';
 
 const spec = (extra={}) => ({width:640,height:320,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:1},{x:2,y:null},{x:3,y:3}]}],...extra});
 function fixture() {
@@ -224,4 +224,29 @@ test('Canvas clears its transient current path after successful and failed drawi
  ctx.fill=()=>{throw Error('fill failure');};
  assert.throws(()=>chart.update(spec()),/fill failure/);assert.equal(current,false);
  ctx.fill=fill;chart.update(spec());assert.equal(current,false);chart.destroy();
+});
+
+test('Canvas skips hidden axis text without dropping grid lines',()=>{
+ const config=spec({xAxis:{ticks:25,format:v=>'X'+v},yAxis:{ticks:25,format:v=>'Y'+v}});
+ const before=fixture(),after=fixture(),plain=buildScene(config),scene=buildScene({...config,axisLabelLayout:{measure:()=>({width:80,height:20}),minGap:5}});
+ renderCanvas(before.canvas,plain);renderCanvas(after.canvas,scene);
+ const grid=calls=>calls.slice(calls.findIndex(c=>c[0]==='strokeStyle'&&c[1]===plain.theme.grid),calls.findIndex(c=>c[0]==='stroke'));
+ assert.deepEqual(grid(after.calls),grid(before.calls));
+ const labels=after.calls.filter(c=>c[0]==='fillText').map(c=>c[1]);
+ assert.deepEqual(labels,[...scene.xTicks,...scene.yTicks].filter(t=>t.labelVisible!==false).map(t=>t.label));
+ assert.ok(labels.length<before.calls.filter(c=>c[0]==='fillText').length);
+});
+test('Canvas text measurer returns conservative centered metrics and restores context state on success or failure',()=>{
+ const state={font:'12px serif',textAlign:'left',textBaseline:'alphabetic'},stack=[];
+ const ctx={...state,save(){stack.push({font:this.font,textAlign:this.textAlign,textBaseline:this.textBaseline});},restore(){Object.assign(this,stack.pop());},
+  measureText(label){assert.equal(label,'wide');assert.equal(this.font,'16px monospace');assert.equal(this.textAlign,'center');assert.equal(this.textBaseline,'middle');return {width:40,actualBoundingBoxLeft:23,actualBoundingBoxRight:18,actualBoundingBoxAscent:7,actualBoundingBoxDescent:5,fontBoundingBoxAscent:10,fontBoundingBoxDescent:6};}};
+ const m=createCanvasTextMeasurer(ctx);
+ assert.deepEqual(m('wide','16px monospace'),{width:46,height:20});
+ for(const key of Object.keys(state))assert.equal(ctx[key],state[key]);
+ ctx.measureText=()=>{throw Error('host measurement failed');};
+ assert.throws(()=>m('wide','16px monospace'),/host measurement failed/);
+ for(const key of Object.keys(state))assert.equal(ctx[key],state[key]);assert.equal(stack.length,0);
+ ctx.measureText=()=>({width:40});
+ assert.throws(()=>m('wide','16px monospace'),/axis label metrics/);
+ assert.equal(stack.length,0);
 });

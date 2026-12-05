@@ -666,3 +666,12 @@ Commit 3cb0b1d7651e32b3cd0a7e5e4d326ebf1909debb adds opt-in bounded decimal line
 # Alpha.74 UTC calendar ticks
 
 See [the calendar contract](calendar-ticks-contract.md) for the deterministic selection policy, supported intervals and fallback. The implementation uses exact fixed-grid ordinal counting and Gregorian month/year boundaries, with no change to default time ticks or geometry. The test suite includes an independently calculated Gregorian civil-day oracle across signed and extended years, seeded Date-range cases and real browser parity. Verification results are tracked by the CI workflow for the candidate.
+
+
+# Integrated alpha.74 UTC calendar ticks
+
+Commit e995fcbbb7d23197a8ecb50737979d3de28c3b59 and ordinary workflow 47520079833 passed Node 22 and 24, 599 unit tests, strict compilation, installed package (45 runtime exports, four entry points, three type consumers) and Chromium smoke including calendar Canvas/SVG parity. Tests compare month/year boundaries with independent Gregorian integer civil-date calculations and include 2,500 seeded time ranges. No extended matrix or separate performance benchmark was run for alpha.74.
+
+# Alpha.75 measured axis-label density
+
+See [label layout](axis-label-layout-contract.md). Opt-in per-axis interval scheduling and Canvas TextMetrics preserve tick/grid geometry, use explicit measurement callbacks and do not change insets. Tests cover interval-selection optimality, measured density, orientation, retained SVG invalidation, invalid callback failure and actual browser label boxes. Candidate CI records the verification results.
