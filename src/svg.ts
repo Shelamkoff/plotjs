@@ -149,7 +149,9 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       const bg=previous&&equalKey(previous.backgroundKey,bk)?previous.bg:background(doc,scene);
       const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene)):undefined;
       const marks=new Map<Mark,readonly SVGElement[]>(),pathCache=new SvgPathCache();
-      let pathSources:Map<object,SerializedPath>|undefined;
+      let pathSources:Map<object,{mark:PathMark;cache:SerializedPath}>|undefined;
+      const replacements:{node:SVGElement;d:string}[]=[];
+      const currentPathMarks=new Set(scene.marks);
       // A replacement may borrow only the proven retained suffix of an
       // immediately committed native rectangle block. A detached token
       // authenticates the exact predecessor without retaining its geometry.
@@ -187,19 +189,25 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
         }
         if(pathReuse(mark)==='fifo'&&pathCache.eligible(mark)){
           const proof=pathTransition(mark);
-          let old:SerializedPath|undefined;
+          let old:{mark:PathMark;cache:SerializedPath}|undefined;
           if(proof&&previous){
             if(!pathSources){
               pathSources=new Map();
               for(const [prior,cache] of previous.paths){
                 const token=pathToken(prior);
-                if(token)pathSources.set(token,cache);
+                if(token)pathSources.set(token,{mark:prior,cache});
               }
             }
             old=pathSources.get(proof.previous);
           }
-          const prepared=prepareSvgPath(mark,old,proof,pathCache.remainingCharacters);
-          marks.set(mark,markNodes(doc,mark,prepared.d));
+          const prepared=prepareSvgPath(mark,old?.cache,proof,pathCache.remainingCharacters);
+          // EXPERIMENT ONLY: native trusted FIFO mark with an exact prior
+          // style proof. Move parsing to commit on the live node.
+          const nodes=old&&previous?.marks.get(old.mark);
+          if(old&&nodes?.length===1&&!currentPathMarks.has(old.mark)&&!expired.has(old.mark)){
+            marks.set(mark,nodes);prefix.set(mark,1);expired.set(old.mark,0);
+            replacements.push({node:nodes[0]!,d:prepared.d});
+          }else marks.set(mark,markNodes(doc,mark,prepared.d));
           if(prepared.cache)pathCache.retain(mark,prepared.cache);
         }else marks.set(mark,markNodes(doc,mark));
       }
@@ -208,6 +216,7 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       // Host DOM failures may leave pixels/DOM partially changed. Invalidate retained
       // references so a subsequent successful update performs a full replacement.
       try {
+        for(const {node,d} of replacements)node.setAttribute('d',d);
         if(!previous){
           group.append(bg);if(nextAxes)group.append(nextAxes);
           for(const nodes of marks.values())for(const node of nodes)plot.append(node);
