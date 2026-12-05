@@ -222,4 +222,7 @@ export {attachViewportNavigation,observeChartSize} from './navigation.js';
 export type {ViewportNavigationOptions,ViewportRequest,SizeRequest,DomBinding} from './navigation.js';
 
 export {mountDatumNavigator} from './datum-navigator.js';
-export type {DatumInspectionChart,DatumNavigator,DatumNavigatorLabels,DatumNavigatorOptions} from './datum-navigator.js';
+export type {DatumInspectionChart,DatumNavigator,DatumNavigatorLabels,DatumNavigatorOptions,ObservableDatumNavigator,DatumSelection,DatumNavigatorEvents} from './datum-navigator.js';
+
+export {mountDatumHighlight} from './datum-highlight.js';
+export type {DatumHighlight,DatumSelectionSource} from './datum-highlight.js';

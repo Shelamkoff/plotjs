@@ -19,12 +19,12 @@ p { color: #b5c1ca; line-height: 1.5; } canvas, svg { display: block; width: 100
 <label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="multi">Multiple value axes</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="large-minmax">100k points / MinMax</option><option value="large-lttb">100k points / LTTB</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
 <button id="theme">Switch theme</button> <button id="reset">Reset zoom</button>
 <div id="datum-panel"></div>
-<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. The large-series examples conservatively cull the X window before sampling and pick only retained original points. Zooming recomputes the visible selection. Use the Chart data panel to inspect hit targets with the keyboard. It lists the current rendered selection, not every source observation.</p>
+<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. The large-series examples conservatively cull the X window before sampling and pick only retained original points. Zooming recomputes the visible selection. Use the Chart data panel to inspect hit targets with the keyboard. The black-and-white ring marks the selected observation in both views when its anchor is visible. The panel lists the current hit targets, not every source observation.</p>
 <script type="module">
 import {ColumnarData, darkTheme, lightTheme} from '../dist/index.js';
 import {createChart, createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mountDatumNavigator,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
@@ -55,7 +55,9 @@ const update=()=>{
     chart?.destroy();vector?.destroy();
     chart=nextRadial?createRadialChart(canvas,next,{...dpr,cachePaths:true}):createChart(canvas,next,{...dpr,cachePaths:true});
     vector=nextRadial?createSvgRadialChart(svg,next,{incremental:true}):createSvgChart(svg,next,{incremental:true});radial=nextRadial;
-    mountDatumNavigator(chart,document.querySelector('#datum-panel'));
+    const navigator=mountDatumNavigator(chart,document.querySelector('#datum-panel'));
+    mountDatumHighlight(navigator,document.querySelector('#canvas-frame'));
+    mountDatumHighlight(navigator,document.querySelector('#svg-frame'));
     mountChartOverlay(chart,canvas,document.querySelector('#canvas-frame'));
     mountChartOverlay(vector,svg,document.querySelector('#svg-frame'));
     const onToggle=({id,visible})=>{hiddenIds=visible?hiddenIds.filter(value=>value!==id):[...hiddenIds,id];viewport=undefined;update();};

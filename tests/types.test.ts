@@ -175,3 +175,20 @@ mountDatumNavigator(svgRadial(svg,radial),root);
 mountDatumNavigator(oldChartContract,root);
 // @ts-expect-error label values are strings
 mountDatumNavigator(inspectable,root,{labels:{next:1}});
+
+
+import {mountDatumHighlight} from 'plotjs/interaction';
+import type {ObservableDatumNavigator,DatumSelection,DatumHighlight,DatumSelectionSource} from 'plotjs/interaction';
+const observable:ObservableDatumNavigator=mountDatumNavigator(inspectable,root);
+const selectionSource:DatumSelectionSource=observable;
+const highlight:DatumHighlight=mountDatumHighlight(selectionSource,root);
+const currentDatum:DatumSelection|undefined=observable.getSelection();
+observable.on('change',()=>observable.getSelection());
+observable.on('destroy',()=>{});
+highlight.destroy();
+// @ts-expect-error a basic structural navigator is not observable
+mountDatumHighlight(navigator,root);
+// @ts-expect-error unknown navigator event
+observable.on('select',()=>{});
+// @ts-expect-error immutable selection
+if(currentDatum)currentDatum.index=2;

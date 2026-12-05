@@ -1,5 +1,6 @@
 import type {InspectableChart,ChartFrame} from './engine.js';
 import type {HitTarget} from './hit.js';
+import {EventHub} from './events.js';
 
 /** The navigator reads committed hit records, not a copied scene or the
  * nearest spatial hit. Structural adapters may implement this contract. */
@@ -18,6 +19,23 @@ export interface DatumNavigator {
   goTo(index:number):void;
   destroy():void;
 }
+/** Current committed inspection selection. Its hit is the exact ordinal,
+ * not a spatial query result. Old snapshots are not retained by the binding. */
+export interface DatumSelection {
+  readonly index:number;readonly count:number;readonly frame:ChartFrame;readonly hit:HitTarget;
+}
+export interface DatumNavigatorEvents {
+  readonly change:{readonly type:'change'};
+  readonly destroy:{readonly type:'destroy'};
+}
+/** An additive subtype: existing structural DatumNavigator implementations
+ * do not need to implement selection observation. Change notifications
+ * intentionally carry no old frame; observers read the current selection. */
+export interface ObservableDatumNavigator extends DatumNavigator {
+  getSelection():DatumSelection|undefined;
+  on<K extends keyof DatumNavigatorEvents>(type:K,listener:(event:DatumNavigatorEvents[K])=>void):()=>void;
+}
+const changedEvent=Object.freeze({type:'change'} as const),destroyedEvent=Object.freeze({type:'destroy'} as const);
 const defaults:DatumNavigatorLabels=Object.freeze({
   title:'Chart data',instructions:'Focus this panel and use Left, Right, Home, End, Page Up or Page Down. Use the buttons or enter a position to navigate directly. Only the current chart hit targets are listed, not every source row.',
   details:'Datum details',position:'Position',first:'First',previous:'Previous',next:'Next',last:'Last',
@@ -88,26 +106,30 @@ function errorsOf(cleanups:(()=>void)[],remove:()=>void):unknown[] {
 }
 /** Optional, renderer-independent HTML controls. Does not change the chart
  * target, focus, data, viewport or renderer; owns only its appended panel. */
-export function mountDatumNavigator(chart:DatumInspectionChart,root:HTMLElement,options:DatumNavigatorOptions={}):DatumNavigator {
+export function mountDatumNavigator(chart:DatumInspectionChart,root:HTMLElement,options:DatumNavigatorOptions={}):ObservableDatumNavigator {
   if(typeof chart.getHitTargetCount!=='function'||typeof chart.getHitTargetAt!=='function')throw new TypeError('Chart does not support indexed datum inspection');
   const labels=labelsOf(options.labels);
   return bind({chart,root,labels,nodes:nodesOf(root.ownerDocument,labels)});
 }
 function actionListener(action:Action,dispatch:(action:Action)=>void):EventListener {return ()=>dispatch(action);}
-function bind(owner:Owner|undefined):DatumNavigator {
-  const cleanups:(()=>void)[]=[];
-  let index:number|undefined,count=0;
+function bind(owner:Owner|undefined):ObservableDatumNavigator {
+  const cleanups:(()=>void)[]=[],events=new EventHub<DatumNavigatorEvents>();
+  let index:number|undefined,count=0,selection:DatumSelection|undefined;
+  let revision=0,notifying=false;
   function active():Owner {if(!owner)throw new Error('Datum navigator has been destroyed');return owner;}
   function show(request:number|undefined,announce:boolean,strict=false):void {
-    const owned=active(),{chart,labels,nodes}=owned,frame=chart.getFrame();
+    const owned=active(),token=++revision,{chart,labels,nodes}=owned,frame=chart.getFrame();
     const available=frame.hitTesting,n=available?chart.getHitTargetCount():0;
     if(!Number.isSafeInteger(n)||n<0)throw new RangeError('Invalid datum inspection count');
     if(strict&&(!Number.isSafeInteger(request)||request!<0||request!>=n))throw new RangeError('Datum ordinal outside current range');
     const next=n===0?undefined:Math.min(n-1,Math.max(0,request??index??0));
     const hit=next===undefined?undefined:chart.getHitTargetAt(next);
+    // A structural inspection adapter may reenter while reading. A
+    // superseded observation must not overwrite a newer selection.
+    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
     if(next!==undefined&&!hit)throw new Error('Datum inspection changed during read');
     const values=hit?valuesOf(hit,frame):{};
-    if(owner!==owned||chart.getFrame()!==frame)return;
+    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
     const position=next===undefined?(available?labels.empty:labels.unavailable):labels.position+': '+(next+1)+' / '+n;
     text(nodes.position,position);
     nodes.table.hidden=next===undefined;
@@ -123,11 +145,27 @@ function bind(owner:Owner|undefined):DatumNavigator {
     // Streaming updates must not generate a live-region announcement
     // for every new frame. Announce only a deliberate navigation action.
     text(nodes.status,announce?[position,...fields.flatMap(key=>values[key]===undefined?[]:[labels[key]+': '+values[key]])].join('. '):'');
+    if(owner!==owned||revision!==token)return;
     index=next;count=n;
+    selection=next!==undefined&&hit?Object.freeze({index:next,count:n,frame,hit}):undefined;
+    // Observers always read the latest selection. Coalesce nested
+    // automatic refreshes into a follow-up notification, without emitting
+    // an obsolete selection payload or keeping a history of frames.
+    if(notifying)return;
+    const errors:unknown[]=[];
+    notifying=true;
+    try{
+      let observed:number;
+      do{
+        observed=revision;
+        errors.push(...events.emit('change',changedEvent));
+      }while(owner&&observed!==revision);
+    }finally{notifying=false;}
+    if(errors.length)throw new AggregateError(errors,'Datum selection committed; observers failed');
   }
   function refresh():void {if(owner)show(index,false);}
   function navigate(action:Action):void {
-    if(!owner)return;
+    if(!owner||notifying)return;
     if(action==='go'){
       if(count===0)return;
       const requested=owner.nodes.input.valueAsNumber-1;
@@ -139,7 +177,7 @@ function bind(owner:Owner|undefined):DatumNavigator {
     if(next!==index)show(next,true);
   }
   function keydown(event:Event):void {
-    const owned=owner;if(!owned)return;
+    const owned=owner;if(!owned||notifying)return;
     const e=event as KeyboardEvent;
     if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     if(e.target===owned.nodes.input&&e.key==='Enter'){e.preventDefault();navigate('go');return;}
@@ -154,8 +192,9 @@ function bind(owner:Owner|undefined):DatumNavigator {
   }
   function destroy():void {
     const owned=owner;if(!owned)return;
-    owner=undefined;index=undefined;count=0;
+    owner=undefined;index=undefined;count=0;selection=undefined;revision++;
     const errors=errorsOf(cleanups,()=>owned.nodes.section.remove());
+    try{errors.push(...events.emit('destroy',destroyedEvent));}finally{events.clear();}
     if(errors.length)throw new AggregateError(errors,'Datum navigator cleanup failed');
   }
   function listen(node:EventTarget,type:string,listener:EventListener):void {
@@ -179,5 +218,15 @@ function bind(owner:Owner|undefined):DatumNavigator {
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum navigator initialization and cleanup failed');}throw error;}
-  return Object.freeze({getIndex(){active();return index;},goTo(i:number){show(i,true,true);},destroy});
+  return Object.freeze({
+    getIndex(){active();return index;},
+    getSelection(){active();return selection;},
+    on<K extends keyof DatumNavigatorEvents>(type:K,listener:(event:DatumNavigatorEvents[K])=>void){
+      active();
+      if(type!=='change'&&type!=='destroy')throw new TypeError('Unknown datum navigator event');
+      return events.on(type,listener);
+    },
+    goTo(i:number){if(notifying)throw new Error('Datum navigator is busy');show(i,true,true);},
+    destroy
+  });
 }

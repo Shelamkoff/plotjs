@@ -21,7 +21,7 @@ const expected={
  'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','darkTheme','extent','lightTheme','panViewport','pointAt','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','zoomViewport'],
  'plotjs/canvas':['createChart','createRadialChart','renderCanvas'],
  'plotjs/svg':['createChart','createRadialChart','renderSvg'],
- 'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumNavigator','mountLegend','observeChartSize']
+ 'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','observeChartSize']
 };
 try{
  // A stale generated module would otherwise survive tsc in a dirty dist.
