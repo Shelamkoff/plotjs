@@ -12,7 +12,7 @@ import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
 import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
-import { resolveAxisView, projectionScale } from './viewport.js';
+import { resolveAxisView, projectionScale, numericScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
 import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble,tryExtendBar,tryExtendStackedBar} from './stream-geometry.js';
@@ -20,8 +20,8 @@ import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
-import {arrangeAxisLabels,resolveAxisLabelLayout} from './axis-label-layout.js';
-import type {AxisLabelLayoutOptions} from './axis-label-layout.js';
+import {arrangeAxisLabels,measureAxisLabels,reserveAxisInsets,resolveAxisLabelLayout} from './axis-label-layout.js';
+import type {AxisLabelLayoutOptions,AxisLabelMetrics} from './axis-label-layout.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -106,7 +106,8 @@ function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice'|'calendar' {
   if(mode==='calendar'&&kind!=='time')throw new TypeError('Calendar ticks require a time axis');
   return mode;
 }
-function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
+interface AxisDraft {readonly scale:NumericScale;readonly ticks:readonly Tick[];readonly view:AxisView}
+function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):AxisDraft {
   const kind=spec.scale??'linear';
   if(kind!=='linear'&&kind!=='log'&&kind!=='time')throw new TypeError('Unknown numeric scale');
   const mode=tickMode(spec,kind);
@@ -135,7 +136,7 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):{sca
   const ticks=axisTicks(scale,spec,tickValues,kind==='time'?v=>new Date(v).toISOString():defaultFormat);
   return {scale,ticks,view};
 }
-function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):{scale:NumericScale; ticks:readonly Tick[];view:AxisView} {
+function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):AxisDraft {
   tickMode(spec,'category');
   if(spec.domain!==undefined)throw new TypeError('Category axes do not support explicit domains');
   if(!Array.isArray(spec.categories)||spec.categories.length===0)throw new TypeError('Categories must be a nonempty array');
@@ -180,14 +181,25 @@ function planValueAxes(spec: ChartSpec): Map<string, ValueAxisPlan> {
   }
   return plans;
 }
-function valueAxisLayout(spec:ChartSpec, plans:ReadonlyMap<string, ValueAxisPlan>, horizontal:boolean):PlotRect {
-  if (plans.size===1) return layout(spec);
+function valueAxisInsets(spec:ChartSpec, plans:ReadonlyMap<string, ValueAxisPlan>, horizontal:boolean):Insets {
+  const input=spec.insets,{top=16,right=24,bottom=32,left=64}=input??{};
+  if(plans.size===1)return {top,right,bottom,left};
   let offset=0;
-  for (const plan of plans.values()) offset=Math.max(offset,plan.offset);
-  if (horizontal) {
-    return layout({...spec,insets:{...spec.insets,top:spec.insets?.top??(offset+40)}});
-  }
-  return layout({...spec,insets:{...spec.insets,right:spec.insets?.right??(offset+64)}});
+  for(const plan of plans.values())offset=Math.max(offset,plan.offset);
+  return horizontal?{top:input?.top??(offset+40),right,bottom,left}:{top,right:input?.right??(offset+64),bottom,left};
+}
+function axisRange(plot:PlotRect,alongX:boolean,padding:number,reverse:boolean,name:'X'|'Y'):Bounds {
+  const start=(alongX?plot.x:plot.y)+padding,end=(alongX?plot.x+plot.width:plot.y+plot.height)-padding;
+  if(!(start<end))throw new RangeError(name==='X'?'X padding exhausts plot width':'Y padding exhausts plot height');
+  return reverse?[end,start]:[start,end];
+}
+/** The numeric domain, viewport, tick values and formatted labels were
+ * resolved once on a unit range. Only the final physical range changes. */
+function projectAxis(draft:AxisDraft,range:Bounds):AxisDraft {
+  const scale=numericScale(draft.view.kind,draft.view.domain,range);
+  const view=Object.freeze({...draft.view,domain:scale.domain,range:scale.range});
+  const ticks=Object.freeze(draft.ticks.map(tick=>Object.freeze({...tick,position:scale.map(tick.value)})));
+  return {scale,view,ticks};
 }
 export function buildScene(spec:ChartSpec,registry:SeriesRegistry=createRegistry()): Scene {
   return assembleScene(spec,registry,false).scene;
@@ -202,8 +214,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   if(orientation!=='vertical'&&orientation!=='horizontal')throw new TypeError('Unknown chart orientation');
   const horizontal=orientation==='horizontal';
   const plans=planValueAxes(spec);
-  const plot=valueAxisLayout(spec,plans,horizontal);validateSeries(spec.series,registry);
+  let insets=valueAxisInsets(spec,plans,horizontal),plot=layout({width:spec.width,height:spec.height,insets});validateSeries(spec.series,registry);
   const theme=resolveTheme(spec.theme),labelLayout=resolveAxisLabelLayout(spec.axisLabelLayout);
+  const autoLayout=labelLayout?.autoInsets?labelLayout:undefined;
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.series);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
   const allDefinitions=spec.series.map((series,index)=>{
@@ -238,27 +251,42 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     for(const v of m.yValues??[]) plan.extraValues.push(v);
   }
   if(spec.xAxis?.viewport!==undefined)xPadding=0;
-  const start=(horizontal?plot.y:plot.x)+xPadding;
-  const end=(horizontal?plot.y+plot.height:plot.x+plot.width)-xPadding;
-  if(!(start<end)) throw new RangeError('X padding exhausts plot width');
+  const xRange=autoLayout?[0,1] as const:axisRange(plot,!horizontal,xPadding,false,'X');
   const xAxis=spec.xAxis??{};
-  const {scale:xScale,ticks:rawXTicks,view:xView}=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),[start,end]);
-  const xTicks=arrangeAxisLabels(rawXTicks,!horizontal,theme.font,labelLayout);
+  let xDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange);
+  const xMetrics=autoLayout?measureAxisLabels(xDraft.ticks,theme.font,autoLayout):undefined;
+  let xTicks=xMetrics===undefined?arrangeAxisLabels(xDraft.ticks,!horizontal,theme.font,labelLayout):xDraft.ticks;
+  if(xMetrics!==undefined)insets=reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics);
   const axes=new Map<string, ValueAxis>();
   const valueViews=new Map<string,AxisView>();
-  for(const plan of plans.values()) {
-    const primary=plan.id==='primary';
-    if(plan.spec.viewport!==undefined)plan.padding=0;
-    const yStart=(horizontal?plot.x:plot.y)+plan.padding,yEnd=(horizontal?plot.x+plot.width:plot.y+plot.height)-plan.padding;
-    if(!(yStart<yEnd))throw new RangeError('Y padding exhausts plot height');
-    function* yValues():Iterable<number> {yield* values(plan.series,'y',plan.spec.scale??'linear');yield* plan.extraValues;}
-    const {scale,ticks,view}=continuousAxis(plan.spec,yValues(),horizontal?[yStart,yEnd]:[yEnd,yStart]);
-    const side=primary?(horizontal?'bottom':'left'):(horizontal?'top':'right');
+  const pending=autoLayout?[] as {plan:ValueAxisPlan;draft:AxisDraft;metrics:readonly AxisLabelMetrics[]}[]:undefined;
+  function valueSide(plan:ValueAxisPlan):ValueAxis['side'] {return plan.id==='primary'?(horizontal?'bottom':'left'):(horizontal?'top':'right');}
+  function addAxis(plan:ValueAxisPlan,{scale,ticks,view}:AxisDraft,metrics?:readonly AxisLabelMetrics[]):void {
+    const primary=plan.id==='primary',side=valueSide(plan);
     const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
     if(!Number.isFinite(position)||position<0||position>(horizontal?spec.height:spec.width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
-    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout)}));
+    axes.set(plan.id,Object.freeze({id:plan.id,side,position,scale,ticks:arrangeAxisLabels(ticks,horizontal,theme.font,labelLayout,metrics)}));
     valueViews.set(plan.id,view);
   }
+  for(const plan of plans.values()) {
+    if(plan.spec.viewport!==undefined)plan.padding=0;
+    function* yValues():Iterable<number> {yield* values(plan.series,'y',plan.spec.scale??'linear');yield* plan.extraValues;}
+    const range=autoLayout?[0,1] as const:axisRange(plot,horizontal,plan.padding,!horizontal,'Y');
+    const draft=continuousAxis(plan.spec,yValues(),range);
+    if(autoLayout){
+      const metrics=measureAxisLabels(draft.ticks,theme.font,autoLayout);
+      insets=reserveAxisInsets(insets,valueSide(plan),plan.offset,theme.tickGap,metrics);
+      pending!.push({plan,draft,metrics});
+    }else addAxis(plan,draft);
+  }
+  if(autoLayout){
+    plot=layout({width:spec.width,height:spec.height,insets});
+    if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
+    xDraft=projectAxis(xDraft,axisRange(plot,!horizontal,xPadding,false,'X'));
+    xTicks=arrangeAxisLabels(xDraft.ticks,!horizontal,theme.font,labelLayout,xMetrics);
+    for(const {plan,draft,metrics} of pending!)addAxis(plan,projectAxis(draft,axisRange(plot,horizontal,plan.padding,!horizontal,'Y')),metrics);
+  }
+  const {scale:xScale,view:xView}=xDraft;
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
   const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
