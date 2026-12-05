@@ -206,3 +206,13 @@ if(sourceRow)sourceRow.index=2;
 fullSource.at('1');
 // @ts-expect-error invalid CSV option
 sourceCsv(fullSource,{formulaProtection:'yes'});
+
+import {mountSourceTable} from 'plotjs/interaction';
+import type {SourceTable,SourceTableOptions} from 'plotjs/interaction';
+const sourceTableOptions:SourceTableOptions={pageSize:50,labels:{title:'All observations'}};
+const sourceTable:SourceTable=mountSourceTable(fullSource,root,sourceTableOptions);
+sourceTable.goToPage(1);sourceTable.update(fullRadialSource);sourceTable.getPage();sourceTable.destroy();
+// @ts-expect-error a chart is not a source snapshot
+mountSourceTable(pickable,root);
+// @ts-expect-error numeric page size
+mountSourceTable(fullSource,root,{pageSize:'25'});

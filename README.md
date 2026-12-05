@@ -219,6 +219,26 @@ const highlight = mountDatumHighlight(navigation, chartFrameRoot);
 
 Use a positioned, content-aligned root around the Canvas or SVG target. The optional fixed-size decorative layer follows the navigator's exact current record and clips a high-contrast ring to the plot; it neither changes the target nor redraws the chart. Point/circle centers outside the plot are hidden; bars use the visible rectangle center and radial sectors use their midpoint. One observable navigator can drive several aligned views if the application keeps their committed geometry synchronized. Manual destruction removes the layer; navigator/chart destruction cleans it up automatically. See [visual highlight contracts](docs/datum-navigator-contract.md#observable-selection-and-visual-highlight-alpha71).
 
+### Full source data and CSV (opt-in)
+
+```ts
+import { createSourceData, sourceCsv } from 'plotjs';
+import { mountSourceTable } from 'plotjs/interaction';
+
+const source = createSourceData(spec);
+const table = mountSourceTable(source, tableRoot, { pageSize: 50 });
+
+// After the application commits a new specification:
+table.update(createSourceData(nextSpec));
+
+// Stream complete CSV chunks to an application-owned writer:
+for (const chunk of sourceCsv(source)) {
+  writer.write(chunk);
+}
+```
+
+Source inspection is independent of hit testing, sampling, clipping and rendered marks. It includes hidden items, gaps and zero values in source order. Immutable ColumnarData is shared; mutable rows are captured into owned columns. The optional native HTML table reads only one page at a time (1–250 rows), uses ordinary keyboard-accessible controls and preserves/clamps the page on explicit update. It does not subscribe to the chart; the application must publish the intended source snapshot and destroy the table independently. CSV export yields bounded groups of rows, preserves original numeric values and missing fields, and defaults to conservative text-cell formula protection. It performs no file I/O or automatic download. See [the full source contract](docs/source-data-contract.md).
+
 ## Viewports, zoom, pan and responsive size
 
 A strict `domain` contains every visible input value and measured visible baseline/stack endpoint. An optional `viewport` selects a visible subinterval without removing data or changing stack accumulation. It is supported on all Cartesian axes, including named value axes. Category viewports use fractional index coordinates; time viewports use integral UTC milliseconds. With an explicit viewport the range spans the plot edge-to-edge. The renderers clip crossing geometry; the public visible scales remain strict, but builders may extrapolate within the full domain. See [the viewport contract](docs/viewport-contract.md).

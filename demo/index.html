@@ -19,12 +19,13 @@ p { color: #b5c1ca; line-height: 1.5; }  .chart-frame > canvas, .chart-frame > s
 <label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="multi">Multiple value axes</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="large-minmax">100k points / MinMax</option><option value="large-lttb">100k points / LTTB</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
 <button id="theme">Switch theme</button> <button id="reset">Reset zoom</button>
 <div id="datum-panel"></div>
+<details id="source-details"><summary>Full source data</summary><div id="source-panel"></div></details>
 <p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. The large-series examples conservatively cull the X window before sampling and pick only retained original points. Zooming recomputes the visible selection. Use the Chart data panel to inspect hit targets with the keyboard. The black-and-white ring marks the selected observation in both views when its anchor is visible. The panel lists the current hit targets, not every source observation.</p>
 <script type="module">
-import {ColumnarData, darkTheme, lightTheme} from '../dist/index.js';
+import {ColumnarData, createSourceData, darkTheme, lightTheme} from '../dist/index.js';
 import {createChart, createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mountSourceTable,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 const canvas=document.querySelector('#chart');
 const series=[{id:'signal',kind:'line',data:[{x:0,y:18},{x:1,y:32},{x:2,y:24},{x:3,y:null},{x:4,y:43},{x:5,y:38},{x:6,y:49}]},{id:'observations',kind:'scatter',data:[{x:.5,y:27},{x:1.6,y:37},{x:3.4,y:29},{x:4.7,y:51},{x:5.7,y:44}],style:{radius:4}}];
 const select=document.querySelector('#kind');
@@ -47,7 +48,14 @@ let size={width:720,height:340};
 const baseConfig=()=>({...size,hitTesting:true,hiddenIds,series:examples[select.value],theme:dark?darkTheme:lightTheme,...(select.value==='multi'?{yAxis:{domain:[0,5000]},yAxes:[{id:'rate',domain:[0,1],format:v=>Math.round(v*100)+'%'}]}:select.value==='log'?{yAxis:{scale:'log'}}:['bar','horizontal','grouped','stacked'].includes(select.value)?{orientation:select.value==='horizontal'?'horizontal':'vertical',barLayout:['grouped','stacked'].includes(select.value)?select.value:'overlay',xAxis:{scale:'category',categories:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ticks:7}}:select.value==='time'?{xAxis:{scale:'time',ticks:4,format:v=>new Date(v).toISOString().slice(0,10)}}:{})});
 const config=()=>{const spec=baseConfig();return viewport===undefined?spec:{...spec,xAxis:{...spec.xAxis,viewport}};};
 const svg=document.querySelector('#vector'),dpr={pixelRatio:Math.min(devicePixelRatio||1,2)};
-let chart,vector,radial;
+let chart,vector,radial,sourceTable,publishedSpec;
+const sourceDetails=document.querySelector('#source-details');
+function publishSource(){
+  if(!sourceDetails.open||!publishedSpec)return;
+  const data=createSourceData(publishedSpec);
+  if(sourceTable)sourceTable.update(data);else sourceTable=mountSourceTable(data,document.querySelector('#source-panel'));
+}
+sourceDetails.addEventListener('toggle',()=>{if(sourceDetails.open)publishSource();else{sourceTable?.destroy();sourceTable=undefined;}});
 const update=()=>{
   const nextRadial=select.value==='pie'||select.value==='donut';
   const next=nextRadial?{...size,hitTesting:true,hiddenIds,kind:select.value,data:radialData,theme:dark?darkTheme:lightTheme}:config();
@@ -74,6 +82,7 @@ const update=()=>{
       size=nextSize;update();
     });
   }else{chart.update(next);vector.update(next);}
+  publishedSpec=next;publishSource();
 };
 update();
 select.addEventListener('change',()=>{viewport=undefined;hiddenIds=[];update();});

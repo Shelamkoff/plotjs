@@ -226,3 +226,6 @@ export type {DatumInspectionChart,DatumNavigator,DatumNavigatorLabels,DatumNavig
 
 export {mountDatumHighlight} from './datum-highlight.js';
 export type {DatumHighlight,DatumSelectionSource} from './datum-highlight.js';
+
+export {mountSourceTable} from './source-table.js';
+export type {SourceTable,SourceTableOptions,SourceTableLabels} from './source-table.js';
