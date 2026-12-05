@@ -105,7 +105,8 @@ function bindEngine<C,S extends RenderScene,B extends EngineBuild<S>>(current:B|
       if(!frame!.hitTesting)throw new Error('Hit testing is disabled');
       if(!Number.isSafeInteger(i)||i<0)return undefined;
       const hits=current!.hits;
-      return hits?(i<hits.length?hits.at(i):undefined):scene.hitTargets![i];
+      if(hits)return i<hits.length?hits.at(i):undefined;
+      const targets=scene.hitTargets!;return i<targets.length?targets[i]:undefined;
     },
     on(type,listener){active();if(type!=='update'&&type!=='destroy')throw new TypeError('Unknown chart event');return events.on(type,listener);},
     hitTest(x,y,tolerance=6) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {ColumnarData,createChartEngine,createFrameUpdater} from '../dist/index.js';
-import {attachInteractions,mountChartOverlay,mountLegend,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
+import {attachInteractions,mountChartOverlay,mountLegend,mountDatumNavigator,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
 import {EventHub} from '../dist/events.js';
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const handles=[],stale=[],references=[];
@@ -25,15 +25,16 @@ class Target {
  hasPointerCapture(id){return this.captured.has(id);}
  releasePointerCapture(id){this.captured.delete(id);}
 }
-class Node {
- constructor(doc){this.ownerDocument=doc;this.children=[];this.style={};this.hidden=false;this.textContent='';this.onclick=null;}
+class Node extends Target {
+ constructor(doc){super();this.attrs=new Map();this.value='';this.ownerDocument=doc;this.children=[];this.style={};this.hidden=false;this.textContent='';this.onclick=null;}
  append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
  replaceChildren(...nodes){this.children=[];for(const node of nodes)this.append(...(node.isFragment?node.children:[node]));}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=undefined;}
- setAttribute(){}
+ setAttribute(k,v){this.attrs.set(k,v);}
+ getAttribute(k){return this.attrs.get(k)??null;}
 }
 function rootFor(name){
- const doc=track(name+' document',{createElement(){return new Node(doc)},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}});
+ const doc=track(name+' document',{createElement(){return new Node(doc)},createTextNode(text){const n=new Node(doc);n.textContent=text;return n;},createDocumentFragment(){const n=new Node(doc);n.isFragment=true;return n;}});
  return track(name+' root',new Node(doc));
 }
 class Observer {
@@ -77,6 +78,9 @@ function bindingScenario(kind){
  }else if(kind==='resize'){
   target.ownerDocument={defaultView:{ResizeObserver:Observer}};
   binding=observeChartSize(chart,target,callbackFor(kind+' resize',noOp));
+ }else if(kind==='datum'){
+  root=rootFor(kind);binding=mountDatumNavigator(chart,root);binding.goTo(1);
+  track(kind+' owned panel',root.children[0]);
  }else{
   root=rootFor(kind);
   binding=mountLegend(chart,root,{onToggle:callbackFor(kind+' toggle',noOp)});
@@ -91,7 +95,7 @@ function bindingScenario(kind){
  assert.ok([...target.listeners.values()].length===0);
  if(root)assert.equal(root.children.length,0);
 }
-for(const kind of ['interaction','overlay','navigation','resize','legend'])bindingScenario(kind);
+for(const kind of ['interaction','overlay','navigation','resize','legend','datum'])bindingScenario(kind);
 function subscriptionScenario(clear){
  const name='subscription '+(clear?'clear':'off'),hub=track(name+' hub',new EventHub());
  const listener=callbackFor(name+' listener',noOp);

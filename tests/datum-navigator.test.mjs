@@ -1,0 +1,122 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,RingBuffer,createChartEngine,createRadialChartEngine} from '../dist/index.js';
+import {mountDatumNavigator} from '../dist/interaction.js';
+import {HitList} from '../dist/hit-storage.js';
+
+class Node {
+ constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.attrs=new Map();this.listeners=new Map();this.hidden=false;this.textContent='';this.value='';}
+ append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=undefined;}
+ setAttribute(k,v){this.attrs.set(k,v);}
+ getAttribute(k){return this.attrs.get(k)??null;}
+ addEventListener(type,fn){this.listeners.set(type,fn);}
+ removeEventListener(type,fn){if(this.listeners.get(type)===fn)this.listeners.delete(type);}
+ get valueAsNumber(){return this.value.trim()===''?NaN:Number(this.value);}
+ focus(){this.ownerDocument.activeElement=this;}
+ fire(type,extra={}){
+  const event={target:this,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},...extra};
+  this.listeners.get(type)?.(event);return event;
+ }
+}
+function fixture(){
+ const doc={createElement(tag){return new Node(doc,tag);},createTextNode(text){const n=new Node(doc,'#text');n.textContent=text;return n;}};
+ return new Node(doc,'root');
+}
+function find(n,attr,value){return n.getAttribute(attr)===value?n:n.children.map(c=>find(c,attr,value)).find(Boolean);}
+function walk(n){return [n,...n.children.flatMap(walk)];}
+const role=(n,v)=>find(n,'data-plotjs-role',v),action=(n,v)=>find(n,'data-plotjs-action',v),field=(n,v)=>find(n,'data-plotjs-field',v);
+const value=(n,v)=>field(n,v).children[1].textContent;
+const cfg=(data,extra={})=>({width:500,height:300,hitTesting:true,series:[{id:'a',label:'<b>literal</b>',kind:'scatter',data}],...extra});
+const rows=Array.from({length:25},(_,i)=>({x:i===0?-0:i,y:i+1,...(i%2===0?{size:i+2}:{})}));
+function engine(spec=cfg(rows)){let renders=0;const chart=createChartEngine(spec,{render(){renders++;},destroy(){}});return {chart,get renders(){return renders;}};}
+test('navigator provides named region, native controls, exact source values and keyboard navigation without rendering',()=>{
+ const f=engine(),root=fixture(),unrelated=root.ownerDocument.createElement('span');root.append(unrelated);
+ const navigator=mountDatumNavigator(f.chart,root),panel=role(root,'datum-navigator'),position=role(panel,'datum-position'),status=role(panel,'datum-status'),input=role(panel,'datum-jump');
+ assert.equal(panel.tabIndex,0);assert.equal(panel.getAttribute('aria-label'),'Chart data');
+ assert.equal(position.textContent,'Position: 1 / 25');assert.equal(value(panel,'series'),'<b>literal</b> (a)');assert.equal(value(panel,'x'),'-0');assert.equal(value(panel,'size'),'2');
+ assert.equal(field(panel,'x').children[0].scope,'row');assert.equal(status.getAttribute('role'),'status');assert.equal(status.textContent,'');
+ const count=walk(panel).length;
+ assert.equal(action(panel,'previous').getAttribute('aria-disabled'),'true');action(panel,'previous').fire('click');
+ assert.equal(navigator.getIndex(),0);
+ panel.focus();assert.equal(panel.fire('keydown',{key:'ArrowRight'}).defaultPrevented,true);
+ assert.equal(navigator.getIndex(),1);assert.equal(value(panel,'row'),'2');assert.equal(field(panel,'size').hidden,true);assert.match(status.textContent,/Y: 2/);
+ for(const [key,wanted] of [['PageDown',11],['End',24],['PageUp',14],['Home',0],['ArrowLeft',0]]){
+  assert.equal(panel.fire('keydown',{key}).defaultPrevented,true);assert.equal(navigator.getIndex(),wanted);
+ }
+ for(const fields of [{key:'ArrowRight',ctrlKey:true},{key:'ArrowRight',shiftKey:true},{key:'ArrowRight',isComposing:true},{key:'Tab'},{key:'ArrowRight',target:input},{key:'ArrowRight',defaultPrevented:true}]){
+  panel.fire('keydown',fields);assert.equal(navigator.getIndex(),0);
+ }
+ action(panel,'last').fire('click');assert.equal(navigator.getIndex(),24);
+ action(panel,'next').fire('click');assert.equal(navigator.getIndex(),24);
+ action(panel,'first').fire('click');assert.equal(navigator.getIndex(),0);
+ input.value='7';panel.fire('keydown',{key:'Enter',target:input});assert.equal(navigator.getIndex(),6);
+ input.value='12';action(panel,'go').fire('click');assert.equal(navigator.getIndex(),11);
+ for(const invalid of ['','0','26','3.5','Infinity']){input.value=invalid;action(panel,'go').fire('click');assert.equal(navigator.getIndex(),11);assert.match(status.textContent,/whole number/);}
+ for(const i of [-1,25,.5,NaN,Infinity,'1',undefined])assert.throws(()=>navigator.goTo(i),/outside current range/);
+ navigator.goTo(5);assert.equal(position.textContent,'Position: 6 / 25');assert.equal(walk(panel).length,count);
+ assert.equal(f.renders,1);assert.equal(root.ownerDocument.activeElement,panel);
+ const stale=action(panel,'next').listeners.get('click');
+ navigator.destroy();navigator.destroy();stale({});
+ assert.deepEqual(root.children,[unrelated]);assert.throws(()=>navigator.getIndex(),/destroyed/);assert.throws(()=>navigator.goTo(0),/destroyed/);
+ f.chart.update(cfg(rows));f.chart.destroy();
+});
+test('automatic updates preserve ordinal, clamp, preserve a focused jump draft and suppress announcements',()=>{
+ const f=engine(),root=fixture(),nav=mountDatumNavigator(f.chart,root,{labels:{title:'Messwerte',next:'Weiter',empty:'Leer',unavailable:'Ausgeschaltet'}});
+ const panel=role(root,'datum-navigator'),input=role(panel,'datum-jump'),position=role(panel,'datum-position'),status=role(panel,'datum-status');
+ assert.equal(panel.getAttribute('aria-label'),'Messwerte');assert.equal(action(panel,'next').textContent,'Weiter');
+ nav.goTo(10);assert.notEqual(status.textContent,'');input.focus();input.value='12';
+ f.chart.update(cfg(rows.map(p=>({...p,y:p.y+100}))));
+ assert.equal(nav.getIndex(),10);assert.equal(value(panel,'y'),'111');assert.equal(input.value,'12');assert.equal(status.textContent,'');
+ f.chart.update(cfg(rows.slice(0,3)));assert.equal(nav.getIndex(),2);assert.equal(position.textContent,'Position: 3 / 3');
+ assert.equal(input.value,'12');assert.equal(input.max,'3');
+ f.chart.update(cfg(rows,{hiddenIds:['a']}));assert.equal(nav.getIndex(),undefined);assert.equal(position.textContent,'Leer');assert.ok(field(panel,'y').hidden);assert.equal(value(panel,'y'),'');assert.equal(input.readOnly,true);
+ f.chart.update(cfg(rows,{hitTesting:false}));assert.equal(position.textContent,'Ausgeschaltet');assert.equal(nav.getIndex(),undefined);assert.throws(()=>nav.goTo(0),/outside current range/);
+ f.chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(input.readOnly,false);
+ f.chart.destroy();assert.equal(root.children.length,0);assert.throws(()=>nav.getIndex(),/destroyed/);
+});
+test('radial and disabled-at-attachment charts use the correct fields and terminal cleanup',()=>{
+ const spec={width:400,height:300,kind:'donut',hitTesting:false,data:[{id:'a',label:'A',value:1},{id:'zero',value:0},{id:'b',value:3}]};
+ const chart=createRadialChartEngine(spec,{render(){},destroy(){throw Error('cleanup');}}),root=fixture(),nav=mountDatumNavigator(chart,root);
+ const panel=role(root,'datum-navigator');assert.equal(nav.getIndex(),undefined);
+ chart.update({...spec,hitTesting:true});nav.goTo(1);
+ assert.equal(value(panel,'datum'),'b');assert.equal(value(panel,'value'),'3');assert.equal(value(panel,'row'),'3');
+ assert.ok(field(panel,'series').hidden&&field(panel,'x').hidden&&field(panel,'y').hidden);
+ assert.throws(()=>chart.destroy(),/cleanup/);assert.equal(root.children.length,0);nav.destroy();
+});
+test('navigation of a large immutable FIFO series reads at most one hit per action and keeps fixed DOM size',()=>{
+ const n=100000,ring=new RingBuffer(n);
+ ring.appendMany(new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i),y:new Float64Array(n).fill(1)}));
+ const spec=()=>cfg(ring.snapshot()),f=engine(spec()),root=fixture(),original=HitList.prototype.at,materialize=HitList.prototype.materialize;
+ let reads=0;
+ HitList.prototype.at=function(i){reads++;return original.call(this,i);};
+ HitList.prototype.materialize=()=>{throw Error('Unexpected full hit materialization');};
+ let nav;
+ try{
+  nav=mountDatumNavigator(f.chart,root);const panel=role(root,'datum-navigator'),nodes=walk(panel).length;
+  assert.equal(reads,1);nav.goTo(n-1);assert.equal(reads,2);assert.equal(value(panel,'x'),String(n-1));
+  assert.equal(nodes,walk(panel).length);assert.ok(nodes<50);assert.equal(f.renders,1);
+  ring.append({x:n,y:2});f.chart.update(spec());assert.equal(reads,3);assert.equal(value(panel,'x'),String(n));
+  assert.equal(nav.getIndex(),n-1);assert.equal(walk(panel).length,nodes);
+ }finally{nav?.destroy();f.chart.destroy();HitList.prototype.at=original;HitList.prototype.materialize=materialize;}
+});
+test('initialization failures remove prior subscriptions, listeners and appended nodes',()=>{
+ const root=fixture(),f=engine();
+ for(const labels of [null,{title:''},{next:4}])assert.throws(()=>mountDatumNavigator(f.chart,root,{labels}),/labels?/);
+ assert.equal(root.children.length,0);
+ assert.throws(()=>mountDatumNavigator({},root),/indexed datum/);
+ const actual=f.chart.on;let offCount=0;
+ f.chart.on=function(type,listener){if(type==='destroy')throw Error('second subscription failed');const off=actual.call(this,type,listener);return ()=>{offCount++;off();};};
+ assert.throws(()=>mountDatumNavigator(f.chart,root),/second subscription failed/);
+ assert.equal(offCount,1);assert.equal(root.children.length,0);f.chart.on=actual;
+ const append=root.append;root.append=function(...nodes){append.call(this,...nodes);throw Error('append failed');};
+ assert.throws(()=>mountDatumNavigator(f.chart,root),/append failed/);assert.equal(root.children.length,0);
+ root.append=append;const nav=mountDatumNavigator(f.chart,root);f.chart.update(cfg(rows));nav.destroy();f.chart.destroy();
+});
+test('manual destruction attempts all cleanup and makes retained host callbacks inert even if removal fails',()=>{
+ const root=fixture(),f=engine(),nav=mountDatumNavigator(f.chart,root),panel=role(root,'datum-navigator'),next=action(panel,'next'),first=action(panel,'first'),stale=next.listeners.get('click');
+ next.removeEventListener=()=>{throw Error('host remove failed');};
+ assert.throws(()=>nav.destroy(),AggregateError);
+ assert.equal(root.children.length,0);assert.equal(first.listeners.size,0);assert.equal(panel.listeners.size,0);stale({});
+ nav.destroy();f.chart.destroy();assert.throws(()=>nav.getIndex(),/destroyed/);
+});

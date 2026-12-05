@@ -158,15 +158,25 @@ function bind(owner:Owner|undefined):DatumNavigator {
     if(errors.length)throw new AggregateError(errors,'Datum navigator cleanup failed');
   }
   function listen(node:EventTarget,type:string,listener:EventListener):void {
-    node.addEventListener(type,listener);cleanups.push(()=>node.removeEventListener(type,listener));
+    const owned=active();
+    // Install rollback before invoking a host that may throw after adding.
+    const off=()=>node.removeEventListener(type,listener);
+    cleanups.push(off);node.addEventListener(type,listener);
+    if(owner!==owned){off();throw new Error('Datum navigator destroyed during initialization');}
   }
   try{
-    const {chart,root,nodes}=owner!;
+    const owned=active(),{chart,root,nodes}=owned;
     refresh();
-    cleanups.push(chart.on('update',refresh),chart.on('destroy',destroy));
+    function subscribe(type:'update'|'destroy',listener:()=>void):void {
+      const off=chart.on(type,listener);
+      if(owner!==owned){off();throw new Error('Datum navigator destroyed during initialization');}
+      cleanups.push(off);
+    }
+    subscribe('update',refresh);subscribe('destroy',destroy);
     for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',()=>navigate(action));
     listen(nodes.section,'keydown',keydown);
-    root.append(nodes.section);
+    try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
+    active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum navigator initialization and cleanup failed');}throw error;}
   return Object.freeze({getIndex(){active();return index;},goTo(i:number){show(i,true,true);},destroy});
 }

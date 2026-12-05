@@ -39,6 +39,7 @@ try{
     axes:!!svg.querySelector('[data-plotjs-role="axes"]'),marks:plot?.children.length??0,
     canvasLabels:labels('#canvas-legend'),svgLabels:labels('#svg-legend'),
     overlays:document.querySelectorAll('[data-plotjs-role="overlay"]').length,
+    navigators:document.querySelectorAll('[data-plotjs-role="datum-navigator"]').length,
     markup:plot?.innerHTML??'',background:svg.querySelector('[data-plotjs-role="background"]')?.style.color};
   }
   for(const kind of options){
@@ -51,6 +52,21 @@ try{
    assert.ok(s.canvasLabels.length>0,kind+' legend');
    assert.deepEqual(s.canvasLabels,s.svgLabels,kind+' synchronized legends');
    assert.equal(s.overlays,2,kind+' duplicate/missing overlay');
+   assert.equal(s.navigators,1,kind+' duplicate/missing datum panel');
+   const panel=page.getByRole('region',{name:'Chart data'}),position=panel.locator('[data-plotjs-role="datum-position"]'),jump=panel.getByRole('spinbutton',{name:'Go to position'});
+   const total=Number((await position.textContent()).split('/')[1]);assert.ok(total>0,kind+' inspectable count');
+   assert.ok(await panel.getByRole('table',{name:'Datum details'}).isVisible());
+   await panel.focus();await page.keyboard.press('End');assert.equal(await position.textContent(),'Position: '+total+' / '+total);
+   await page.keyboard.press('Home');assert.equal(await position.textContent(),'Position: 1 / '+total);
+   if(total>1){
+    await page.keyboard.press('ArrowRight');assert.equal(await position.textContent(),'Position: 2 / '+total);
+    assert.ok((await panel.getByRole('status').textContent()).includes('Position: 2'));
+   }
+   await jump.fill(String(total));await jump.press('Enter');assert.equal(await position.textContent(),'Position: '+total+' / '+total);
+   await panel.getByRole('button',{name:'First',exact:true}).focus();await page.keyboard.press('Enter');
+   assert.equal(await position.textContent(),'Position: 1 / '+total);
+   assert.equal((await page.evaluate(state)).markup,s.markup,kind+' keyboard navigation redrew chart');
+   assert.equal(await panel.locator('[data-plotjs-field="'+(s.axes?'x':'value')+'"]').isVisible(),true);
    await page.locator('#canvas-legend button').first().click();await settled();
    const hidden=await page.evaluate(state);
    assert.equal(hidden.canvasLabels[0].pressed,'false',kind+' toggle');
@@ -82,7 +98,7 @@ try{
   assert.equal(resized.canvasHeight,Math.round(resized.height));
   assert.equal(resized.overlays,2);
   assert.deepEqual(errors,[]);
-  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
+  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
  }else{
   await page.goto(url+'/tests/browser.html',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});

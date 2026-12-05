@@ -2,7 +2,7 @@
 import {ColumnarData,RingBuffer,buildScene, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -259,6 +259,24 @@ try {
   }
   chart.destroy();
  }
+ // The optional native details panel must not modify rendered geometry
+ // or force focus away from the consumer's other controls.
+ const inspectionSpec={width:400,height:240,hitTesting:true,series:[{id:'a',label:'<img>literal',kind:'scatter',data:[{x:0,y:1},{x:1,y:2},{x:2,y:3}]}]};
+ const inspectionChart=createSvgChart(document.querySelector('#svg'),inspectionSpec,{incremental:true});
+ const inspectionRoot=document.createElement('div');document.body.append(inspectionRoot);
+ const nav=mountDatumNavigator(inspectionChart,inspectionRoot),panel=inspectionRoot.firstElementChild;
+ const datumPosition=()=>panel.querySelector('[data-plotjs-role="datum-position"]').textContent;
+ const datumValue=field=>panel.querySelector('[data-plotjs-field="'+field+'"] td').textContent;
+ check(datumPosition()==='Position: 1 / 3'&&datumValue('series')==='<img>literal (a)','Navigator source text');
+ check(panel.querySelector('img')===null,'Navigator parsed user text');
+ panel.focus();panel.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
+ check(nav.getIndex()===2&&datumValue('x')==='2','Navigator End');
+ const frame=inspectionChart.getFrame();
+ nav.goTo(0);check(inspectionChart.getFrame()===frame,'Navigator redrew the chart');
+ inspectionChart.update({...inspectionSpec,hitTesting:false});check(nav.getIndex()===undefined,'Navigator disabled state');
+ inspectionChart.update(inspectionSpec);check(nav.getIndex()===0,'Navigator restored state');
+ check(document.activeElement===panel,'Navigator lost panel focus');
+ inspectionChart.destroy();check(inspectionRoot.children.length===0,'Navigator cleanup');inspectionRoot.remove();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>
