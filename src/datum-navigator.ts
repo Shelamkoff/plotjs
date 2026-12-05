@@ -93,6 +93,7 @@ export function mountDatumNavigator(chart:DatumInspectionChart,root:HTMLElement,
   const labels=labelsOf(options.labels);
   return bind({chart,root,labels,nodes:nodesOf(root.ownerDocument,labels)});
 }
+function actionListener(action:Action,dispatch:(action:Action)=>void):EventListener {return ()=>dispatch(action);}
 function bind(owner:Owner|undefined):DatumNavigator {
   const cleanups:(()=>void)[]=[];
   let index:number|undefined,count=0;
@@ -118,7 +119,7 @@ function bind(owner:Owner|undefined):DatumNavigator {
     set(nodes.buttons.next,'aria-disabled',String(atEnd));set(nodes.buttons.last,'aria-disabled',String(atEnd));set(nodes.buttons.go,'aria-disabled',String(next===undefined));
     nodes.input.max=String(n);nodes.input.readOnly=next===undefined;set(nodes.input,'aria-disabled',String(next===undefined));
     // Preserve a draft typed into the jump input across automatic frames.
-    if(announce||next===undefined||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=next===undefined?'':String(next+1);
+    if(announce||next===undefined||index===undefined||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=next===undefined?'':String(next+1);
     // Streaming updates must not generate a live-region announcement
     // for every new frame. Announce only a deliberate navigation action.
     text(nodes.status,announce?[position,...fields.flatMap(key=>values[key]===undefined?[]:[labels[key]+': '+values[key]])].join('. '):'');
@@ -164,16 +165,16 @@ function bind(owner:Owner|undefined):DatumNavigator {
     cleanups.push(off);node.addEventListener(type,listener);
     if(owner!==owned){off();throw new Error('Datum navigator destroyed during initialization');}
   }
+  function subscribe(type:'update'|'destroy',listener:()=>void):void {
+    const owned=active(),off=owned.chart.on(type,listener);
+    if(owner!==owned){off();throw new Error('Datum navigator destroyed during initialization');}
+    cleanups.push(off);
+  }
   try{
-    const owned=active(),{chart,root,nodes}=owned;
+    const owned=active(),{root,nodes}=owned;
     refresh();
-    function subscribe(type:'update'|'destroy',listener:()=>void):void {
-      const off=chart.on(type,listener);
-      if(owner!==owned){off();throw new Error('Datum navigator destroyed during initialization');}
-      cleanups.push(off);
-    }
     subscribe('update',refresh);subscribe('destroy',destroy);
-    for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',()=>navigate(action));
+    for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',actionListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();

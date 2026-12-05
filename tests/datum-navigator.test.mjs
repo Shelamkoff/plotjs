@@ -120,3 +120,15 @@ test('manual destruction attempts all cleanup and makes retained host callbacks 
  assert.equal(root.children.length,0);assert.equal(first.listeners.size,0);assert.equal(panel.listeners.size,0);stale({});
  nav.destroy();f.chart.destroy();assert.throws(()=>nav.getIndex(),/destroyed/);
 });
+
+test('failed chart updates leave the navigator on the committed record; reenabled focused input resets',()=>{
+ const root=fixture();let fail=false;
+ const chart=createChartEngine(cfg(rows),{render(){if(fail)throw Error('device');},destroy(){}});
+ const nav=mountDatumNavigator(chart,root),panel=role(root,'datum-navigator'),input=role(panel,'datum-jump');
+ nav.goTo(5);const prior=value(panel,'y');fail=true;
+ assert.throws(()=>chart.update(cfg([{x:99,y:99}])),/device/);
+ assert.equal(nav.getIndex(),5);assert.equal(value(panel,'y'),prior);
+ fail=false;input.focus();chart.update(cfg(rows,{hitTesting:false}));assert.equal(input.value,'');
+ chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(input.value,'1');
+ chart.destroy();
+});

@@ -4,7 +4,7 @@
 import {RingBuffer,ColumnarData} from '../dist/index.js';
 import {createChart as canvasChart} from '../dist/canvas.js';
 import {createChart as svgChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountDatumNavigator} from '../dist/interaction.js';
 
 const root=document.querySelector('#root');
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -37,7 +37,10 @@ function make(w,n=w.rows,bindings=false){
  const host=document.createElement('section');host.style.position='relative';host.append(target);root.append(host);
  const create=w.backend==='canvas'?canvasChart:svgChart,opts=w.backend==='canvas'?{cachePaths:w.cached,pixelRatio:1}:{incremental:w.cached};
  const chart=create(target,config(w,data),opts);
- const controllers=bindings?[mountChartOverlay(chart,target,host),mountLegend(chart,host,{onToggle(){}})]:[];
+ // Alpha.70: exercise the optional navigator during every long-lived frame,
+ // and include it in each repeated DOM-controller lifecycle.
+ const navigator=mountDatumNavigator(chart,host);
+ const controllers=bindings?[navigator,mountChartOverlay(chart,target,host),mountLegend(chart,host,{onToggle(){}})]:[navigator];
  return {ring,data,target,host,chart,controllers,create,opts,n,next:n,serial:0};
 }
 function query(state){
@@ -56,6 +59,7 @@ function tick(s,w,track=false){
  s.next+=w.batch;s.data=s.ring.snapshot();s.serial++;
  s.chart.update(config(w,s.data,s.serial));
  query(s);
+ if(s.serial%19===0&&s.chart.getHitTargetCount()>0)s.controllers[0].goTo(s.chart.getHitTargetCount()-1);
  // Flush actual SVG layout or Canvas rasterization, not merely JS geometry.
  if(w.backend==='canvas')s.target.getContext('2d').getImageData(320,180,1,1);
  else s.target.getBoundingClientRect();
@@ -80,7 +84,7 @@ function dispose(s,w,retain){
   destroyedHandles.push(chart,...s.controllers);
  }
  chart.destroy();
- check(!host.querySelector('[data-plotjs-role="overlay"]')&&!host.querySelector('[data-plotjs-role="legend"]'),'Binding cleanup failed');
+ check(!host.querySelector('[data-plotjs-role="overlay"]')&&!host.querySelector('[data-plotjs-role="legend"]')&&!host.querySelector('[data-plotjs-role="datum-navigator"]'),'Binding cleanup failed');
  // Destroy deliberately leaves the rendered image; verify ownership
  // can be acquired again without preserving the former chart object.
  const other=s.create(target,config(w,s.data,s.serial),s.opts);other.destroy();ownershipChecks++;
