@@ -723,3 +723,12 @@ The dedicated Layout quality workflow adds a reproducible paired benchmark and a
 # Alpha.80 layout-aware pan correction
 
 See [viewport contracts](viewport-contract.md#layout-aware-drag-correction-alpha80). New tests compare transformed pan with real changing insets and fixed-range behavior, cover exterior pointer anchors, log/time/category axes, bounded and cyclic proposals, 600 seeded affine cases, cancelled predictions, capture lifecycle, prepared per-move reuse and synthetic browser PointerEvent dispatch with capture stubbed (the headless fixture has no active native pointer). Canvas/SVG actual rendered layout parity is exercised in Chromium. Candidate CI and Layout quality record actual results.
+
+
+# Integrated alpha.80 layout-aware pan correction
+
+Commit b8c0bb07cb62683b17f1ad79de395c62b5d4a425 passed ordinary workflow 47552458802 on Node 22/24, 643 tests, strict compilation, installed package (50 runtime exports) and Chromium smoke. Layout quality 47552458820 passed both runtimes, including ownership and headless layout benchmarks. Native pointer capture is stubbed for synthetic events; real touch gestures and the full extended browser matrix were not verified.
+
+# Alpha.81 axis label rotation
+
+See [label layout and rotation](axis-label-layout-contract.md#explicit-label-rotation-alpha81). Tests cover signed and cardinal rotation, independently transformed corner bounds, all physical sides, 180 seeded layouts, prepared candidate parity, single measurement, unchanged fixed-inset geometry, transform restoration and actual SVG text bounds. Candidate Check and Layout quality record actual results.

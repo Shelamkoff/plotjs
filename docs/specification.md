@@ -71,3 +71,8 @@ Alpha.79 captures a compact one-configuration layout snapshot for repeated expli
 ## Layout-aware pan
 
 Alpha.80 adds a bounded solver for preserving the virtual pointer anchor during incremental logical-X drag while keeping transformed viewport span unchanged (subject to domain limits and representable endpoints). Direct and prepared prediction are optional per pointer move; wheel-only and legacy drag behavior remain compatible. External updates during prediction cancel stale capture; accepted synchronous updates preserve capture. See [viewport contracts](viewport-contract.md).
+
+
+## Axis label rotation
+
+Alpha.81 adds explicit per-axis labelRotation in clockwise screen degrees [-90,90]. Nonzero angles require the existing measurer; rotated centered envelopes drive the existing interval/corner/band policies and shared renderer placement. Geometry changes only through optional auto insets. Prepared previews capture the angle and reuse measured value-axis envelopes. Automatic angle selection, truncation and polygon-based global optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).

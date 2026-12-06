@@ -250,3 +250,16 @@ test('Canvas text measurer returns conservative centered metrics and restores co
  assert.throws(()=>m('wide','16px monospace'),/axis label metrics/);
  assert.equal(stack.length,0);
 });
+
+test('Canvas uses the committed rotated label centers and angles, restoring transform on drawing failure',()=>{
+ const config=spec({xAxis:{labelRotation:45},yAxis:{labelRotation:-90},axisLabelLayout:{measure:()=>({width:64,height:20}),autoInsets:true}});
+ const f=fixture(),scene=buildScene(config),ctx=f.canvas.getContext('2d');
+ renderCanvas(f.canvas,scene);
+ const expected=[...scene.xTicks,...scene.yTicks].filter(t=>t.labelVisible!==false);
+ assert.deepEqual(f.calls.filter(c=>c[0]==='translate').map(c=>c.slice(1)),expected.map(t=>[t.labelPlacement.x,t.labelPlacement.y]));
+ assert.deepEqual(f.calls.filter(c=>c[0]==='rotate').map(c=>c[1]),expected.map(t=>t.labelPlacement.rotation*Math.PI/180));
+ assert.deepEqual(f.calls.filter(c=>c[0]==='fillText').map(c=>c.slice(1)),expected.map(t=>[t.label,0,0]));
+ f.calls.length=0;ctx.fillText=()=>{throw Error('rotated text failure');};
+ assert.throws(()=>renderCanvas(f.canvas,scene),/rotated text failure/);
+ assert.equal(f.calls.filter(c=>c[0]==='save').length,f.calls.filter(c=>c[0]==='restore').length);
+});

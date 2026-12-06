@@ -1,5 +1,18 @@
 import type {Insets,Tick,ValueAxis} from './scene.js';
 
+/** Absolute logical-pixel center and clockwise rotation in degrees.
+ * Present only for explicitly rotated tick labels. */
+export interface AxisLabelPlacement {
+  readonly x:number;
+  readonly y:number;
+  readonly rotation:number;
+}
+export function resolveLabelRotation(value:number|undefined):number {
+  if(value===undefined)return 0;
+  if(!Number.isFinite(value)||value< -90||value>90)throw new RangeError('Axis label rotation must be a finite number in [-90,90]');
+  return value||0;
+}
+
 /** Logical-pixel text bounds, consistent with the actual renderer.
  * They conservatively bound centered intervals and, for auto insets,
  * the outward text extent from its edge-aligned anchor. */
@@ -43,8 +56,31 @@ function measureLabel(label:string,font:string,options:LabelLayout):AxisLabelMet
   // Copy observed scalars; never retain an adapter's mutable metric record.
   return {width,height};
 }
-export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout):readonly AxisLabelMetrics[] {
-  return ticks.map(tick=>measureLabel(tick.label,font,options));
+export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout,rotation=0):readonly AxisLabelMetrics[] {
+  if(rotation===0)return ticks.map(tick=>measureLabel(tick.label,font,options));
+  // Exact cardinal coefficients avoid phantom width/height at 90 degrees.
+  const radians=Math.abs(rotation)*Math.PI/180;
+  const c=Math.abs(rotation)===90?0:Math.cos(radians),s=Math.abs(rotation)===90?1:Math.sin(radians);
+  return ticks.map(tick=>{
+    const {width:w,height:h}=measureLabel(tick.label,font,options);
+    const width=w*c+h*s,height=w*s+h*c;
+    if(!Number.isFinite(width)||!Number.isFinite(height))throw new RangeError('Unrepresentable rotated axis label metrics');
+    return {width,height};
+  });
+}
+/** Center the rotated text in its measured envelope, placing that
+ * envelope outside the axis with the existing tickGap. */
+export function placeRotatedLabels(ticks:readonly Tick[],metrics:readonly AxisLabelMetrics[],rotation:number,side:ValueAxis['side'],position:number,gap:number):readonly Tick[] {
+  if(rotation===0)return ticks;
+  return Object.freeze(ticks.map((tick,index)=>{
+    const {width,height}=metrics[index]!;
+    const horizontal=side==='bottom'||side==='top',outward=side==='bottom'||side==='right'?1:-1;
+    const center=position+outward*(gap+(horizontal?height:width)/2);
+    const x=horizontal?tick.position:center,y=horizontal?center:tick.position;
+    if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Unrepresentable rotated axis label position');
+    const labelPlacement:AxisLabelPlacement=Object.freeze({x,y,rotation});
+    return Object.freeze({...tick,labelPlacement});
+  }));
 }
 /** Conservative one-pass reservation. All candidate labels contribute
  * before thinning, eliminating iterative layout and density feedback. */

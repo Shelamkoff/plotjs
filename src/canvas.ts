@@ -1,6 +1,6 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { InspectableChart } from './engine.js';
-import type { ChartSpec, Scene } from './scene.js';
+import type { ChartSpec, Scene, Tick } from './scene.js';
 import type {AxisLabelMeasurer} from './axis-label-layout.js';
 import type {AxisView} from './viewport.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
@@ -21,6 +21,15 @@ function backingSize(scene: RenderScene, ratio: number): readonly [number,number
   return [width,height];
 }
 function pathLine(ctx: CanvasRenderingContext2D,x1:number,y1:number,x2:number,y2:number):void {ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
+function drawLabel(ctx:CanvasRenderingContext2D,tick:Tick,x:number,y:number):void {
+  const placement=tick.labelPlacement;
+  if(placement===undefined){ctx.fillText(tick.label,x,y);return;}
+  ctx.save();
+  try{
+    ctx.translate(placement.x,placement.y);ctx.rotate(placement.rotation*Math.PI/180);
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tick.label,0,0);
+  }finally{ctx.restore();}
+}
 function axes(ctx: CanvasRenderingContext2D,s:Scene):void {
   const {x,y,width,height}=s.plot, bottom=y+height, right=x+width;
   if(s.theme.gridWidth>0) {
@@ -38,16 +47,16 @@ function axes(ctx: CanvasRenderingContext2D,s:Scene):void {
     ctx.stroke();
   }
   ctx.fillStyle=s.theme.foreground;ctx.font=s.theme.font;ctx.textAlign='center';ctx.textBaseline='top';
-  for(const t of s.xTicks)if(t.labelVisible!==false)ctx.fillText(t.label,t.position,bottom+s.theme.tickGap);
+  for(const t of s.xTicks)if(t.labelVisible!==false)drawLabel(ctx,t,t.position,bottom+s.theme.tickGap);
   ctx.textAlign='right';ctx.textBaseline='middle';
-  for(const t of s.yTicks)if(t.labelVisible!==false)ctx.fillText(t.label,x-s.theme.tickGap,t.position);
+  for(const t of s.yTicks)if(t.labelVisible!==false)drawLabel(ctx,t,x-s.theme.tickGap,t.position);
   for(const a of s.valueAxes.slice(1)) {
     if(a.side==='right') {
       ctx.textAlign='left';ctx.textBaseline='middle';
-      for(const t of a.ticks)if(t.labelVisible!==false)ctx.fillText(t.label,a.position+s.theme.tickGap,t.position);
+      for(const t of a.ticks)if(t.labelVisible!==false)drawLabel(ctx,t,a.position+s.theme.tickGap,t.position);
     } else {
       ctx.textAlign='center';ctx.textBaseline='bottom';
-      for(const t of a.ticks)if(t.labelVisible!==false)ctx.fillText(t.label,t.position,a.position-s.theme.tickGap);
+      for(const t of a.ticks)if(t.labelVisible!==false)drawLabel(ctx,t,t.position,a.position-s.theme.tickGap);
     }
   }
 }

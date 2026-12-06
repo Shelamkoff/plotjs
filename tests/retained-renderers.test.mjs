@@ -355,3 +355,24 @@ test('retained SVG invalidates only axes when measured label visibility changes'
  width=1;chart.update(first);assert.equal(role(svg,'labels').children.length,before);
  assert.deepEqual(tree(svg),fullTree(first));chart.destroy();
 });
+
+test('retained SVG includes rotated label position and angle in its axes key',()=>{
+ const {svg}=svgFixture(),first=config([stable],{xAxis:{domain:[0,100],labelRotation:45},axisLabelLayout:{measure:()=>({width:60,height:24})}});
+ const chart=createSvgChart(svg,first,{incremental:true}),plot=role(svg,'plot'),mark=plot.firstChild,axes=role(svg,'axes');
+ const verify=()=>{
+  const scene=chart.getScene(),ticks=scene.xTicks.filter(t=>t.labelVisible!==false);
+  const nodes=role(svg,'labels').children.filter(n=>n.attrs.has('transform'));
+  assert.equal(nodes.length,ticks.length);
+  for(let i=0;i<nodes.length;i++){
+   const p=ticks[i].labelPlacement,n=nodes[i];
+   assert.equal(n.attrs.get('transform'),`rotate(${p.rotation} ${p.x} ${p.y})`);
+   assert.equal(n.attrs.get('x'),String(p.x));assert.equal(n.attrs.get('y'),String(p.y));
+   assert.equal(n.attrs.get('text-anchor'),'middle');assert.equal(n.attrs.get('dominant-baseline'),'central');
+  }
+ };
+ verify();
+ const next={...first,xAxis:{...first.xAxis,labelRotation:-45}};
+ chart.update(next);assert.notEqual(role(svg,'axes'),axes);assert.equal(role(svg,'plot'),plot);assert.equal(plot.firstChild,mark);verify();assert.deepEqual(tree(svg),fullTree(next));
+ const last=role(svg,'axes');chart.update(next);assert.equal(role(svg,'axes'),last);
+ chart.update({...first,xAxis:{...first.xAxis,labelRotation:0}});assert.ok(role(svg,'labels').children.every(n=>!n.attrs.has('transform')));chart.destroy();
+});

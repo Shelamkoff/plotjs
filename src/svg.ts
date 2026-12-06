@@ -1,6 +1,6 @@
 import { createChartEngine, createRadialChartEngine } from './engine.js';
 import type { InspectableChart } from './engine.js';
-import type { Scene, ChartSpec } from './scene.js';
+import type { Scene, ChartSpec, Tick } from './scene.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Rects, SeriesRegistry } from './series.js';
@@ -25,6 +25,13 @@ function paint(node:SVGElement,color:string,property:'fill'|'stroke'):void {
   node.setAttribute(property,'currentColor');
 }
 function line(x1:number,y1:number,x2:number,y2:number):string {return `M${x1} ${y1}L${x2} ${y2}`;}
+function axisLabel(doc:Document,tick:Tick,attributes:Attributes):SVGTextElement {
+  const p=tick.labelPlacement;
+  const text=element(doc,'text',p===undefined?attributes:{
+    x:p.x,y:p.y,'text-anchor':'middle','dominant-baseline':'central',transform:`rotate(${p.rotation} ${p.x} ${p.y})`
+  });
+  text.textContent=tick.label;return text;
+}
 function axes(doc:Document,scene:Scene):SVGGElement {
   const {x,y,width,height}=scene.plot,bottom=y+height,right=x+width;
   const group=element(doc,'g',{'data-plotjs-role':'axes'});
@@ -36,14 +43,13 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   labels.style.font=scene.theme.font;
   if(labels.style.font==='')throw new TypeError('Invalid SVG font: '+scene.theme.font);
   paint(labels,scene.theme.foreground,'fill');
-  for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;const text=element(doc,'text',{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'});text.textContent=tick.label;labels.append(text);}
-  for(const tick of scene.yTicks){if(tick.labelVisible===false)continue;const text=element(doc,'text',{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'});text.textContent=tick.label;labels.append(text);}
+  for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'}));}
+  for(const tick of scene.yTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'}));}
   for(const axis of scene.valueAxes.slice(1))for(const tick of axis.ticks) {
     if(tick.labelVisible===false)continue;
-    const text=axis.side==='right'
-      ?element(doc,'text',{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':'start','dominant-baseline':'central'})
-      :element(doc,'text',{x:tick.position,y:axis.position-scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'text-after-edge'});
-    text.textContent=tick.label;labels.append(text);
+    labels.append(axisLabel(doc,tick,axis.side==='right'
+      ?{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':'start','dominant-baseline':'central'}
+      :{x:tick.position,y:axis.position-scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'text-after-edge'}));
   }
   group.append(labels);return group;
 }
@@ -122,7 +128,14 @@ function plotKey(scene:RenderScene):readonly number[] {
 }
 function axesKey(scene:Scene):readonly (string|number)[] {
   const t=scene.theme,key:(string|number)[]=[...plotKey(scene),t.grid,t.axis,t.foreground,t.font,t.gridWidth,t.axisWidth,t.tickGap];
-  function ticks(values:Scene['xTicks']):void {key.push(values.length);for(const v of values)key.push(v.position,v.label,v.labelVisible===false?0:1);}
+  function ticks(values:Scene['xTicks']):void {
+    key.push(values.length);
+    for(const v of values){
+      const p=v.labelPlacement;
+      key.push(v.position,v.label,v.labelVisible===false?0:1,p===undefined?0:1);
+      if(p!==undefined)key.push(p.x,p.y,p.rotation);
+    }
+  }
   ticks(scene.xTicks);ticks(scene.yTicks);key.push(scene.valueAxes.length);
   for(const a of scene.valueAxes.slice(1)){key.push(a.side,a.position);ticks(a.ticks);}
   return key;

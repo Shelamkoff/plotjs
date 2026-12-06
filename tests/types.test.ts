@@ -293,3 +293,11 @@ attachViewportNavigation(pickable,canvas,{previewPanRange:panOptions.previewRang
 solveViewportPan(layoutPreview.navigation.x,{...panOptions,targetPosition:'100'});
 // @ts-expect-error pan factory must be synchronous
 attachViewportNavigation(pickable,canvas,{preparePanRange:async()=>()=>[0,100],onChange(){}});
+
+import type {AxisLabelPlacement} from 'plotjs';
+const rotatedSpec={...cart,xAxis:{labelRotation:-45},yAxes:[{id:'angle',labelRotation:90}],axisLabelLayout:automaticInsetOptions};
+const rotatedPlacement:AxisLabelPlacement|undefined=buildScene(rotatedSpec).xTicks[0]?.labelPlacement;
+// @ts-expect-error rotation is numeric
+buildScene({...cart,xAxis:{labelRotation:'45'}});
+// @ts-expect-error committed placements are immutable
+if(rotatedPlacement)rotatedPlacement.rotation=0;

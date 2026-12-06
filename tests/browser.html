@@ -58,6 +58,12 @@ try {
   axisLabelLayout:{measure,minGap:8,autoInsets:true,autoAxisSpacing:true,avoidCornerCollisions:true}};
  chart.update(spacingSpec);const spacingScene=chart.getScene();
  check(spacingScene.valueAxes[2].position-spacingScene.valueAxes[1].position>64,'Secondary measured band exceeds legacy offset');
+ const rotationSpec={...spacingSpec,width:1200,height:700,
+  xAxis:{...spacingSpec.xAxis,labelRotation:-45},yAxis:{...spacingSpec.yAxis,labelRotation:30},
+  yAxes:spacingSpec.yAxes.map((a,i)=>({...a,labelRotation:i===0?90:-30})),
+  axisLabelLayout:{...spacingSpec.axisLabelLayout,measure(label,font){const m=measure(label,font);return {width:m.width+12,height:m.height+12};}}};
+ chart.update(rotationSpec);const rotationScene=chart.getScene();
+ check(rotationScene.xTicks.every(t=>t.labelPlacement.rotation===-45),'Rotated Canvas scene');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -106,6 +112,22 @@ try {
   for(let j=i+1;j<spacedBoxes.length;j++){
    const b=spacedBoxes[j];
    check(Math.max(b.x-a.x-a.width,a.x-b.x-b.width,b.y-a.y-a.height,a.y-b.y-b.height)>=7.5,'Measured cross-axis text separation');
+  }
+ }
+ multiSvg.update(rotationSpec);
+ const rotationSvg=multiSvg.getScene();
+ check(JSON.stringify(rotationSvg.plot)===JSON.stringify(rotationScene.plot)&&JSON.stringify(rotationSvg.valueAxes.map(a=>[a.position,a.ticks]))===JSON.stringify(rotationScene.valueAxes.map(a=>[a.position,a.ticks]))&&JSON.stringify(rotationSvg.xTicks)===JSON.stringify(rotationScene.xTicks),'Rotated label renderer parity');
+ const rotatedNodes=[...svg.querySelectorAll('[data-plotjs-role="labels"] text')];
+ check(rotatedNodes.length>=4&&rotatedNodes.every(n=>n.hasAttribute('transform')),'Rotated SVG label transforms');
+ const rotatedBoxes=rotatedNodes.map(n=>{
+  const b=n.getBBox(),m=n.transform.baseVal.consolidate().matrix;
+  const points=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(m));
+  return {left:Math.min(...points.map(p=>p.x)),right:Math.max(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y)),bottom:Math.max(...points.map(p=>p.y))};
+ });
+ for(let i=0;i<rotatedBoxes.length;i++){
+  const a=rotatedBoxes[i];check(a.left>=-.25&&a.top>=-.25&&a.right<=rotationSpec.width+.25&&a.bottom<=rotationSpec.height+.25,'Rotated SVG bounds');
+  for(let j=i+1;j<rotatedBoxes.length;j++){
+   const b=rotatedBoxes[j];check(Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom,a.top-b.bottom)>=7.5,'Rotated SVG separation');
   }
  }
  multiSvg.destroy();
