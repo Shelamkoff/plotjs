@@ -1,3 +1,5 @@
+import {exactAffine,exactEpochAffine} from './affine-fallback.js';
+
 export type Bounds = readonly [number, number];
 /** Strict, numeric projection; both bounds are inclusive. */
 export interface NumericScale {
@@ -33,9 +35,42 @@ function interpolate(a: number, b: number, t: number): number {
   return Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
 }
 
+// Direction-specific policy chosen once, not from mutable data.
+const MIN_NORMAL=2**-1022;
+const CANCELLATION_RATIO=2**-26;
+type AffineMode=0|1|2;
+function affineMode(a:number,b:number,c:number,d:number):AffineMode {
+  const sourceSpan=Math.abs(b-a),targetSpan=Math.abs(d-c);
+  // For a sign-crossing destination, even an ordinary-looking unit
+  // fraction can lose the entire answer through cancellation.
+  if(!Number.isFinite(sourceSpan)||!Number.isFinite(targetSpan)||
+    sourceSpan<MIN_NORMAL||targetSpan<MIN_NORMAL||
+    (c<0&&d>0)||(c>0&&d<0))return 2;
+  // Use the smaller-magnitude endpoint as the origin on a range that
+  // descends toward zero, preventing cancellation near its end.
+  return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?1:0;
+}
+function strictAffine(value:number,a:number,b:number,c:number,d:number,mode:AffineMode):number {
+  if(value===a)return c;
+  if(value===b)return d;
+  if(mode===2)return exactAffine(value,a,b,c,d);
+  if(mode===1){
+    const t=fraction(value,b,a);
+    if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);
+    return interpolate(d,c,t);
+  }
+  const t=fraction(value,a,b);
+  // A nonzero real fraction may round to zero/subnormal before
+  // multiplication by a large output span. Recover the final quotient.
+  if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);
+  return interpolate(c,d,t);
+}
+
 export class LinearScale implements NumericScale {
   readonly domain: Bounds;
   readonly range: Bounds;
+  readonly #mapMode:AffineMode;
+  readonly #invertMode:AffineMode;
 
   constructor(domain: Bounds, range: Bounds) {
     const [a,b] = domain; const [c,d] = range;
@@ -43,6 +78,7 @@ export class LinearScale implements NumericScale {
     if (!(a < b) || c === d) throw new RangeError('Domain must ascend and range must not be constant');
     this.domain = Object.freeze([a,b] as const);
     this.range = Object.freeze([c,d] as const);
+    this.#mapMode=affineMode(a,b,c,d);this.#invertMode=affineMode(c,d,a,b);
     Object.freeze(this);
   }
 
@@ -50,22 +86,23 @@ export class LinearScale implements NumericScale {
     const [a,b] = this.domain;
     finite(value);
     if (value < a || value > b) throw new RangeError('Value outside scale domain');
-    return interpolate(this.range[0], this.range[1], fraction(value,a,b));
+    return strictAffine(value,a,b,this.range[0],this.range[1],this.#mapMode);
   }
 
   invert(value: number): number {
     const [a,b] = this.range;
     finite(value);
     if (value < Math.min(a,b) || value > Math.max(a,b)) throw new RangeError('Value outside scale range');
-    return interpolate(this.domain[0],this.domain[1],fraction(value,a,b));
+    return strictAffine(value,a,b,this.domain[0],this.domain[1],this.#invertMode);
   }
 
   ticks(count = 5): readonly number[] {
     validateTickCount(count);
     const result: number[] = [];
     const [a,b] = this.domain;
+    const mode=affineMode(0,count-1,a,b);
     for (let i=0;i<count;i++) {
-      const v = interpolate(a,b,i/(count-1));
+      const v = strictAffine(i,0,count-1,a,b,mode);
       if (result.length === 0 || v > result[result.length-1]!) result.push(v);
     }
     return result;
@@ -177,10 +214,20 @@ export class TimeScale implements NumericScale {
     Object.freeze(this);
   }
   map(value:number):number {validateEpoch(value);return this.#linear.map(value);}
-  invert(position:number):number {return Math.round(this.#linear.invert(position))||0;}
+  invert(position:number):number {
+    const [a,b]=this.range,[c,d]=this.domain;
+    finite(position);
+    if(position<Math.min(a,b)||position>Math.max(a,b))throw new RangeError('Value outside scale range');
+    if(position===a)return c||0;if(position===b)return d||0;
+    return exactEpochAffine(position,a,b,c,d)||0;
+  }
   ticks(count=5):readonly number[] {
-    const result:number[]=[];
-    for(const n of this.#linear.ticks(count)){const v=Math.round(n)||0;if(!result.length||v>result[result.length-1]!)result.push(v);}
+    validateTickCount(count);
+    const result:number[]=[],[a,b]=this.domain;
+    for(let i=0;i<count;i++){
+      const v=exactEpochAffine(i,0,count-1,a,b)||0;
+      if(!result.length||v>result[result.length-1]!)result.push(v);
+    }
     return result;
   }
 }

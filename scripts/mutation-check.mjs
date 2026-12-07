@@ -205,6 +205,33 @@ const mutants=[
     "tests": [
       "log-viewport-precision.test.mjs"
     ]
+  },
+  {
+    "id": "scale-affine-underflow",
+    "path": "src/scales.ts",
+    "before": "if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);\n  return interpolate(c,d,t);",
+    "after": "if(t<0)return exactAffine(value,a,b,c,d);\n  return interpolate(c,d,t);",
+    "tests": [
+      "scale-projection-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "scale-time-rounding",
+    "path": "src/scales.ts",
+    "before": "return exactEpochAffine(position,a,b,c,d)||0;",
+    "after": "return Math.round(this.#linear.invert(position))||0;",
+    "tests": [
+      "scale-projection-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "scale-offscreen-underflow",
+    "path": "src/viewport.ts",
+    "before": "if(Number.isFinite(p)&&!risky)return p;",
+    "after": "if(Number.isFinite(p))return p;",
+    "tests": [
+      "scale-projection-precision.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

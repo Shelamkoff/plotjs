@@ -62,11 +62,16 @@ export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
     if(!Number.isFinite(value)||value<view.fullDomain[0]||value>view.fullDomain[1])throw new RangeError('Value outside full scale domain');
     if(view.kind==='time'&&!Number.isInteger(value))throw new RangeError('Expected integral UTC epoch milliseconds');
     const t=log?logDelta(a,value)/span:outsideFraction(value,a,b);
-    const p=c+(d-c)*t;
-    if(Number.isFinite(p))return p;
-    // A quotient or product can overflow even though the final physical
-    // coordinate is finite (tiny output range or cancellation at c).
-    // Only the exceptional path uses exact binary64 rational arithmetic.
+    const displacement=(d-c)*t,p=c+displacement;
+    // A finite intermediate does not prove a finite-precision result
+    // retained the real displacement. Recover affine underflow or
+    // severe cancellation even when the ordinary result is finite.
+    const risky=!log&&(Math.abs(t)<2**-1022||Math.abs(d-c)<2**-1022||
+      (c!==0&&Math.abs(p)<=Math.abs(c)*2**-26&&Math.sign(c)!==Math.sign(displacement)));
+    if(Number.isFinite(p)&&!risky)return p;
+    // A quotient/product can overflow or underflow, or cancellation
+    // can erase a representable coordinate. Only the exceptional path
+    // uses exact binary64 rational arithmetic.
     const recovered=log?(Number.isFinite(t)?exactAffine(t,0,1,c,d):NaN):exactAffine(value,a,b,c,d);
     if(!Number.isFinite(recovered))throw new UnrepresentableProjectionError();
     return recovered;

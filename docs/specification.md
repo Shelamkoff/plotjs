@@ -102,3 +102,6 @@ Alpha.86 audit: recover narrow affine navigation windows in exact dyadic data co
 
 
 Alpha.87 audit: recover narrow logarithmic windows using relative log spans, bounded exact combination of binary64 gesture coefficients, and expm1-based local reconstruction. Score log wheel anchors in virtual transformed coordinates. The independent high-precision Decimal oracle verifies selected endpoint and span error budgets rather than claiming exact transcendental rounding. See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87).
+
+
+Alpha.88 audit: direction-specific strict affine precision policy, exact recovery from exceptional spans and fraction underflow, stable near-zero endpoint interpolation and exact integral-time inverse/subdivision. Recover finite offscreen affine underflow/cancellation. Ordinary fast-path projection is preserved for typical physical chart ranges. See [scale contracts](scale-svg-contract.md#affine-projection-precision-audit-alpha88).

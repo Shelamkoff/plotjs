@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.87, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.88, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -98,6 +98,10 @@ The audit removes avoidable affine navigation collapse on very narrow normalized
 
 Narrow logarithmic windows recover local relative log shifts rather than depend on coincident normalized full-domain fractions. Log wheel diagnostics score a virtual transformed anchor. Transcendental and endpoint-rounding limits remain; the independent Decimal oracle uses explicit tolerances. See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87).
 
+## Alpha.88 changes
+
+Strict affine projection recovers extreme spans, underflow and cancellation; time inversion and subdivisions round the exact quotient directly to milliseconds. The offscreen affine fallback also covers finite underflow/cancellation. Ordinary projection timing and exact-mode independent oracles are recorded separately. See [scale contracts](scale-svg-contract.md).
+
 ## Latest fully extended candidate
 
-Alpha.86 (b6eb048b9558c0a54beacf23f033ad1ab15e0366) passed the full 25-job extended matrix, 697 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.87 (eb0ea05025dbf96696399cf0d9076b2704986e4f) passed the full 26-job extended matrix, 704 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

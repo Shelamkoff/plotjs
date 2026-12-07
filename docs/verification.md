@@ -786,3 +786,12 @@ Commit b6eb048b9558c0a54beacf23f033ad1ab15e0366 passed Check 47816796859 (697 te
 # Alpha.87 narrow logarithmic viewport audit
 
 See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87). Regression tests cover collapsed full-domain fractions, subnormal and maximum-value local windows, exact boundary retention, large relative translations, virtual wheel anchor residuals, unchanged ordinary normalized zoom and prepared layout parity. The independent Decimal oracle exercises 9,000 public navigation cases with explicit endpoint and width tolerances; two additional targeted mutants exercise local recovery and virtual log-wheel scoring. CI records actual results.
+
+
+# Integrated alpha.87 narrow logarithmic viewport audit
+
+Commit eb0ea05025dbf96696399cf0d9076b2704986e4f passed Check 47818881891 (704 tests), Extended quality 47818881981 (26 jobs, 22 targeted mutants and 9,000 Decimal navigation cases) and Layout quality 47818881857 on Node 22/24. Decimal endpoint maxima were 1 ULP (local normal), 0 (subnormal), 40 (large zoom), 348 (large pan); no universal transcendental rounding guarantee.
+
+# Alpha.88 affine projection and integral time audit
+
+See [scale contracts](scale-svg-contract.md#affine-projection-precision-audit-alpha88). Regression tests exercise representable underflow/cancellation, opposite-sign and subnormal ranges, monotonicity and strict validation, Date-limit double rounding, exact ordinal ticks, offscreen projection and cached/fresh geometry. Independent Fraction projection and tick-set oracles and a same-process ordinary map benchmark run in Extended quality. Three additional targeted mutants cover underflow, time rounding and offscreen recovery. CI records actual results.

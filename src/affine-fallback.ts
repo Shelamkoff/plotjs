@@ -37,12 +37,16 @@ function roundQuotient(n:bigint,d:bigint,e:number):number {
   const value=Number(rounded)*2**unit;
   return negative?-value:value;
 }
-/** Internal: all operands are finite, a < b. No caller-supplied BigInts,
- * decimal parsing or unbounded shifts: exponents come only from binary64. */
-export function exactAffine(value:number,a:number,b:number,c:number,d:number):number {
+function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {
   const aa=decode(a),cc=decode(c);
   const denominator=subtract(decode(b),aa);
   const numerator=add(multiply(cc,denominator),multiply(subtract(decode(d),cc),subtract(decode(value),aa)));
+  return [numerator,denominator];
+}
+/** Internal: all operands are finite, a !== b (either orientation).
+ * No caller-supplied BigInts or unbounded shifts. */
+export function exactAffine(value:number,a:number,b:number,c:number,d:number):number {
+  const [numerator,denominator]=affineQuotient(value,a,b,c,d);
   return roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e);
 }
 
@@ -53,9 +57,16 @@ function roundEpoch(numerator:Dyadic,denominator:Dyadic):number {
   const shift=numerator.e-denominator.e;
   let n=numerator.n,d=denominator.n;
   if(shift>=0)n<<=BigInt(shift);else d<<=BigInt(-shift);
+  if(d<0n){n=-n;d=-d;}
   let q=n/d,r=n%d;
   if(r<0n){q--;r+=d;}
   return Number(q+((r<<1n)>=d?1n:0n));
+}
+/** Round an affine inverse directly to the integer millisecond lattice.
+ * All inputs are finite and a !== b. The destination is a Date domain. */
+export function exactEpochAffine(value:number,a:number,b:number,c:number,d:number):number {
+  const [numerator,denominator]=affineQuotient(value,a,b,c,d);
+  return roundEpoch(numerator,denominator);
 }
 /** Internal: exact affine viewport transformation in data coordinates.
  * Avoid losing a small visible interval by normalizing it against an
