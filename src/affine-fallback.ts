@@ -3,20 +3,35 @@
  * Round the final quotient to nearest binary64, ties to even. Keep the
  * established floating-point operation order on the ordinary fast path. */
 interface Dyadic {readonly n:bigint;readonly e:number}
+const ZERO:Dyadic=Object.freeze({n:0n,e:0});
 const scratch=new DataView(new ArrayBuffer(8));
 const SIGN=1n<<63n,FRACTION=(1n<<52n)-1n,HIDDEN=1n<<52n;
 function decode(value:number):Dyadic {
   scratch.setFloat64(0,value);
   const bits=scratch.getBigUint64(0),exponent=Number((bits>>52n)&2047n);
   const significand=(bits&FRACTION)|(exponent===0?0n:HIDDEN);
+  if(significand===0n)return ZERO;
   return {n:(bits&SIGN)!==0n?-significand:significand,e:exponent===0?-1074:exponent-1075};
 }
 function add(a:Dyadic,b:Dyadic):Dyadic {
-  const e=Math.min(a.e,b.e);
-  return {n:(a.n<<BigInt(a.e-e))+(b.n<<BigInt(b.e-e)),e};
+  // A zero's exponent carries no information. Aligning a nonzero
+  // significand with the former -1074 zero exponent could manufacture
+  // thousands of redundant bits in otherwise ordinary geometry.
+  if(a.n===0n)return b;
+  if(b.n===0n)return a;
+  if(a.e===b.e)return {n:a.n+b.n,e:a.e};
+  if(a.e<b.e)return {n:a.n+(b.n<<BigInt(b.e-a.e)),e:a.e};
+  return {n:(a.n<<BigInt(a.e-b.e))+b.n,e:b.e};
 }
-function subtract(a:Dyadic,b:Dyadic):Dyadic {return add(a,{n:-b.n,e:b.e});}
-function multiply(a:Dyadic,b:Dyadic):Dyadic {return {n:a.n*b.n,e:a.e+b.e};}
+function subtract(a:Dyadic,b:Dyadic):Dyadic {
+  if(b.n===0n)return a;
+  if(a.n===0n)return {n:-b.n,e:b.e};
+  if(a.e===b.e)return {n:a.n-b.n,e:a.e};
+  return add(a,{n:-b.n,e:b.e});
+}
+function multiply(a:Dyadic,b:Dyadic):Dyadic {
+  return a.n===0n||b.n===0n?ZERO:{n:a.n*b.n,e:a.e+b.e};
+}
 function roundQuotient(n:bigint,d:bigint,e:number):number {
   if(n===0n)return 0;
   const negative=(n<0n)!==(d<0n);
@@ -131,9 +146,19 @@ export function exactRectGap(position:number,origin:number,extent:number):number
 const POSITIVE_INFINITY_BITS=0x7ff0000000000000n;
 function positiveBits(value:number):bigint {scratch.setFloat64(0,value);return scratch.getBigUint64(0);}
 function positiveFloat(bits:bigint):number {scratch.setBigUint64(0,bits);return scratch.getFloat64(0);}
-function positiveDyadic(bits:bigint):Dyadic {
-  // The virtual next value beyond MAX gives the exact overflow midpoint.
-  return bits===POSITIVE_INFINITY_BITS?{n:1n,e:1024}:decode(positiveFloat(bits));
+/** Midpoint between a finite positive encoding and its successor.
+ * The successor is one quantum of the lower encoding, even at a
+ * binade boundary, the normal/subnormal transition, or virtual 2^1024.
+ * Construct the exact odd significand directly instead of decoding two
+ * Numbers and aligning their exponents. Callers exclude Infinity. */
+function midpointAfter(bits:bigint):Dyadic {
+  const exponent=Number((bits>>52n)&2047n);
+  const significand=(bits&FRACTION)|(exponent===0?0n:HIDDEN);
+  return {n:(significand<<1n)|1n,e:exponent===0?-1075:exponent-1076};
+}
+function absDyadic(value:Dyadic):Dyadic {return value.n<0n?{n:-value.n,e:value.e}:value;}
+function positiveGap(value:Dyadic):number {
+  return value.n<=0n?0:Math.max(Number.MIN_VALUE,roundQuotient(value.n,1n,value.e));
 }
 function binaryExponent(value:Dyadic):number {
   if(value.n===0n)return -Infinity;
@@ -163,6 +188,12 @@ function roundPositiveDistance(estimate:number,roundsAtMost:(bits:bigint)=>boole
  * near-boundary/overflow queries use this bounded arithmetic. */
 export function exactRadialGap(x:number,y:number,cx:number,cy:number,radius:number,inner:boolean):number {
   const dx=subtract(decode(x),decode(cx)),dy=subtract(decode(y),decode(cy)),r=decode(radius);
+  // On a coordinate axis sqrt(dx^2+dy^2) is exactly |dx|+|dy|.
+  // Retain original coordinate subtraction, not a rounded hypot.
+  if(dx.n===0n||dy.n===0n){
+    const norm=absDyadic(dx.n===0n?dy:dx);
+    return positiveGap(inner?subtract(r,norm):subtract(norm,r));
+  }
   const squared=add(multiply(dx,dx),multiply(dy,dy)),r2=multiply(r,r);
   const difference=inner?subtract(r2,squared):subtract(squared,r2);
   if(difference.n<=0n)return 0;
@@ -175,8 +206,7 @@ export function exactRadialGap(x:number,y:number,cx:number,cy:number,radius:numb
   // must not be reported as containment at tolerance zero.
   function roundsAtMost(bits:bigint):boolean {
     if(bits===POSITIVE_INFINITY_BITS)return true;
-    const sum=add(positiveDyadic(bits),positiveDyadic(bits+1n));
-    const midpoint:Dyadic={n:sum.n,e:sum.e-1};
+    const midpoint=midpointAfter(bits);
     const edge=inner?subtract(r,midpoint):add(r,midpoint);
     if(inner&&edge.n<0n)return true;
     const edgeSquared=multiply(edge,edge);
@@ -206,8 +236,7 @@ function roundedDistanceRoot(numerator:Dyadic,denominator:Dyadic):number {
     unit*2**exponent:(unit*2**(exponent+54))*2**-54;
   return roundPositiveDistance(estimate,bits=>{
     if(bits===POSITIVE_INFINITY_BITS)return true;
-    const sum=add(positiveDyadic(bits),positiveDyadic(bits+1n));
-    const midpoint={n:sum.n,e:sum.e-1};
+    const midpoint=midpointAfter(bits);
     const comparison=subtract(numerator,multiply(denominator,multiply(midpoint,midpoint))).n;
     return comparison<0n||(comparison===0n&&(bits&1n)===0n);
   });
@@ -226,6 +255,11 @@ export function exactSectorEdgeGap(x:number,y:number,cx:number,cy:number,u:numbe
   if(subtract(dot,multiply(norm,lo)).n<=0n)edge=lo;
   else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=hi;
   else{
+    // A unit cardinal ray has exact unit norm. Its interior
+    // distance is the absolute perpendicular displacement; avoid
+    // squaring, square root and midpoint search entirely.
+    if(v===0&&Math.abs(u)===1)return positiveGap(absDyadic(dy));
+    if(u===0&&Math.abs(v)===1)return positiveGap(absDyadic(dx));
     const cross=subtract(multiply(du,dy),multiply(dv,dx));
     return roundedDistanceRoot(multiply(cross,cross),norm);
   }

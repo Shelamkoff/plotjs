@@ -95,6 +95,12 @@ for i in range(2000):
     x,y,cx,cy=(rng.randrange(-2**52,2**52)*MIN for _ in range(4))
     r=rng.randrange(0,2**52)*MIN
     add([x,y,cx,cy,r,bool(i%2)],"subnormal")
+# Exact scalar reductions, including original subtraction overflow
+# and cancellation, are verified independently on both coordinate axes.
+for i in range(4000):
+    q,c,r=number(),number(),abs(number())
+    args=[q,0.,c,0.,r,bool(i%2)] if i%4<2 else [0.,q,0.,c,r,bool(i%2)]
+    add(args,"axis-aligned")
 rect=[]
 for _ in range(8000):
     args=[number(),number(),abs(number())]

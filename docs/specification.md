@@ -120,3 +120,6 @@ Alpha.92 geometry audit: exact side and verified binary64 radial-gap rounding ne
 
 
 Alpha.93 geometry audit: robust oriented sector ray predicates, canonical cardinal seams, finite radial segment projection and exact exceptional squared-distance rounding. The existing radial-band distance, source ordering, renderers and hit-grid contracts remain in place. Noncardinal trigonometric approximation remains. See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93).
+
+
+Alpha.94 performance audit: exponent-independent dyadic zero, redundant-shift elimination, direct adjacent-encoding midpoints and exact scalar reductions for cardinal distances. Preserve alpha.93 hit geometry policy, exact rounding and public contracts. See [datum-picking precision](interaction-contract.md#exact-distance-arithmetic-hot-path-alpha94).

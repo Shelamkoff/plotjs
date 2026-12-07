@@ -95,6 +95,14 @@ for i in range(2000):
     r0,r1=sorted([rng.randrange(0,2**52)*MIN,rng.randrange(0,2**52)*MIN])
     if r0==r1:continue
     add([*(rng.randrange(-2**52,2**52)*MIN for _ in range(4)),math.cos(a),math.sin(a),r0,r1],"subnormal")
+# Include every cardinal orientation and exact interior/endpoint
+# choice; the candidate's new cardinal interior path must be checked
+# independently rather than rely on general noncardinal directions.
+for i in range(4000):
+    u,v=[(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)][i%4]
+    r=math.ldexp(rng.uniform(.25,.5),rng.randrange(-1022,1023))
+    orthogonal=math.ldexp(rng.uniform(-1.,1.),rng.randrange(-1074,1023))
+    add([r*u-orthogonal*v,r*v+orthogonal*u,0.,0.,u,v,r/2,2*r],"cardinal")
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

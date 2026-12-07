@@ -843,3 +843,12 @@ Commit f7fa51a4a06eae1aa43703d9716653639904c752 passed Check 47851263775 (738 te
 # Alpha.93 sector angular and radial-edge precision
 
 See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93). New regressions cover rounded atan2 boundary displacement, wrap seams and major intervals, finite distance after overflowing center subtraction, finite radial segment endpoints, exact observed ray predicates and segment rounding, narrow sweeps and generated radial scene/index parity. The Fraction/Decimal oracle independently verifies exact determinant signs and finite-segment rounding on selected binary64 operands; three targeted mutations test angular classification, segment clamping and exceptional recovery. CI records actual results.
+
+
+# Integrated alpha.93 sector angular and radial-edge precision
+
+Commit 2babfbca3e75eef77589de5b6264c63e91bed227 passed Check 47863117874 (745 tests), Extended quality 47863117393 (31 jobs, 37 targeted mutants). The independent ray/segment oracle checked 12,008 exact cases on both runtimes. Layout quality did not trigger.
+
+# Alpha.94 exact geometry hot path
+
+See [datum-picking precision](interaction-contract.md#exact-distance-arithmetic-hot-path-alpha94). Four regressions cover zero dyadics across numerical consumers, exact scalar radial reductions, unit cardinal segment interiors and adjacent-encoding midpoint ties. Add 4,000 axis-aligned radial and 4,000 cardinal segment cases to independent exact oracles. The paired benchmark compiles actual alpha.93 from its pinned Git revision, compares all inputs before timing, and records representative kernel and spatial-index query costs. CI records actual results.
