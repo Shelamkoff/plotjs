@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.96, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.97, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -133,6 +133,10 @@ Guard the spatial grid candidate window against binary64 rounding at cell bounda
 ## Alpha.96 changes
 
 Encode radial sector boundaries sequentially using the existing start+sweep representation; internal neighboring endpoints are bit-identical, and no later sector can become an accidental full-ring sentinel. Closing-angle rounding and native arc precision are still finite. See [radial contracts](radial-contract.md#shared-encoded-sector-boundaries-alpha96).
+
+## Alpha.97 changes
+
+Recover representable leading radial angles before normalization underflow by accumulating exceptionally small raw prefixes exactly, then seed the ordinary compensated path once. Exactness is defined on the observed normalized denominator; native raster limits and encoded closure constraints remain. See [radial contracts](radial-contract.md#subnormal-leading-radial-weights-alpha97).
 
 ## Latest fully extended candidate
 

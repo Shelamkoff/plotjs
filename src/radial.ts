@@ -7,6 +7,7 @@ import { nonempty, resolveTheme } from './theme.js';
 import { radialHit } from './hit.js';
 import type { HitTarget } from './hit.js';
 import {resolveHiddenIds} from './visibility.js';
+import {createExactRadialPrefix} from './affine-fallback.js';
 
 const TAU=2*Math.PI;
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
@@ -72,12 +73,34 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
   const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
+  // Keep the ordinary compensated path unchanged for ordinary leading
+  // weights. For extremely small leading fractions, accumulate the raw
+  // source weights exactly, before either normalization or angular rounding.
+  // Leave a normal-range margin: subnormal discarded weights cannot
+  // accumulate to an ULP there even at the maximum JS array length.
+  const tinyPrefixLimit=total*2**-970;
+  let leading=true,prefix:ReturnType<typeof createExactRadialPrefix>|undefined;
   let previous=0,boundary=startAngle;
   for(const [index,d] of data.entries()){
     let end=previous;
     if(d.visible&&d.value>0){
-      const fraction=running.add(d.value/max)/total;
-      end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,fraction*TAU));
+      const weight=d.value/max;
+      let offset:number;
+      if(leading&&(prefix!==undefined||weight<tinyPrefixLimit)){
+        prefix??=createExactRadialPrefix(max,total,TAU);
+        const [normalized,angle]=prefix(d.value);
+        if(normalized<tinyPrefixLimit)offset=angle;
+        else{
+          // Seed the ordinary accumulator with the complete recovered
+          // prefix exactly once, rather than replaying rounded weights.
+          offset=(running.add(normalized)/total)*TAU;
+          prefix=undefined;leading=false;
+        }
+      }else{
+        leading=false;
+        offset=(running.add(weight)/total)*TAU;
+      }
+      end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,offset));
     }
     // Use the actually encoded endpoint, rather than independently
     // rounding startAngle+previous and startAngle+end-previous.

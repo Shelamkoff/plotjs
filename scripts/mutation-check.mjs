@@ -382,6 +382,20 @@ const mutants=[
     "before": "return bits.getFloat64(0);",
     "after": "return sweep-Math.max(Number.MIN_VALUE,sweep*2**-53);",
     "tests": ["radial-boundaries.test.mjs"]
+  },
+  {
+    "id": "radial-prefix-double-rounding",
+    "path": "src/radial.ts",
+    "before": "if(normalized<tinyPrefixLimit)offset=angle;",
+    "after": "if(normalized<tinyPrefixLimit)offset=angle===0?0:(normalized/total)*TAU;",
+    "tests": ["radial-prefix.test.mjs"]
+  },
+  {
+    "id": "radial-prefix-handoff",
+    "path": "src/radial.ts",
+    "before": "offset=(running.add(normalized)/total)*TAU;",
+    "after": "offset=(running.add(weight)/total)*TAU;",
+    "tests": ["radial-prefix.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

@@ -52,6 +52,24 @@ function roundQuotient(n:bigint,d:bigint,e:number):number {
   const value=Number(rounded)*2**unit;
   return negative?-value:value;
 }
+/** Exact leading radial weight accumulator. The observed compensated
+ * normalized total and turn are finite positive binary64 operands.
+ * Round the normalized prefix and its angular offset independently;
+ * rounding the former first can erase an otherwise representable angle.
+ * Only finite source values and an array-bounded prefix reach this
+ * helper, so the exact sum has bounded binary64 exponent/bit growth. */
+export function createExactRadialPrefix(max:number,total:number,turn:number):(value:number)=>readonly [normalized:number,offset:number] {
+  const scale=decode(max),denominator=multiply(scale,decode(total)),angle=decode(turn);
+  let sum=ZERO;
+  return (value:number)=>{
+    sum=add(sum,decode(value));
+    const numerator=multiply(sum,angle);
+    return [
+      roundQuotient(sum.n,scale.n,sum.e-scale.e),
+      roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e)
+    ];
+  };
+}
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {
   const aa=decode(a),cc=decode(c);
   const denominator=subtract(decode(b),aa);

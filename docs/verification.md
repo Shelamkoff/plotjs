@@ -862,3 +862,11 @@ See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission
 See [radial contracts](radial-contract.md#shared-encoded-sector-boundaries-alpha96). New regression tests exercise exact internal endpoint continuity, a rounded-up terminal subtraction, subnormal and small leading slices next to dominant values, the full-ring sentinel, hidden/zero rows, seeded extreme proportions, renderer geometry metadata and standalone/engine hit parity. Four targeted mutations exercise the carried endpoint, sentinel guard, conservative rounding and the exact binary64 predecessor. A tiny-angle regression demonstrates why subtracting an estimated half-ULP can stall close to the normal/subnormal transition. CI records actual results.
 
 The initial alpha.96 Check exposed one obsolete bitwise relative-sweep expectation in the visibility suite. It now asserts the independently planned absolute one-third boundary, exact encoded shared endpoint, unchanged hidden rows and complete turn; the visibility contract is not relaxed.
+
+# Integrated alpha.95 rounded grid query window
+
+Commit d2c6da9626f97d08aba0c142b06ce98febcc2d2e passed Check 47890225931 (753 tests on Node 22/24) and Extended quality 47890226060 (32 jobs). Master advanced by fast-forward after the complete matrix passed.
+
+# Alpha.97 subnormal leading radial weights
+
+See [radial contracts](radial-contract.md#subnormal-leading-radial-weights-alpha97). New regressions use an independent integer subnormal-lattice oracle with exact integer dominant totals, leading normalization underflow, cumulative invisible weights, hidden and zero rows, nonzero subnormal origins, normal-range handoff and ordinary scene/engine parity. Targeted mutations reintroduce the intermediate normalized rounding and drop the recovered prefix at handoff. CI records actual results.
