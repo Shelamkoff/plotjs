@@ -214,12 +214,28 @@ try {
  check(mainArcs[2][2]===ri&&mainArcs[2][3]===b&&mainArcs[2][4]===mid&&mainArcs[2][5]===true&&mainArcs[3][3]===mid&&mainArcs[3][4]===a&&mainArcs[3][5]===true,'Reversed connected inner arc commands');
  check(mainArcs.every(c=>Math.abs(c[4]-c[3])<2*Math.PI),'No native full-turn shortcut for partial mark');
  const nearPaths=svg.querySelectorAll('[data-plotjs-role="sector"]');
- check(nearPaths.length===2&&(nearPaths[1].getAttribute('d').match(/A/g)||[]).length===4,'SVG shares the split partial arc geometry');
+ check(nearPaths.length===2&&(nearPaths[1].getAttribute('d').match(/A/g)||[]).length===8,'SVG subdivides the near-full partial arc geometry away from antipodal chords');
  const nearHole=context.getImageData(Math.round(cx*2),Math.round(cy*2),1,1).data;
  const nearRing=context.getImageData(Math.round((cx-(ri+ro)/2)*2),Math.round(cy*2),1,1).data;
  check(nearHole[0]===255&&nearHole[1]===255&&nearHole[2]===255,'Near-full partial donut preserves hole');
  check(nearRing[0]===255&&nearRing[1]===0&&nearRing[2]===0,'Near-full partial donut preserves ring interior');
  check(donutCanvas.hitTest(cx-(ri+ro)/2,cy,0).source.datum.id==='rest'&&donutSvg.hitTest(cx-(ri+ro)/2,cy,0).source.datum.id==='rest','Near-full renderer picking parity');
+ // Noncardinal half-turns previously used a nearly antipodal SVG
+ // chord. Exercise the more stable split and inspect native fills at
+ // representative points away from antialiased boundaries.
+ {
+  const half={...donut,startAngle:5.477052632268445,data:[{id:'one',value:1,color:'#ff0000'},{id:'two',value:1,color:'#0000ff'}]};
+  donutCanvas.update(half);donutSvg.update(half);
+  const scene=donutSvg.getScene(),paths=svg.querySelectorAll('[data-plotjs-role="sector"]');
+  check(paths.length===2,'Two native SVG half-ring paths');
+  for(const [i,mark] of scene.marks.entries()){
+   const [x,y,r,R,start,sweep]=mark.coordinates,angle=start+sweep/2,rad=(r+R)/2;
+   const px=x+rad*Math.cos(angle),py=y+rad*Math.sin(angle);
+   check((paths[i].getAttribute('d').match(/A/g)||[]).length===4,'Noncardinal half-ring subdivision');
+   check(paths[i].isPointInFill(new DOMPoint(px,py))&&!paths[i].isPointInFill(new DOMPoint(x,y)),'Native half-ring interior and hole');
+   check(donutSvg.hitTest(px,py,0).source.datum.id===half.data[i].id&&donutCanvas.hitTest(px,py,0).source.datum.id===half.data[i].id,'Half-ring hit provenance');
+  }
+ }
  donutCanvas.destroy();donutSvg.destroy();
  // Actual CSS content-box mapping and SVG screen transforms (not mock DOM).
  const root=document.createElement('div');root.style.cssText='position:relative;width:400px;height:240px';document.body.append(root);

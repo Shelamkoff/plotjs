@@ -73,20 +73,34 @@ function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void,prepared
   if(mark.type==='sector'){
     const commands:string[]=[];
     const x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
+    const point=(r:number,a:number):string=>{const [px,py]=sectorPoint(x,y,r,a);return `${px} ${py}`;};
+    const arc=(r:number,a:number,clockwise:number):string=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
     if(sweep===TAU){
-      const full=(r:number,clockwise:number):string=>`M${x+r} ${y}A${r} ${r} 0 1 ${clockwise} ${x-r} ${y}A${r} ${r} 0 1 ${clockwise} ${x+r} ${y}Z`;
-      commands.push(full(outer,1));if(inner>0)commands.push(full(inner,0));
+      // Quarter-circle endpoints avoid the ill-conditioned antipodal
+      // SVG endpoint-to-center conversion. Keep the independent closed
+      // contours and opposite winding of the full-ring sentinel.
+      const full=(r:number,clockwise:number):void=>{
+        commands.push(`M${point(r,0)}`);
+        for(let i=1;i<4;i++)commands.push(arc(r,(clockwise?i:4-i)*Math.PI/2,clockwise));
+        commands.push(arc(r,0,clockwise),'Z');
+      };
+      full(outer,1);if(inner>0)full(inner,0);
     }else{
-      const end=start+sweep,mid=start+sweep/2;
-      const point=(r:number,a:number):string=>{const [px,py]=sectorPoint(x,y,r,a);return `${px} ${py}`;};
-      const arc=(r:number,a:number,clockwise:number):string=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
-      // A single SVG arc with coincident endpoints is omitted. Split every
-      // sweep larger than PI, including a nearly full circle with rounded ends.
+      // Bound the nominal angle of every native arc by 3PI/4, away
+      // from the diameter where tiny chord errors amplify center error.
+      // Dyadic subdivisions preserve the prior midpoint and use the
+      // original encoded endpoints on both annular contours.
+      const steps=sweep>3*Math.PI/2?4:sweep>3*Math.PI/4?2:1;
+      const angles=[start];
+      for(let i=1;i<steps;i++)angles.push(start+sweep*(i/steps));
+      angles.push(start+sweep);
       commands.push(`M${point(outer,start)}`);
-      if(sweep>Math.PI)commands.push(arc(outer,mid,1));
-      commands.push(arc(outer,end,1));
-      if(inner>0){commands.push(`L${point(inner,end)}`);if(sweep>Math.PI)commands.push(arc(inner,mid,0));commands.push(arc(inner,start,0),'Z');}
-      else commands.push(`L${x} ${y}Z`);
+      for(let i=1;i<=steps;i++)commands.push(arc(outer,angles[i]!,1));
+      if(inner>0){
+        commands.push(`L${point(inner,angles[steps]!)}`);
+        for(let i=steps-1;i>=0;i--)commands.push(arc(inner,angles[i]!,0));
+        commands.push('Z');
+      }else commands.push(`L${x} ${y}Z`);
     }
     d=commands.join('');
   }else if(d===undefined){

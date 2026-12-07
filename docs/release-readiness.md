@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.103, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.104, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -161,6 +161,10 @@ Prevent the Canvas full-turn shortcut from swallowing a stored partial sector wh
 ## Alpha.103 changes
 
 Share the existing canonical radial direction kernel with explicit Canvas/SVG points and keyboard sector anchors. Hide represented midpoints that fall outside the selected primitive rather than misplace a marker. Native arc and pixel precision limits remain. See [radial contracts](radial-contract.md#shared-explicit-radial-directions-alpha103).
+
+## Alpha.104 changes
+
+Keep SVG circular arcs away from ill-conditioned antipodal chord conversion through bounded dyadic subdivision and canonical full-circle quarter arcs. Preserve stored endpoints and reversed inner winding. See [radial contracts](radial-contract.md#stable-svg-circular-arc-subdivision-alpha104).
 
 ## Latest fully extended candidate
 

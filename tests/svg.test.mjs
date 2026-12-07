@@ -53,11 +53,11 @@ test('SVG respects shared axis tokens',()=>{
   assert.ok(all(svg,'text').some(n=>n.attrs.get('y')===String(scene.plot.y+scene.plot.height+12)));
   assert.ok(all(svg,'text').some(n=>n.attrs.get('x')===String(scene.plot.x-12)));
 });
-test('SVG full donut uses four arcs with reversed inner winding, partial sectors split large arcs',()=>{
+test('SVG full donut uses eight quarter arcs with reversed inner winding, partial sectors split large arcs',()=>{
  const svg=fixture(),config={width:400,height:300,kind:'donut',data:[{id:'a',value:1}]};
  const chart=createRadialChart(svg,config);assert.throws(()=>createChart(svg,spec()),/owned/);
- let paths=all(svg,'path');assert.equal(paths.length,1);let d=paths[0].attrs.get('d');assert.equal((d.match(/A/g)||[]).length,4);assert.equal((d.match(/ 0 1 1 /g)||[]).length,2);assert.equal((d.match(/ 0 1 0 /g)||[]).length,2);assert.equal(all(svg,'text').length,0);
- chart.update({...config,data:[{id:'a',value:1},{id:'b',value:1e-15}]});paths=all(svg,'path');assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,4);
+ let paths=all(svg,'path');assert.equal(paths.length,1);let d=paths[0].attrs.get('d');assert.equal((d.match(/A/g)||[]).length,8);assert.equal((d.match(/ 0 0 1 /g)||[]).length,4);assert.equal((d.match(/ 0 0 0 /g)||[]).length,4);assert.equal(all(svg,'text').length,0);
+ chart.update({...config,data:[{id:'a',value:1},{id:'b',value:1e-15}]});paths=all(svg,'path');assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,8);
  chart.update({width:400,height:300,kind:'pie',data:[{id:'a',value:1},{id:'b',value:3}]});paths=all(svg,'path');assert.equal(paths.length,2);assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,1);assert.equal((paths[1].attrs.get('d').match(/A/g)||[]).length,2);assert.ok(paths[0].attrs.get('d').endsWith('L200 150Z'));
  chart.destroy();assert.throws(()=>createRadialChart(svg,{...config,data:[{id:'x',value:1,color:'invalid-color'}]}));createChart(svg,spec()).destroy();
 });
@@ -86,7 +86,8 @@ test('SVG shares the near-full partial Canvas endpoints and midpoint without usi
   assert.ok(sweep<tau);assert.equal(end-start,tau);
   const point=(r,a)=>`${x+r*Math.cos(a%tau)} ${y+r*Math.sin(a%tau)}`;
   const arc=(r,a,clockwise)=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
-  const expected=`M${point(outer,start)}`+arc(outer,mid,1)+arc(outer,end,1)+(inner>0?`L${point(inner,end)}`+arc(inner,mid,0)+arc(inner,start,0)+'Z':`L${x} ${y}Z`);
+  const quarter=start+sweep/4,threeQuarters=start+sweep*.75;
+  const expected=`M${point(outer,start)}`+arc(outer,quarter,1)+arc(outer,mid,1)+arc(outer,threeQuarters,1)+arc(outer,end,1)+(inner>0?`L${point(inner,end)}`+arc(inner,threeQuarters,0)+arc(inner,mid,0)+arc(inner,quarter,0)+arc(inner,start,0)+'Z':`L${x} ${y}Z`);
   renderSvg(svg,scene);
   const paths=all(svg,'path').filter(p=>p.attrs.get('data-plotjs-role')==='sector');
   assert.equal(paths.length,2);assert.equal(paths[1].attrs.get('d'),expected);
@@ -106,4 +107,59 @@ test('SVG paths use exact shared cardinal endpoints through the binary64 turn se
   const j=(i+1)%4;
   assert.equal(paths[i].attrs.get('d'),`M${outer[i].join(' ')}A${R} ${R} 0 0 1 ${outer[j].join(' ')}L${inner[j].join(' ')}A${r} ${r} 0 0 0 ${inner[i].join(' ')}Z`);
  }
+});
+
+/** Independent SVG circular endpoint-to-center conversion in scaled
+ * coordinates. The SVG radius correction is included if a chord
+ * exceeds the nominal diameter. No production angle helpers. */
+function circularArcs(path){
+ const arcs=[];
+ let previous,subpath;
+ for(const token of path.match(/[MALZ][^MALZ]*/g)??[]){
+  const command=token[0],args=token.slice(1).trim().split(/\s+/).filter(Boolean).map(Number);
+  if(command==='M'){previous=args;subpath=args;}
+  else if(command==='L'){previous=args;}
+  else if(command==='Z'){previous=subpath;}
+  else{
+   const [r,ry,rotation,large,clockwise,x,y]=args;
+   assert.equal(args.length,7);assert.equal(r,ry);assert.equal(rotation,0);
+   const dx=(previous[0]-x)/2,dy=(previous[1]-y)/2;
+   const lambda=(dx/r)**2+(dy/r)**2;
+   assert.ok(lambda>0,'large-sweep arc must not collapse to a coincident chord');
+   const coefficient=(large===clockwise?-1:1)*Math.sqrt(Math.max(0,(1-lambda)/lambda));
+   const cx=(previous[0]+x)/2+coefficient*dy,cy=(previous[1]+y)/2-coefficient*dx;
+   arcs.push({r,large,clockwise,lambda,cx,cy,correctedRadius:r*Math.max(1,Math.sqrt(lambda))});
+   previous=[x,y];
+  }
+ }
+ return arcs;
+}
+test('long radial SVG arcs avoid the near-antipodal center reconstruction instability',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js'),tau=2*Math.PI;
+ let checked=0;
+ const origins=[5.477052632268445,.2,1.3,3.8,Math.PI,0,3*Math.PI/2];
+ for(let i=0;i<80;i++)origins.push((i+.37)*tau/80);
+ for(const origin of origins)for(const kind of ['pie','donut']){
+  for(const values of [[1],[1,1],[1,1+2**-50],[1,2**-50],[1,3],[7,1]]){
+   const svg=fixture(),scene=buildRadialScene({width:400,height:400,startAngle:origin,kind,data:values.map((value,i)=>({id:String(i),value}))});
+   renderSvg(svg,scene);
+   const paths=all(svg,'path').filter(p=>p.attrs.get('data-plotjs-role')==='sector');
+   for(const [i,mark] of scene.marks.entries()){
+    const [x,y,inner,outer,start,sweep]=mark.coordinates;
+    if(sweep<=3*Math.PI/4)continue;
+    const arcs=circularArcs(paths[i].attrs.get('d'));
+    const count=sweep>3*Math.PI/2?4:2;
+    assert.equal(arcs.length,count*(inner>0?2:1));
+    for(const [j,arc] of arcs.entries()){
+     assert.equal(arc.r,j<count?outer:inner);
+     assert.equal(arc.large,0);assert.equal(arc.clockwise,j<count?1:0);
+     assert.ok(arc.lambda<=.86,'native chord is separated from the diameter');
+     assert.equal(arc.correctedRadius,arc.r);
+     assert.ok(Math.hypot(arc.cx-x,arc.cy-y)<=arc.r*1e-12,JSON.stringify({origin,kind,sweep,arc,x,y}));
+     checked++;
+    }
+   }
+  }
+ }
+ assert.ok(checked>=4000);
 });

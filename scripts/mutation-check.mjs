@@ -536,6 +536,20 @@ const mutants=[
     "before": "if(sectorDistance(x,y,g)!==0)return undefined;",
     "after": "if(sectorDistance(x,y,g)<0)return undefined;",
     "tests": ["datum-highlight.test.mjs"]
+  },
+  {
+    "id": "radial-svg-antipodal",
+    "path": "src/svg.ts",
+    "before": "const steps=sweep>3*Math.PI/2?4:sweep>3*Math.PI/4?2:1;",
+    "after": "const steps=sweep>Math.PI?2:1;",
+    "tests": ["svg.test.mjs"]
+  },
+  {
+    "id": "radial-svg-full-quarter",
+    "path": "src/svg.ts",
+    "before": "for(let i=1;i<4;i++)commands.push(arc(r,(clockwise?i:4-i)*Math.PI/2,clockwise));",
+    "after": "for(let i=2;i<4;i+=2)commands.push(arc(r,(clockwise?i:4-i)*Math.PI/2,clockwise));",
+    "tests": ["svg.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
