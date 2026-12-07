@@ -246,42 +246,76 @@ export function indexRadialTargets(targets:HitRange,plot:PlotRect):HitIndex|unde
   if(last.startAngle!==boundary)return undefined;
   return certifiedRadialIndex(targets,plot,first,last,origin,boundedRays);
 }
-/** Complete reverse sweep of a certified run. Adjacent interior sectors
- * have exactly the same ray, center and radii at their shared boundary.
- * Reuse the observed direction, side and (when evaluated) finite
- * segment distance. Keep only the next boundary's scalars. No angular
- * candidate is pruned based on a rounded nonzero distance. */
+/** Complete reverse sweep, or conservative angular branch-and-bound.
+ * The two boundary rays of a range enclose all its interior rays in
+ * the certified order. Outside that angular interval, the nearest
+ * point of an ideal unit-direction annular sector lies on one of its
+ * boundary segments. The near-unit ray certificate and normal-scale
+ * error margin cover observed segment and distance rounding. */
 function scanRadialEdges(targets:HitRange,first:SectorGeometry,last:SectorGeometry,x:number,y:number,
-  dx:number,dy:number,centerDistance:number,tolerance:number,firstDistance:number,lastDistance:number):HitResult|undefined {
+  dx:number,dy:number,centerDistance:number,tolerance:number,firstDistance:number,lastDistance:number,
+  candidate:number,candidateDistance:number,boundedRays:boolean,origin:Direction):HitResult|undefined {
   const n=targets.length,cx=first.x,cy=first.y;
-  let winner=-1,nearest=tolerance;
+  let winner=-1,nearest=tolerance,band:number|undefined;
   function consider(i:number,value:number):void {
-    if(value<nearest||(value===nearest&&winner<0)){nearest=value;winner=i;}
+    // The angular candidate may seed a nonzero result before the
+    // reverse traversal. Use the actual ordinal for every tie.
+    if(value<nearest||(value===nearest&&i>winner)){nearest=value;winner=i;}
   }
   consider(n-1,lastDistance);
-  let rightRay=sectorRay(last.startAngle),rightSide=raySide(x,y,cx,cy,rightRay,dx,dy);
-  let rightDistance:number|undefined,band:number|undefined;
-  for(let i=n-2;i>0;i--){
-    const g=targets.geometryAt(i) as SectorGeometry;
-    const leftRay=sectorRay(g.startAngle),leftSide=raySide(x,y,cx,cy,leftRay,dx,dy);
-    let value:number,leftDistance:number|undefined;
-    // The certificate excludes coincident rays and major interior
-    // sweeps. This is exactly sectorContainsAngle's minor predicate.
-    if(leftSide>=0&&rightSide<=0){
-      band??=sectorBandDistance(x,y,first,centerDistance);
-      value=band;
-    }else{
-      const right=rightDistance??sectorEdgeDistance(x,y,first,rightRay,dx,dy);
-      leftDistance=sectorEdgeDistance(x,y,first,leftRay,dx,dy);
-      value=Math.min(leftDistance,right);
+  const lastRay=sectorRay(last.startAngle);
+  function scanRange(lo:number,hi:number,rightRay:Direction,rightDistance:number|undefined):void {
+    let rightSide=raySide(x,y,cx,cy,rightRay,dx,dy);
+    for(let i=hi-1;i>=lo;i--){
+      const g=targets.geometryAt(i) as SectorGeometry;
+      const leftRay=sectorRay(g.startAngle),leftSide=raySide(x,y,cx,cy,leftRay,dx,dy);
+      let value:number,leftDistance:number|undefined;
+      // The certificate excludes coincident rays and major interior
+      // sweeps. This is exactly sectorContainsAngle's minor predicate.
+      if(leftSide>=0&&rightSide<=0){
+        band??=sectorBandDistance(x,y,first,centerDistance);
+        value=band;
+      }else{
+        const right=rightDistance??sectorEdgeDistance(x,y,first,rightRay,dx,dy);
+        leftDistance=sectorEdgeDistance(x,y,first,leftRay,dx,dy);
+        value=Math.min(leftDistance,right);
+      }
+      consider(i,value);
+      if(nearest===0)break;
+      // An angularly admitted interval did not evaluate its left edge:
+      // clear the cached gap rather than reuse an unrelated segment.
+      rightRay=leftRay;rightSide=leftSide;rightDistance=leftDistance;
     }
-    consider(i,value);
-    if(nearest===0)break;
-    // An angularly admitted interval did not evaluate its left edge:
-    // clear the cached gap rather than reuse an unrelated segment.
-    rightRay=leftRay;rightSide=leftSide;rightDistance=leftDistance;
   }
-  consider(0,firstDistance);
+  const scale=Math.max(Math.abs(dx),Math.abs(dy),first.outerRadius);
+  // Very small displacements can give nonadjacent rounded ties. A
+  // linear shared-edge sweep is cheaper when the angular lower bound
+  // is uninformative. Extreme scales and uncertified norms also fall
+  // back without attempting numerical pruning.
+  if(boundedRays&&n>=512&&scale>=2**-970&&scale<=2**970&&Number.isFinite(centerDistance)&&centerDistance>scale*2**-10){
+    consider(candidate,candidateDistance);
+    consider(0,firstDistance);
+    const margin=scale*2**-20;
+    const edge=(ray:Direction):number=>sectorEdgeDistance(x,y,first,ray,dx,dy);
+    function walk(lo:number,hi:number,leftDistance:number,rightRay:Direction,rightDistance:number):void {
+      if(nearest===0)return;
+      // The upper-bound candidate and its previous ordinal cover
+      // every possible admitted interior sector, including closed
+      // shared rays. Never prune a range containing either ordinal.
+      if((hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;
+      if(hi-lo<=32){scanRange(lo,hi,rightRay,rightDistance);return;}
+      const mid=lo+Math.floor((hi-lo)/2),g=targets.geometryAt(mid) as SectorGeometry;
+      const midRay=sectorRay(g.startAngle),midDistance=edge(midRay);
+      // Visit higher draw ordinals first. Each split computes its
+      // shared boundary distance once, without persistent tree data.
+      walk(mid,hi,midDistance,rightRay,rightDistance);
+      walk(lo,mid,leftDistance,midRay,midDistance);
+    }
+    walk(1,n-1,edge(origin),lastRay,edge(lastRay));
+  }else{
+    scanRange(1,n-1,lastRay,undefined);
+    consider(0,firstDistance);
+  }
   return winner<0?undefined:Object.freeze({...targets.at(winner),distance:nearest});
 }
 function certifiedRadialIndex(targets:HitRange,plot:PlotRect,first:SectorGeometry,last:SectorGeometry,origin:Direction,boundedRays:boolean):HitIndex {
@@ -311,13 +345,13 @@ function certifiedRadialIndex(targets:HitRange,plot:PlotRect,first:SectorGeometr
     // rays. Outside it, the existing segment kernels cannot report
     // zero unless the query lies on one of those admitted rays.
     // Thus no other interior interval can beat this zero-distance hit.
-    if(sectorDistanceFromDelta(x,y,targets.geometryAt(candidate) as SectorGeometry,dx,dy,centerDistance)===0)return result(candidate,0);
+    const candidateDistance=sectorDistanceFromDelta(x,y,targets.geometryAt(candidate) as SectorGeometry,dx,dy,centerDistance);
+    if(candidateDistance===0)return result(candidate,0);
     const firstDistance=sectorDistanceFromDelta(x,y,first,dx,dy,centerDistance);
     if(firstDistance===0)return result(0,0);
     // Nonzero distances can tie after rounding even at remote angles.
-    // Sweep all certified interior intervals, sharing their edges
-    // instead of recomputing the same distance at both neighbors.
-    return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,centerDistance,tolerance,firstDistance,lastDistance);
+    // Only reject ranges with a strictly separated lower bound.
+    return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,centerDistance,tolerance,firstDistance,lastDistance,candidate,candidateDistance,boundedRays,origin);
   }});
 }
 /** A certified radial index or the ordinary bounded uniform grid. */

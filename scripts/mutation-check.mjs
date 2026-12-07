@@ -421,14 +421,14 @@ const mutants=[
   {
     "id": "radial-index-fallback",
     "path": "src/hit.ts",
-    "before": "return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,centerDistance,tolerance,firstDistance,lastDistance);",
+    "before": "return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,centerDistance,tolerance,firstDistance,lastDistance,candidate,candidateDistance,boundedRays,origin);",
     "after": "return undefined;",
     "tests": ["radial-index.test.mjs"]
   },
   {
     "id": "radial-nearest-tie",
     "path": "src/hit.ts",
-    "before": "if(value<nearest||(value===nearest&&winner<0)){nearest=value;winner=i;}",
+    "before": "if(value<nearest||(value===nearest&&i>winner)){nearest=value;winner=i;}",
     "after": "if(value<=nearest){nearest=value;winner=i;}",
     "tests": ["radial-nearest.test.mjs"]
   },
@@ -473,6 +473,27 @@ const mutants=[
     "before": "if(!(scale>=2**-970&&scale<=2**970&&Number.isFinite(d)))return false;",
     "after": "if(!(scale>0&&Number.isFinite(scale)&&Number.isFinite(d)))return false;",
     "tests": ["radial-band-miss.test.mjs"]
+  },
+  {
+    "id": "radial-range-prune",
+    "path": "src/hit.ts",
+    "before": "if((hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;",
+    "after": "if(false&&(hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;",
+    "tests": ["radial-range-pruning.test.mjs"]
+  },
+  {
+    "id": "radial-range-protect-direction",
+    "path": "src/hit.ts",
+    "before": "if((hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;",
+    "after": "if(Math.min(leftDistance,rightDistance)-nearest>margin)return;",
+    "tests": ["radial-range-pruning.test.mjs"]
+  },
+  {
+    "id": "radial-range-nearer-boundary",
+    "path": "src/hit.ts",
+    "before": "if((hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;",
+    "after": "if((hi<=candidate-1||lo>candidate)&&Math.max(leftDistance,rightDistance)-nearest>margin)return;",
+    "tests": ["radial-range-pruning.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

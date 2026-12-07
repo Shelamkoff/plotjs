@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.100, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.101, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -150,6 +150,10 @@ Reuse shared radial boundary calculations during the certified nonzero-distance 
 
 A conservative certified annular radial lower-bound guard rejects far hole/exterior misses in constant work, with the original full-distance fallback near tolerance boundaries and extreme scales. Reuse the common center displacement/distance across certified candidates. See [datum-picking contracts](interaction-contract.md#conservative-annular-miss-rejection-alpha100).
 
+## Alpha.101 changes
+
+Conservative implicit angular-range rejection accelerates separated positive-distance queries while preserving rounded distances and later ties. No persistent tree storage; ambiguous/near-center and extreme-scale cases retain the shared-edge scan. See [datum-picking contracts](interaction-contract.md#conservative-angular-range-rejection-alpha101).
+
 ## Latest fully extended candidate
 
-Alpha.99 (575e3f70620b3f541e5ae543c5489b4e5f1adb33) passed the full 36-job extended matrix and 775 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.100 (ee65509a97c5a545485be0a010f1fe3b18007176) passed the full 37-job extended matrix and 780 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

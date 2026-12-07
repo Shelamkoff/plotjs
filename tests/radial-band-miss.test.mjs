@@ -35,7 +35,8 @@ test('certified annular misses require no geometry reads even with positive tole
     }
     const accepted=[cx+r/4,cy,M];reset();
     assert.deepEqual(index.hitTest(...accepted),oracle.hitTest(...accepted));
-    assert.ok(stats.geometry>=n-2,'accepted positive-distance queries still inspect the certified run');
+    if(n>=8192)assert.ok(stats.geometry<n/4,'separated angular ranges may be rejected for accepted queries');
+    else assert.ok(stats.geometry>=n-2,'small certified runs still use the shared-edge sweep');
     assert.equal(stats.records,1);
   }
 });

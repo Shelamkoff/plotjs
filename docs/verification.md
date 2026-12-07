@@ -896,3 +896,11 @@ Commit 575e3f70620b3f541e5ae543c5489b4e5f1adb33 passed Check 47921448245 (775 te
 See [datum-picking contracts](interaction-contract.md#conservative-annular-miss-rejection-alpha100). Regression tests compare the new radial guard with the complete scan at finite tolerance boundaries, near half-unit rounded subtraction, exponent extremes, near-tangent and seeded normal-scale queries, and update failure/hidden/major terminal cases. Instrument zero geometry reads for proved misses and full fallback at extreme scales. Three targeted mutations remove rejection, remove its safety margin or remove the scale gate. The paired benchmark compiles actual alpha.99 and verifies identical outputs before measuring separate far-miss and accepted workloads. CI records actual results.
 
 The initial implementation passed 780 ordinary tests on both Node 22/24 and all three new targeted mutants. Paired miss workloads demonstrated constant-time rejection; short interior samples showed variable overhead, motivating the equivalent early nominal-gap gate before computing the scale. Final run evidence is tracked separately.
+
+# Integrated alpha.100 annular miss rejection
+
+Commit ee65509a97c5a545485be0a010f1fe3b18007176 passed Check 47931836212 (780 tests on Node 22/24) and Extended quality 47931835400 (37 jobs). All three targeted mutants were killed. At 32768 sectors the paired hole-miss ratios against alpha.99 were 0.00003995 (Node 22) and 0.00004786 (Node 24), with identical outputs. Interior ratios at that size were 0.985 and 1.002 respectively. Master advanced without force.
+
+# Alpha.101 angular-range rejection
+
+See [datum-picking contracts](interaction-contract.md#conservative-angular-range-rejection-alpha101). Six new regressions test accepted hole/exterior read bounds, dense rounded ties in a protected range, the nearer boundary and a later tie across a split, complete near-center/extreme-scale fallback, normal-scale differential queries and lifecycle parity. Previous shared-edge instrumentation now deliberately exercises the near-center linear path. Three targeted mutations disable range rejection, discard the protected interval or use the farther boundary. The paired benchmark compiles actual alpha.100 and checks every output before timing. CI records actual results.

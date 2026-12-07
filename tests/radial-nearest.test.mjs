@@ -126,7 +126,9 @@ test('linear nearest sweep evaluates each shared segment at most once and materi
   const index=indexRadialTargets({...range,geometryAt(i){reads++;return range.geometryAt(i);},at(i){records++;return range.at(i);}},scene.plot);
   assert.ok(index);
   const {x:cx,y:cy,innerRadius:r}=scene.hitTargets[0].geometry,a=.7;
-  const q=[cx+.5*r*Math.cos(a),cy+.5*r*Math.sin(a),M];
+  // Near-center queries deliberately retain the full shared-edge
+  // sweep so its operation-count regression remains independently tested.
+  const q=[cx+r*2**-12*Math.cos(a),cy+r*2**-12*Math.sin(a),M];
   const expected=indexTargets(range,scene.plot,0).hitTest(...q);
   assert.ok(expected.distance>0);
   const originalHypot=Math.hypot,originalSin=Math.sin,originalCos=Math.cos;
