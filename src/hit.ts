@@ -1,5 +1,7 @@
 import {pointAt,columnarSummary} from './data.js';
 import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap} from './affine-fallback.js';
+import {TAU,sectorRay} from './radial-angle.js';
+import type {Direction} from './radial-angle.js';
 import {arrayHits,HitList} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import type {ColumnarData,DataRun} from './data.js';
@@ -58,19 +60,7 @@ function bounds(g:HitGeometry):Box {
   const r=g.kind==='circle'?g.radius:g.outerRadius;
   return [g.x-r,g.y-r,g.x+r,g.y+r];
 }
-const TAU=2*Math.PI,MIN_NORMAL=2**-1022,NEAR_BOUNDARY=2**-26;
-type Direction=readonly [number,number];
-/** The angle domain already uses the binary64 TAU period. Canonical
- * cardinal rays keep its seams and shared half-circle edges closed;
- * all other directions use the observed reduced-angle sin/cos. */
-function sectorRay(angle:number):Direction {
-  const a=angle%TAU;
-  if(a===0)return [1,0];
-  if(a===Math.PI/2)return [0,1];
-  if(a===Math.PI)return [-1,0];
-  if(a===3*Math.PI/2)return [0,-1];
-  return [Math.cos(a),Math.sin(a)];
-}
+const MIN_NORMAL=2**-1022,NEAR_BOUNDARY=2**-26;
 function compareCoordinate(a:number,b:number):-1|0|1{return a<b?-1:a>b?1:0;}
 function raySide(x:number,y:number,cx:number,cy:number,ray:Direction,dx=x-cx,dy=y-cy):number {
   const [u,v]=ray;
@@ -157,7 +147,8 @@ function sectorBandDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'secto
   const outer=radialGap(x,y,g.x,g.y,g.outerRadius,d,false);
   return outer>0||g.innerRadius===0?outer:radialGap(x,y,g.x,g.y,g.innerRadius,d,true);
 }
-function sectorDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>):number {
+/** Internal primitive query, also used to validate decorative sector anchors. */
+export function sectorDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>):number {
   const dx=x-g.x,dy=y-g.y,d=Math.hypot(dx,dy);
   return sectorDistanceFromDelta(x,y,g,dx,dy,d);
 }

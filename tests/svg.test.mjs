@@ -84,11 +84,26 @@ test('SVG shares the near-full partial Canvas endpoints and midpoint without usi
   const svg=fixture(),scene=buildRadialScene({width:400,height:300,startAngle:1,kind,data:[{id:'tiny',value:2**-54},{id:'rest',value:1}]});
   const [x,y,inner,outer,start,sweep]=scene.marks[1].coordinates,end=start+sweep,mid=start+sweep/2;
   assert.ok(sweep<tau);assert.equal(end-start,tau);
-  const point=(r,a)=>`${x+r*Math.cos(a)} ${y+r*Math.sin(a)}`;
+  const point=(r,a)=>`${x+r*Math.cos(a%tau)} ${y+r*Math.sin(a%tau)}`;
   const arc=(r,a,clockwise)=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
   const expected=`M${point(outer,start)}`+arc(outer,mid,1)+arc(outer,end,1)+(inner>0?`L${point(inner,end)}`+arc(inner,mid,0)+arc(inner,start,0)+'Z':`L${x} ${y}Z`);
   renderSvg(svg,scene);
   const paths=all(svg,'path').filter(p=>p.attrs.get('data-plotjs-role')==='sector');
   assert.equal(paths.length,2);assert.equal(paths[1].attrs.get('d'),expected);
+ }
+});
+
+test('SVG paths use exact shared cardinal endpoints through the binary64 turn seam',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js'),svg=fixture();
+ const scene=buildRadialScene({kind:'donut',width:400,height:400,startAngle:3*Math.PI/2,data:[{id:'a',value:1},{id:'b',value:1},{id:'c',value:1},{id:'d',value:1}]});
+ renderSvg(svg,scene);
+ const [cx,cy,r,R]=scene.marks[0].coordinates;
+ const points=(radius)=>[[cx,cy-radius],[cx+radius,cy],[cx,cy+radius],[cx-radius,cy]];
+ const outer=points(R),inner=points(r);
+ const paths=all(svg,'path').filter(p=>p.attrs.get('data-plotjs-role')==='sector');
+ assert.equal(paths.length,4);
+ for(let i=0;i<4;i++){
+  const j=(i+1)%4;
+  assert.equal(paths[i].attrs.get('d'),`M${outer[i].join(' ')}A${R} ${R} 0 0 1 ${outer[j].join(' ')}L${inner[j].join(' ')}A${r} ${r} 0 0 0 ${inner[i].join(' ')}Z`);
  }
 });

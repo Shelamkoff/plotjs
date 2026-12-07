@@ -508,6 +508,34 @@ const mutants=[
     "before": "if(split)path.arc(x,y,inner,end,mid,true);",
     "after": "if(split)path.arc(x,y,inner,end,mid);",
     "tests": ["canvas.test.mjs"]
+  },
+  {
+    "id": "radial-shared-cardinal",
+    "path": "src/radial-angle.ts",
+    "before": "if(a===3*Math.PI/2)return [0,-1];",
+    "after": "if(a===3*Math.PI/2)return [Math.cos(a),Math.sin(a)];",
+    "tests": ["radial-angle.test.mjs"]
+  },
+  {
+    "id": "radial-canvas-explicit-ray",
+    "path": "src/canvas.ts",
+    "before": "path.moveTo(...sectorPoint(x,y,outer,start));",
+    "after": "path.moveTo(x+outer*Math.cos(start),y+outer*Math.sin(start));",
+    "tests": ["canvas.test.mjs"]
+  },
+  {
+    "id": "radial-svg-explicit-ray",
+    "path": "src/svg.ts",
+    "before": "const [px,py]=sectorPoint(x,y,r,a);return",
+    "after": "const [px,py]=sectorPoint(x,y,r,a);return Number.isFinite(px+py)?(x+r*Math.cos(a))+' '+(y+r*Math.sin(a)):",
+    "tests": ["svg.test.mjs"]
+  },
+  {
+    "id": "radial-marker-admission",
+    "path": "src/datum-highlight.ts",
+    "before": "if(sectorDistance(x,y,g)!==0)return undefined;",
+    "after": "if(false&&sectorDistance(x,y,g)!==0)return undefined;",
+    "tests": ["datum-highlight.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

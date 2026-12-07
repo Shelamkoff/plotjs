@@ -9,7 +9,7 @@ import type { HitTarget } from './hit.js';
 import {resolveHiddenIds} from './visibility.js';
 import {createExactRadialPrefix} from './affine-fallback.js';
 
-const TAU=2*Math.PI;
+import {TAU} from './radial-angle.js';
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
 interface RadialOptions {readonly hiddenIds?:readonly string[];readonly hitTesting?:boolean;readonly width:number;readonly height:number;readonly insets?:Partial<Insets>;readonly theme?:Partial<Theme>;readonly startAngle?:number;readonly data:readonly RadialDatum[]}
 export type RadialChartSpec=RadialOptions & ({readonly kind:'pie';readonly innerRadiusRatio?:never}|{readonly kind:'donut';readonly innerRadiusRatio?:number});

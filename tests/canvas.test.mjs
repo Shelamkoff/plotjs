@@ -304,11 +304,29 @@ test('Canvas keeps a rounded-full partial sector on two connected arcs, not a fu
    assert.ok(rest.every(c=>Math.abs(c[5]-c[4])<tau));
    const close=calls.map(c=>c[0]).lastIndexOf('closePath'),open=calls.map(c=>c[0]).lastIndexOf('moveTo');
    assert.ok(open<close);
-   assert.deepEqual(calls[open],['moveTo',x+outer*Math.cos(start),y+outer*Math.sin(start)]);
-   assert.ok(calls.slice(open,close).some(c=>c[0]==='lineTo'&&c[1]===(inner>0?x+inner*Math.cos(end):x)&&c[2]===(inner>0?y+inner*Math.sin(end):y)));
+   assert.deepEqual(calls[open],['moveTo',x+outer*Math.cos(start%tau),y+outer*Math.sin(start%tau)]);
+   assert.ok(calls.slice(open,close).some(c=>c[0]==='lineTo'&&c[1]===(inner>0?x+inner*Math.cos(end%tau):x)&&c[2]===(inner>0?y+inner*Math.sin(end%tau):y)));
    // Actual full-ring sentinel remains the old independent-circle path.
    calls.length=0;renderCanvas(canvas,buildRadialScene({...config,data:[{id:'full',value:1}]}));
    assert.deepEqual(calls.filter(c=>c[0]==='arc'),kind==='donut'?[['arc',x,y,outer,0,tau],['arc',x,y,inner,tau,0,true]]:[['arc',x,y,outer,0,tau]]);
   }
  }
+});
+
+test('Canvas explicit radial connections use canonical cardinal and wrapped rays',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js');
+ const {canvas,calls}=fixture();
+ const scene=buildRadialScene({kind:'donut',width:400,height:400,startAngle:3*Math.PI/2,data:[{id:'a',value:1},{id:'b',value:1},{id:'c',value:1},{id:'d',value:1}]});
+ renderCanvas(canvas,scene);
+ const [cx,cy,r,R]=scene.marks[0].coordinates;
+ // At 3PI/2 the uncorrected cos would displace a representable X.
+ assert.notEqual(cx+R*Math.cos(3*Math.PI/2),cx);
+ assert.deepEqual(calls.filter(c=>c[0]==='moveTo'),[
+  ['moveTo',cx,cy-R],['moveTo',cx+R,cy],['moveTo',cx,cy+R],['moveTo',cx-R,cy]
+ ]);
+ assert.deepEqual(calls.filter(c=>c[0]==='lineTo'),[
+  ['lineTo',cx+r,cy],['lineTo',cx,cy+r],['lineTo',cx-r,cy],['lineTo',cx,cy-r]
+ ]);
+ // Native angles and ordinary forward/reverse arc counts stay unchanged.
+ assert.equal(calls.filter(c=>c[0]==='arc').length,8);
 });

@@ -1,5 +1,7 @@
 import type {ChartFrame} from './engine.js';
 import type {HitGeometry} from './hit.js';
+import {sectorDistance} from './hit.js';
+import {TAU,sectorPoint} from './radial-angle.js';
 import type {Position} from './pointer.js';
 import type {ObservableDatumNavigator} from './datum-navigator.js';
 
@@ -7,7 +9,7 @@ import type {ObservableDatumNavigator} from './datum-navigator.js';
  * a second lookup, another hit grid or an independent selected ordinal. */
 export type DatumSelectionSource=Pick<ObservableDatumNavigator,'getSelection'|'on'>;
 export interface DatumHighlight {destroy():void}
-const NS='http://www.w3.org/2000/svg',TAU=2*Math.PI;
+const NS='http://www.w3.org/2000/svg';
 interface Marker {readonly position:Position;readonly radius:number}
 /** Internal deterministic anchor in logical chart pixels. Never turn
  * an offscreen point into a synthetic point at the viewport edge. For
@@ -25,9 +27,15 @@ export function datumMarker(g:HitGeometry,frame:ChartFrame):Marker|undefined {
     x=left+(r-left)/2;y=top+(b-top)/2;
   }else if(g.kind==='sector'){
     if(!(Number.isFinite(g.innerRadius)&&Number.isFinite(g.outerRadius)&&g.innerRadius>=0&&g.outerRadius>g.innerRadius&&
-         Number.isFinite(g.startAngle)&&Number.isFinite(g.sweep)&&g.sweep>0&&g.sweep<=TAU))return undefined;
+         Number.isFinite(g.startAngle)&&Number.isFinite(g.sweep)&&g.sweep>0&&g.sweep<=TAU&&
+         g.startAngle+g.sweep>g.startAngle))return undefined;
     const radius=g.innerRadius+(g.outerRadius-g.innerRadius)/2,angle=g.startAngle+g.sweep/2;
-    x+=radius*Math.cos(angle);y+=radius*Math.sin(angle);
+    [x,y]=sectorPoint(g.x,g.y,radius,angle);
+    // The representable midpoint may round outside a very thin sector
+    // or collapse onto its center. Do not highlight a different datum.
+    // Validate this primitive alone, without building/querying an index.
+    if(!Number.isFinite(x)||!Number.isFinite(y)||(x===g.x&&y===g.y))return undefined;
+    if(sectorDistance(x,y,g)!==0)return undefined;
   }else if(g.kind==='circle'&&!(Number.isFinite(g.radius)&&g.radius>0))return undefined;
   const radius=Math.min(5,p.width/4,p.height/4);
   if(!Number.isFinite(x)||!Number.isFinite(y)||!(radius>0)||x<p.x||x>right||y<p.y||y>bottom)return undefined;

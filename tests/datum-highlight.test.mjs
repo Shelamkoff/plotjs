@@ -33,3 +33,27 @@ test('invalid or unrepresentable chart rectangles never produce nonfinite marker
  }
  assert.deepEqual(datumMarker(g,{width:2,height:2,plot:{x:0,y:0,width:2,height:2}}),{position:{x:0,y:0},radius:.5});
 });
+
+test('thin generated cardinal sectors use the same midpoint ray as picking',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js');
+ const {indexTargets}=await import('../dist/hit.js');
+ const {arrayHits}=await import('../dist/hit-storage.js');
+ const scene=buildRadialScene({kind:'donut',width:400,height:400,startAngle:3*Math.PI/2,hitTesting:true,data:[{id:'tiny',value:2**-53},{id:'rest',value:1}]});
+ const hit=scene.hitTargets[0],g=hit.geometry,r=g.innerRadius+(g.outerRadius-g.innerRadius)/2;
+ assert.ok(g.sweep>0);assert.equal(g.startAngle+g.sweep/2,g.startAngle);
+ assert.notEqual(g.x+r*Math.cos(g.startAngle),g.x,'uncorrected midpoint crosses the cardinal ray');
+ const marker=datumMarker(g,scene);
+ assert.deepEqual(marker,{position:{x:g.x,y:g.y-r},radius:5});
+ const index=indexTargets(arrayHits([hit]),scene.plot,0);
+ assert.equal(index.hitTest(marker.position.x,marker.position.y,0)?.distance,0);
+});
+test('unrepresentable sector midpoint outside the selected primitive hides the highlight',()=>{
+ const m=Number.MIN_VALUE,R=2**53;
+ const cases=[
+  [{kind:'sector',x:0,y:0,innerRadius:m,outerRadius:2*m,startAngle:.1,sweep:.01},{width:8*m,height:8*m,plot:{x:-4*m,y:-4*m,width:8*m,height:8*m}}],
+  [{kind:'sector',x:R,y:R,innerRadius:1,outerRadius:2,startAngle:.2,sweep:.1},{width:R+8,height:R+8,plot:{x:R-8,y:R-8,width:16,height:16}}],
+  [{kind:'sector',x:R,y:R,innerRadius:0,outerRadius:1,startAngle:.2,sweep:.1},{width:R+8,height:R+8,plot:{x:R-8,y:R-8,width:16,height:16}}]
+ ];
+ for(const [g,f] of cases)assert.equal(datumMarker(g,f),undefined);
+ assert.equal(at('sector',{x:200,y:140,innerRadius:10,outerRadius:100,startAngle:6,sweep:m}),undefined);
+});

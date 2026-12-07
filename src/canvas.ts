@@ -7,6 +7,7 @@ import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { createRegistry } from './series.js';
 import type { Mark, Dots, Circles, Polyline, Polygon, SeriesRegistry } from './series.js';
 import { positive } from './theme.js';
+import {TAU,sectorPoint} from './radial-angle.js';
 import {pathToken,pathTransition,pathReuse,PATH_REUSE_MIN_COORDINATES} from './path-transition.js';
 import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath} from './canvas-disk-path.js';
 import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
@@ -108,7 +109,7 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>,clip?:RenderC
     for(let i=2;i<coords.length;i+=2)path.lineTo(coords[i]!,coords[i+1]!);
     if(mark.type==='polygon')path.closePath();
   } else if(mark.type==='sector') {
-    const x=coords[0]!,y=coords[1]!,inner=coords[2]!,outer=coords[3]!,start=coords[4]!,sweep=coords[5]!,tau=2*Math.PI;
+    const x=coords[0]!,y=coords[1]!,inner=coords[2]!,outer=coords[3]!,start=coords[4]!,sweep=coords[5]!,tau=TAU;
     if(sweep===tau){
       path.moveTo(x+outer,y);path.arc(x,y,outer,0,tau);path.closePath();
       if(inner>0){path.moveTo(x+inner,y);path.arc(x,y,inner,tau,0,true);path.closePath();}
@@ -119,11 +120,11 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>,clip?:RenderC
       // branch even though the stored sweep is not the full-ring sentinel.
       // Split only that exceptional partial path at the SVG midpoint.
       const split=end-start>=tau,mid=split?start+sweep/2:start;
-      path.moveTo(x+outer*Math.cos(start),y+outer*Math.sin(start));
+      path.moveTo(...sectorPoint(x,y,outer,start));
       if(split)path.arc(x,y,outer,start,mid);
       path.arc(x,y,outer,mid,end);
       if(inner>0){
-        path.lineTo(x+inner*Math.cos(end),y+inner*Math.sin(end));
+        path.lineTo(...sectorPoint(x,y,inner,end));
         if(split)path.arc(x,y,inner,end,mid,true);
         path.arc(x,y,inner,split?mid:end,start,true);
       }else path.lineTo(x,y);

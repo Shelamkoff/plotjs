@@ -912,3 +912,11 @@ Commit a2302e55b06dc4ac7d82d44ea5e40d5b5f4a560d passed Check 47937340673 (786 te
 # Alpha.102 rounded full-turn Canvas admission
 
 See [radial contracts](radial-contract.md#rounded-full-turn-canvas-admission-alpha102). Generated near-full partial sectors at several nonzero origins exhibit a stored sweep below TAU but a reconstructed end-start equal to TAU. New Canvas and SVG command tests and real-browser checks verify the split midpoint, connected inner/outer winding, preserved true full turns, hole/interior rendering and hit provenance. Two targeted mutations remove the exceptional split or its reversed inner segment. CI records actual results.
+
+# Integrated alpha.102 rounded full-turn Canvas admission
+
+Commit 5cc254a64f964d29a02292e69621d6063c2d7bcb passed Check 47938551724 (788 tests on Node 22/24) and Extended quality 47938551721 (39 jobs). Both targeted mutations were killed; all three real-browser compatibility jobs passed. Master advanced without force.
+
+# Alpha.103 shared explicit radial directions and represented anchors
+
+See [radial contracts](radial-contract.md#shared-explicit-radial-directions-alpha103). Regressions cover exact and wrapped cardinal directions, observed noncardinal reduction, explicit Canvas and SVG geometry, the generated thin cardinal midpoint and unrepresentable midpoint loss. Existing near-full renderer expectations now use the documented shared reduced-angle endpoint convention. Four targeted mutants remove cardinal canonicalization, bypass shared Canvas/SVG points, or omit local sector anchor admission. CI records actual results.

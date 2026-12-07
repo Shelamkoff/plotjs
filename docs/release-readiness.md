@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.102, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.103, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -158,6 +158,10 @@ Conservative implicit angular-range rejection accelerates separated positive-dis
 
 Prevent the Canvas full-turn shortcut from swallowing a stored partial sector when subtraction of its absolute angles rounds to TAU. Only affected partial arcs split at the existing SVG midpoint; shared geometry and ordinary paths remain unchanged. See [radial contracts](radial-contract.md#rounded-full-turn-canvas-admission-alpha102).
 
+## Alpha.103 changes
+
+Share the existing canonical radial direction kernel with explicit Canvas/SVG points and keyboard sector anchors. Hide represented midpoints that fall outside the selected primitive rather than misplace a marker. Native arc and pixel precision limits remain. See [radial contracts](radial-contract.md#shared-explicit-radial-directions-alpha103).
+
 ## Latest fully extended candidate
 
-Alpha.101 (a2302e55b06dc4ac7d82d44ea5e40d5b5f4a560d) passed the full 38-job extended matrix and 786 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.102 (5cc254a64f964d29a02292e69621d6063c2d7bcb) passed the full 39-job extended matrix and 788 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

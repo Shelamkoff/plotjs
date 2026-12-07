@@ -9,6 +9,7 @@ import {pathToken,pathTransition,pathReuse} from './path-transition.js';
 import type {PathMark} from './path-transition.js';
 import {serializeSvgPath,prepareSvgPath,SvgPathCache} from './svg-path.js';
 import type {SerializedPath} from './svg-path.js';
+import {TAU,sectorPoint} from './radial-angle.js';
 
 const NS='http://www.w3.org/2000/svg';
 type Attributes=Readonly<Record<string,string|number>>;
@@ -72,12 +73,12 @@ function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void,prepared
   if(mark.type==='sector'){
     const commands:string[]=[];
     const x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
-    if(sweep===2*Math.PI){
+    if(sweep===TAU){
       const full=(r:number,clockwise:number):string=>`M${x+r} ${y}A${r} ${r} 0 1 ${clockwise} ${x-r} ${y}A${r} ${r} 0 1 ${clockwise} ${x+r} ${y}Z`;
       commands.push(full(outer,1));if(inner>0)commands.push(full(inner,0));
     }else{
       const end=start+sweep,mid=start+sweep/2;
-      const point=(r:number,a:number):string=>`${x+r*Math.cos(a)} ${y+r*Math.sin(a)}`;
+      const point=(r:number,a:number):string=>{const [px,py]=sectorPoint(x,y,r,a);return `${px} ${py}`;};
       const arc=(r:number,a:number,clockwise:number):string=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
       // A single SVG arc with coincident endpoints is omitted. Split every
       // sweep larger than PI, including a nearly full circle with rounded ends.
