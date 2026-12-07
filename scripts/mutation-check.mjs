@@ -534,7 +534,7 @@ const mutants=[
     "id": "radial-marker-admission",
     "path": "src/datum-highlight.ts",
     "before": "if(sectorDistance(x,y,g)!==0)return undefined;",
-    "after": "if(false&&sectorDistance(x,y,g)!==0)return undefined;",
+    "after": "if(sectorDistance(x,y,g)<0)return undefined;",
     "tests": ["datum-highlight.test.mjs"]
   }
 ];

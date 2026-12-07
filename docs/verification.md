@@ -920,3 +920,5 @@ Commit 5cc254a64f964d29a02292e69621d6063c2d7bcb passed Check 47938551724 (788 te
 # Alpha.103 shared explicit radial directions and represented anchors
 
 See [radial contracts](radial-contract.md#shared-explicit-radial-directions-alpha103). Regressions cover exact and wrapped cardinal directions, observed noncardinal reduction, explicit Canvas and SVG geometry, the generated thin cardinal midpoint and unrepresentable midpoint loss. Existing near-full renderer expectations now use the documented shared reduced-angle endpoint convention. Four targeted mutants remove cardinal canonicalization, bypass shared Canvas/SVG points, or omit local sector anchor admission. CI records actual results.
+
+The initial targeted mutation run killed the three direction/renderer mutants; the marker mutant used a statically unreachable short circuit and failed TypeScript discriminant narrowing. The mutation now compares the nonnegative primitive distance against zero with the wrong inequality, preserving valid typing and requiring the anchor regression to reject it. No production source changed in this test-harness correction.
