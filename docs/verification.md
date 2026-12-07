@@ -852,3 +852,7 @@ Commit 2babfbca3e75eef77589de5b6264c63e91bed227 passed Check 47863117874 (745 te
 # Alpha.94 exact geometry hot path
 
 See [datum-picking precision](interaction-contract.md#exact-distance-arithmetic-hot-path-alpha94). Four regressions cover zero dyadics across numerical consumers, exact scalar radial reductions, unit cardinal segment interiors and adjacent-encoding midpoint ties. Add 4,000 axis-aligned radial and 4,000 cardinal segment cases to independent exact oracles. The paired benchmark compiles actual alpha.93 from its pinned Git revision, compares all inputs before timing, and records representative kernel and spatial-index query costs. CI records actual results.
+
+# Alpha.95 rounded grid query window
+
+See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission-alpha95). New regressions compare ordinary, packed and FIFO queries with forced reverse scans at independently rounded cell and tolerance boundaries, across signs, axes, exponent ranges, points, rectangles, disks and sectors. Include nonzero draw-order ties, unchanged acceptance at a smaller tolerance, full-domain tolerance and immutable FIFO transition parity. Two targeted mutants remove the margin and reduce it to a single epsilon. CI records actual results.

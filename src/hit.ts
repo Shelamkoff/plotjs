@@ -215,6 +215,17 @@ function gridBudget(limit:number):number {
   return limit;
 }
 const cellIndex=(value:number,start:number,span:number,n:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
+// The broad phase must admit every candidate accepted by the rounded
+// distance kernels, not just those inside the mathematical tolerance.
+// A rounded subtraction can lose a half ULP at the search endpoint;
+// the filtered disk/sector paths can lose more relative to their gap
+// (ordinary binary64 error amplified by the 2^-26 recovery threshold).
+// Reserve a conservative relative margin plus a subnormal quantum.
+// This only changes candidate cells: the original tolerance is still
+// used for every distance comparison, including zero and ties.
+function queryWindowTolerance(tolerance:number):number {
+  return tolerance===0?0:tolerance*(1+2**-20)+Number.MIN_VALUE;
+}
 // 0 = clipped out, 1 = spill, otherwise four inclusive 7-bit cell indices + 2.
 // The grid resolution is at most 128, so every code fits in a uint32.
 function coverage(g:HitGeometry,plot:PlotRect,n:number,right:number,bottom:number):number {
@@ -332,8 +343,9 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
     if(!insidePlot(x,y,plot))return undefined;
-    const l=cell(Math.max(x-tolerance,plot.x),plot.x,plot.width),r=cell(Math.min(x+tolerance,right),plot.x,plot.width);
-    const t=cell(Math.max(y-tolerance,plot.y),plot.y,plot.height),b=cell(Math.min(y+tolerance,bottom),plot.y,plot.height);
+    const extent=queryWindowTolerance(tolerance);
+    const l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
+    const t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
     const multipleCells=l!==r||t!==b;
     if(multipleCells){
       visited??=new Uint32Array(targets.length);
@@ -644,8 +656,9 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
     const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
-    const l=cell(Math.max(x-tolerance,plot.x),plot.x,plot.width),r=cell(Math.min(x+tolerance,plot.x+plot.width),plot.x,plot.width);
-    const t=cell(Math.max(y-tolerance,plot.y),plot.y,plot.height),b=cell(Math.min(y+tolerance,plot.y+plot.height),plot.y,plot.height);
+    const extent=queryWindowTolerance(tolerance);
+    const l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
+    const t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
     let best=-1,nearest=tolerance;
     let seen:Set<number>|undefined;
     const multipleCells=l!==r||t!==b;

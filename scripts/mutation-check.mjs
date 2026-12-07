@@ -340,6 +340,20 @@ const mutants=[
     "tests": [
       "sector-hit-precision.test.mjs"
     ]
+  },
+  {
+    "id": "grid-window-rounding",
+    "path": "src/hit.ts",
+    "before": "return tolerance===0?0:tolerance*(1+2**-20)+Number.MIN_VALUE;",
+    "after": "return tolerance;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-window-gap-amplification",
+    "path": "src/hit.ts",
+    "before": "return tolerance===0?0:tolerance*(1+2**-20)+Number.MIN_VALUE;",
+    "after": "return tolerance===0?0:tolerance*(1+Number.EPSILON)+Number.MIN_VALUE;",
+    "tests": ["grid-query-window.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

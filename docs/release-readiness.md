@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.94, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.95, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -125,6 +125,10 @@ Sector picking uses robust ray-side admission and finite-segment distance recove
 ## Alpha.94 changes
 
 Reduce redundant dyadic work, construct exact adjacent-encoding midpoints directly, and specialize exact cardinal geometry without changing distance/side rounding. Independent axis-aligned oracles and a paired benchmark against compiled alpha.93 measure the tradeoff. See [datum-picking precision](interaction-contract.md#exact-distance-arithmetic-hot-path-alpha94).
+
+## Alpha.95 changes
+
+Guard the spatial grid candidate window against binary64 rounding at cell boundaries while preserving the original hit tolerance, primitive distances and draw-order ties. Ordinary, packed and FIFO paths share the conservative margin; scan equivalence and targeted mutants verify the boundary cases. See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission-alpha95).
 
 ## Latest fully extended candidate
 

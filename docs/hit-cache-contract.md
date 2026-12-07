@@ -45,3 +45,9 @@ Streaming tail edits additionally cap the sum of temporary JS-array memberships 
 
 
 Alpha.92 applies the same exceptional primitive distance and exact bounding-box equality checks to every query and grid coverage path, including streaming transitions and the reverse scan. No change to grid budgets, ordinal ownership or cache keys. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).
+
+## Rounded-distance candidate admission (alpha.95)
+
+The ordinary, packed and FIFO grid query windows reserve a small internal relative margin (2^-20 of a nonzero tolerance, plus one minimum subnormal quantum) before computing cell indices. This guards candidate admission against independent binary64 rounding of coordinate differences, query endpoints and the filtered disk/sector gap kernels. The margin is deliberately larger than the rounding amplification at the existing 2^-26 near-boundary recovery threshold. Overflow of the expanded window simply clips it to the plot. A zero tolerance stays zero. The same primitive distances and original, unexpanded tolerance determine acceptance and ordering; extra candidates cannot become false positive hits. Membership, clipping, spill, duplicate runs, caching, storage limits and zero-distance pruning are unchanged. This is a conservative binary64 broad-phase guard, not a new exact-distance policy or a universal bound on host transcendental implementations.
+
+Regression cases exercise both directions and axes, subnormal-adjacent through large coordinate scales, nonzero ties, rectangles, disks and sectors whose filtered gaps differ from the query endpoint by multiple tolerance ULPs, and immutable FIFO reuse. Forced reverse scans provide the representation-independent reference; targeted mutants remove the margin and reduce it to one epsilon.
