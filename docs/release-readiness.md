@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.86, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.87, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -92,8 +92,12 @@ Opt-in two-touch logical-X pinch combines transformed viewport magnification and
 
 ## Alpha.86 changes
 
-The audit removes avoidable affine navigation collapse on very narrow normalized windows using bounded exact rational endpoint recovery. Numeric/log scale contracts are unchanged; logarithmic navigation retains its existing normalized precision limitation. Independent rational and additional targeted mutation checks are included. See [viewport contracts](viewport-contract.md).
+The audit removes avoidable affine navigation collapse on very narrow normalized windows using bounded exact rational endpoint recovery. Numeric/log scale contracts are unchanged; alpha.87 extends local recovery to logarithmic navigation. Independent rational and additional targeted mutation checks are included. See [viewport contracts](viewport-contract.md).
+
+## Alpha.87 changes
+
+Narrow logarithmic windows recover local relative log shifts rather than depend on coincident normalized full-domain fractions. Log wheel diagnostics score a virtual transformed anchor. Transcendental and endpoint-rounding limits remain; the independent Decimal oracle uses explicit tolerances. See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87).
 
 ## Latest fully extended candidate
 
-Alpha.72 adds verified full source snapshots, bounded native tables and lazy CSV. The extended matrix includes all three engine demo source-table controls; independent million-row CSV roundtrip and binding ownership probes pass on Node 22 and 24. The final adapter refinement is covered by repeated ordinary and independent checks. The verified private distributable is suitable for internal evaluation and integration of the implemented features. It has not been declared stable; prior performance limitations and accessibility gaps remain. See the alpha.72 entry in [verification](verification.md) for precise run IDs, archive metrics and verification scope.
+Alpha.86 (b6eb048b9558c0a54beacf23f033ad1ab15e0366) passed the full 25-job extended matrix, 697 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

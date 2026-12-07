@@ -78,3 +78,15 @@ export function exactViewportBounds(full:readonly [number,number],domain:readonl
   const lo=round(start),hi=round(end);
   return lo<hi?[lo,hi]:domain;
 }
+
+
+/** Exact combination of finite binary64 log-span and gesture coefficients.
+ * The transcendental span itself is approximate; only the algebra on
+ * those observed operands is exact. Return offsets relative to the old
+ * lower and upper endpoints respectively, not absolute logarithms. */
+export function relativeLogOffsets(width:number,factor:number,source:number,target:number):readonly [number,number] {
+  const w=decode(width),f=decode(factor);
+  const start=multiply(w,subtract(multiply(f,decode(source)),decode(target)));
+  const end=add(start,multiply(w,subtract(decode(1),f)));
+  return [roundQuotient(start.n,f.n,start.e-f.e),roundQuotient(end.n,f.n,end.e-f.e)];
+}

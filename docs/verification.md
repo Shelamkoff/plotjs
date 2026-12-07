@@ -777,3 +777,12 @@ Commit da22e49afd43fc7df2eb018d20de5ed30faf8f24 passed Check 47813222853 (692 te
 # Alpha.86 narrow affine viewport audit
 
 The former normalized-window regression deliberately accepted no-op on representable [0,1] inside the full signed binary64 range. Recover such narrow affine intervals in exact data coordinates, keeping the previous fast path. A Python Fraction oracle checks 30,005 independent exact endpoint cases (including 10,001 integral time cases); Node tests cover the public solvers. See [viewport contracts](viewport-contract.md#narrow-affine-viewport-recovery-alpha86). Actual run results are recorded by CI.
+
+
+# Integrated alpha.86 narrow affine viewport audit
+
+Commit b6eb048b9558c0a54beacf23f033ad1ab15e0366 passed Check 47816796859 (697 tests, Node 22/24, strict compilation, installed package, Chromium), Extended quality 47816796888 (25 jobs including 20 targeted mutants, all three browsers and independent affine/viewport rational oracles) and Layout quality 47816796843.
+
+# Alpha.87 narrow logarithmic viewport audit
+
+See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87). Regression tests cover collapsed full-domain fractions, subnormal and maximum-value local windows, exact boundary retention, large relative translations, virtual wheel anchor residuals, unchanged ordinary normalized zoom and prepared layout parity. The independent Decimal oracle exercises 9,000 public navigation cases with explicit endpoint and width tolerances; two additional targeted mutants exercise local recovery and virtual log-wheel scoring. CI records actual results.

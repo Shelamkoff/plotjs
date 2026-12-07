@@ -99,3 +99,6 @@ Alpha.85 adds opt-in pinch: true with a bounded pure solveViewportPinch helper, 
 
 
 Alpha.86 audit: recover narrow affine navigation windows in exact dyadic data coordinates rather than lose their local span in full-domain normalization. Time rounds the exact quotient to the integral lattice; ordinary fast-path operations are unchanged. Logarithmic normalized-span recovery remains separate. See [viewport contracts](viewport-contract.md#narrow-affine-viewport-recovery-alpha86).
+
+
+Alpha.87 audit: recover narrow logarithmic windows using relative log spans, bounded exact combination of binary64 gesture coefficients, and expm1-based local reconstruction. Score log wheel anchors in virtual transformed coordinates. The independent high-precision Decimal oracle verifies selected endpoint and span error budgets rather than claiming exact transcendental rounding. See [viewport contracts](viewport-contract.md#narrow-logarithmic-viewport-recovery-alpha87).

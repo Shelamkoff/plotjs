@@ -187,6 +187,24 @@ const mutants=[
     "tests": [
       "pinch-navigation.test.mjs"
     ]
+  },
+  {
+    "id": "log-local-recovery",
+    "path": "src/viewport.ts",
+    "before": "if(axis.kind==='log')return localLogWindow(axis,full.domain,factor,sourceFraction,targetFraction);",
+    "after": "if(axis.kind==='log')return interval(axis,full,start,span);",
+    "tests": [
+      "log-viewport-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "log-virtual-anchor",
+    "path": "src/viewport.ts",
+    "before": "(viewport,range)=>panAnchorError(axis,viewport,range,sourceAnchor,position),Math.abs(sourcePixel-position)",
+    "after": "(viewport,range)=>Math.abs(numericScale('log',viewport,range).map(numericScale('log',axis.domain,originalRange).invert(sourcePixel))-position),Math.abs(sourcePixel-position)",
+    "tests": [
+      "log-viewport-precision.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

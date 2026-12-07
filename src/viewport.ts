@@ -1,7 +1,7 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
 import type {SeriesScale} from './series.js';
-import {exactAffine,exactViewportBounds} from './affine-fallback.js';
+import {exactAffine,exactViewportBounds,relativeLogOffsets} from './affine-fallback.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
 /** All domains ascend; range follows the physical orientation of the logical axis. */
@@ -89,12 +89,53 @@ function interval(axis:AxisView,full:NumericScale,start:number,span:number):Boun
 }
 // Subtracting nearby full-domain fractions can lose most or all of a
 // narrow visible span. Preserve the established ordinary operation
-// order; recover affine windows before normalized error dominates.
+// order; recover local windows before normalized error dominates.
 const NARROW_NORMALIZED_SPAN=2**-26;
+/** Multiply a positive value by exp(delta) without materializing a
+ * potentially overflowing factor or subtracting rounded absolute logs.
+ * Called only with finite shifts bounded by the positive binary64 range. */
+function shiftLog(value:number,delta:number):number {
+  if(delta===0)return value;
+  if(Math.abs(delta)<=.5)return value+value*Math.expm1(delta);
+  const first=Math.max(-700,Math.min(700,delta)),rest=delta-first;
+  const second=Math.max(-700,Math.min(700,rest));
+  return ((value*Math.exp(first))*Math.exp(second))*Math.exp(rest-second);
+}
+/** Local logarithmic recovery, including narrow windows whose full-domain
+ * fractions coincide. Clamp in relative log coordinates, then reconstruct
+ * from the nearest old endpoint or an exact full-domain boundary. */
+function localLogWindow(axis:AxisView,full:Bounds,factor:number,sourceFraction:number,targetFraction:number):Bounds {
+  const [a,b]=axis.domain,[lower,upper]=full;
+  const width=logDelta(a,b),span=width/factor,fullSpan=logDelta(lower,upper);
+  const original=()=>Object.freeze([a,b] as const);
+  if(span>=fullSpan)return full;
+  if(!(span>0))return original();
+  const [start,end]=relativeLogOffsets(width,factor,sourceFraction,targetFraction);
+  let lo:number,hi:number;
+  if(start<=logDelta(a,lower)){
+    lo=lower;hi=shiftLog(lower,span);
+  }else if(end>=logDelta(b,upper)){
+    hi=upper;lo=shiftLog(upper,-span);
+  }else if(span<=NARROW_NORMALIZED_SPAN*fullSpan&&Math.max(Math.abs(start),Math.abs(end))>.5){
+    // A large common log displacement can erase a tiny endpoint
+    // difference even in local log coordinates. Reconstruct the other
+    // endpoint relative to the closer translated anchor instead.
+    if(Math.abs(start)<=Math.abs(end)){
+      lo=shiftLog(a,start);hi=shiftLog(lo,span);
+    }else{
+      hi=shiftLog(b,end);lo=shiftLog(hi,-span);
+    }
+  }else{
+    lo=shiftLog(a,start);hi=shiftLog(b,end);
+  }
+  lo=Math.max(lower,Math.min(upper,lo));hi=Math.max(lower,Math.min(upper,hi));
+  return lo<hi?Object.freeze([lo,hi] as const):original();
+}
 function transformedWindow(axis:AxisView,full:NumericScale,a:number,b:number,factor:number,sourceFraction:number,targetFraction:number):Bounds {
   const width=b-a,span=width/factor;
   const start=a+width*sourceFraction-span*targetFraction;
-  if(axis.kind!=='log'&&(width<=NARROW_NORMALIZED_SPAN||span<=NARROW_NORMALIZED_SPAN||!Number.isFinite(start))){
+  if(width<=NARROW_NORMALIZED_SPAN||span<=NARROW_NORMALIZED_SPAN||!Number.isFinite(start)){
+    if(axis.kind==='log')return localLogWindow(axis,full.domain,factor,sourceFraction,targetFraction);
     const [lo,hi]=exactViewportBounds(full.domain,axis.domain,factor,sourceFraction,targetFraction,axis.kind==='time');
     return Object.freeze([lo,hi] as const);
   }
@@ -171,6 +212,13 @@ export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZo
   const predicted=zoomRange(nextRange);
   const sourceAnchor=rangeFraction(position,originalRange);
   const sourcePixel=Math.max(originalRange[0],Math.min(originalRange[1],position));
+  if(axis.kind==='log'){
+    // A cursor between adjacent data values is a valid virtual logarithmic
+    // coordinate, even when inversion rounds it to an endpoint.
+    return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,
+      range=>zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,range)),
+      (viewport,range)=>panAnchorError(axis,viewport,range,sourceAnchor,position),Math.abs(sourcePixel-position));
+  }
   // Time uses a continuous millisecond coordinate for error measurement,
   // while proposed viewport endpoints still obey TimeScale's integer rule.
   const scoringKind=axis.kind==='time'?'linear':axis.kind;
