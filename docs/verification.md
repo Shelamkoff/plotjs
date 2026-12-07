@@ -886,3 +886,11 @@ Commit d350f1f4f29d1f950e7360bc7e0dfa9dc69f806a passed Check 47909551875 (769 te
 # Alpha.99 shared-edge radial nearest sweep
 
 See [datum-picking contracts](interaction-contract.md#shared-edge-radial-nearest-sweep-alpha99). New regressions compare complete-scan results at exact tolerance neighbors, remote near-center ties, extreme scales, major terminals and hidden rows; count the shared-edge computations and verify committed/standalone lifecycle parity. Targeted mutations check later ties, shared distance reuse, stale edge invalidation and radial-band admission. The extended matrix records the paired benchmark against compiled alpha.98. CI records actual results.
+
+# Integrated alpha.99 shared-edge radial nearest sweep
+
+Commit 575e3f70620b3f541e5ae543c5489b4e5f1adb33 passed Check 47921448245 (775 tests, Node 22/24) and Extended quality 47921448264 (36 jobs). The original candidate's platform-specific remote-sector ordinal assertion was replaced by independent per-sector minimum/tie discovery. All four new targeted mutants were killed after this correction. Master advanced without force.
+
+# Alpha.100 conservative annular miss rejection
+
+See [datum-picking contracts](interaction-contract.md#conservative-annular-miss-rejection-alpha100). Regression tests compare the new radial guard with the complete scan at finite tolerance boundaries, near half-unit rounded subtraction, exponent extremes, near-tangent and seeded normal-scale queries, and update failure/hidden/major terminal cases. Instrument zero geometry reads for proved misses and full fallback at extreme scales. Three targeted mutations remove rejection, remove its safety margin or remove the scale gate. The paired benchmark compiles actual alpha.99 and verifies identical outputs before measuring separate far-miss and accepted workloads. CI records actual results.

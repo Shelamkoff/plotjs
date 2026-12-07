@@ -421,7 +421,7 @@ const mutants=[
   {
     "id": "radial-index-fallback",
     "path": "src/hit.ts",
-    "before": "return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,tolerance,firstDistance,lastDistance);",
+    "before": "return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,centerDistance,tolerance,firstDistance,lastDistance);",
     "after": "return undefined;",
     "tests": ["radial-index.test.mjs"]
   },
@@ -452,6 +452,27 @@ const mutants=[
     "before": "if(leftSide>=0&&rightSide<=0){",
     "after": "if(leftSide<0&&rightSide>0){",
     "tests": ["radial-nearest.test.mjs"]
+  },
+  {
+    "id": "radial-band-miss-rejection",
+    "path": "src/hit.ts",
+    "before": "if(boundedRays&&radialBandMiss(first,dx,dy,centerDistance,tolerance))return undefined;",
+    "after": "if(false&&boundedRays&&radialBandMiss(first,dx,dy,centerDistance,tolerance))return undefined;",
+    "tests": ["radial-band-miss.test.mjs"]
+  },
+  {
+    "id": "radial-band-miss-margin",
+    "path": "src/hit.ts",
+    "before": "return gap-tolerance>scale*2**-20;",
+    "after": "return gap-tolerance>0;",
+    "tests": ["radial-band-miss.test.mjs"]
+  },
+  {
+    "id": "radial-band-miss-scale",
+    "path": "src/hit.ts",
+    "before": "if(!(scale>=2**-970&&scale<=2**970&&Number.isFinite(d)))return false;",
+    "after": "if(!(scale>0&&Number.isFinite(scale)&&Number.isFinite(d)))return false;",
+    "tests": ["radial-band-miss.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
