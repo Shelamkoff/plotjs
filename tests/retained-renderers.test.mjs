@@ -376,3 +376,18 @@ test('retained SVG includes rotated label position and angle in its axes key',()
  const last=role(svg,'axes');chart.update(next);assert.equal(role(svg,'axes'),last);
  chart.update({...first,xAxis:{...first.xAxis,labelRotation:0}});assert.ok(role(svg,'labels').children.every(n=>!n.attrs.has('transform')));chart.destroy();
 });
+
+test('retained SVG invalidates text when only shortened form changes and preserves literal original accessible name',()=>{
+ const {svg}=svgFixture();let advance=10;
+ const first=config([stable],{xAxis:{domain:[0,100],ticks:3,format:v=>'abcdef<'+v+'>',labelMaxWidth:40},axisLabelLayout:{measure:label=>({width:label.length*advance,height:16})}});
+ const chart=createSvgChart(svg,first,{incremental:true}),plot=role(svg,'plot'),mark=plot.firstChild,axes=role(svg,'axes');
+ const verify=expected=>{
+  const ticks=chart.getScene().xTicks.filter(t=>t.labelVisible!==false);
+  const nodes=role(svg,'labels').children.filter(n=>n.attrs.has('aria-label'));
+  assert.equal(nodes.length,ticks.length);
+  for(let i=0;i<nodes.length;i++){assert.equal(nodes[i].textContent,expected);assert.equal(nodes[i].attrs.get('aria-label'),ticks[i].label);}
+ };
+ verify('abc…');advance=13;chart.update(first);verify('ab…');
+ assert.notEqual(role(svg,'axes'),axes);assert.equal(role(svg,'plot'),plot);assert.equal(plot.firstChild,mark);assert.deepEqual(tree(svg),fullTree(first));
+ const last=role(svg,'axes');chart.update(first);assert.equal(role(svg,'axes'),last);chart.destroy();
+});

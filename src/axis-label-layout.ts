@@ -13,10 +13,20 @@ export function resolveLabelRotation(value:number|undefined):number {
   return value||0;
 }
 
+export function resolveLabelMaxWidth(value:number|undefined):number|undefined {
+  if(value!==undefined&&(!Number.isFinite(value)||value<0))throw new RangeError('Axis label maximum width must be finite and nonnegative');
+  return value;
+}
+
 /** Logical-pixel text bounds, consistent with the actual renderer.
  * They conservatively bound centered intervals and, for auto insets,
  * the outward text extent from its edge-aligned anchor. */
 export interface AxisLabelMetrics {readonly width:number;readonly height:number}
+/** Internal measured display form; the original tick label stays intact. */
+export interface MeasuredAxisLabel extends AxisLabelMetrics {
+  readonly displayLabel?:string;
+  readonly hidden?:true;
+}
 export type AxisLabelMeasurer=(label:string,font:string)=>AxisLabelMetrics;
 export interface AxisLabelLayoutOptions {
   readonly measure:AxisLabelMeasurer;
@@ -56,16 +66,45 @@ function measureLabel(label:string,font:string,options:LabelLayout):AxisLabelMet
   // Copy observed scalars; never retain an adapter's mutable metric record.
   return {width,height};
 }
-export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout,rotation=0):readonly AxisLabelMetrics[] {
-  if(rotation===0)return ticks.map(tick=>measureLabel(tick.label,font,options));
+let graphemes:Intl.Segmenter|undefined;
+const ELLIPSIS='…';
+/** Binary search over UTF-16 offsets rounded down to grapheme starts.
+ * Every accepted form is measured. A nonmonotone font/measurement
+ * function can cause a shorter result, never an over-budget result.
+ * No eager array of all grapheme boundaries or quadratic prefix scan. */
+function fitLabel(label:string,font:string,options:LabelLayout,maxWidth:number|undefined):MeasuredAxisLabel {
+  const full=measureLabel(label,font,options);
+  if(maxWidth===undefined||full.width<=maxWidth)return full;
+  const marker=measureLabel(ELLIPSIS,font,options);
+  if(marker.width>maxWidth)return {width:0,height:0,displayLabel:'',hidden:true};
+  let best:MeasuredAxisLabel={...marker,displayLabel:ELLIPSIS};
+  if(label.length<2)return best;
+  if(typeof Intl.Segmenter!=='function')throw new Error('Axis label truncation requires Intl.Segmenter');
+  graphemes??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+  const segments=graphemes.segment(label);
+  let lo=1,hi=label.length-1;
+  while(lo<=hi){
+    const mid=lo+Math.floor((hi-lo)/2),segment=segments.containing(mid)!;
+    const cut=segment.index;
+    if(cut===0){lo=segment.segment.length;continue;}
+    const displayLabel=label.slice(0,cut)+ELLIPSIS,metrics=measureLabel(displayLabel,font,options);
+    if(metrics.width<=maxWidth){
+      best={...metrics,displayLabel};lo=cut+segment.segment.length;
+    }else hi=cut-1;
+  }
+  return best;
+}
+export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout,rotation=0,maxWidth?:number):readonly MeasuredAxisLabel[] {
+  if(rotation===0)return ticks.map(tick=>maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth));
   // Exact cardinal coefficients avoid phantom width/height at 90 degrees.
   const radians=Math.abs(rotation)*Math.PI/180;
   const c=Math.abs(rotation)===90?0:Math.cos(radians),s=Math.abs(rotation)===90?1:Math.sin(radians);
   return ticks.map(tick=>{
-    const {width:w,height:h}=measureLabel(tick.label,font,options);
+    const metric=maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth);
+    const {width:w,height:h}=metric;
     const width=w*c+h*s,height=w*s+h*c;
     if(!Number.isFinite(width)||!Number.isFinite(height))throw new RangeError('Unrepresentable rotated axis label metrics');
-    return {width,height};
+    return {...metric,width,height};
   });
 }
 /** Center the rotated text in its measured envelope, placing that
@@ -84,10 +123,13 @@ export function placeRotatedLabels(ticks:readonly Tick[],metrics:readonly AxisLa
 }
 /** Conservative one-pass reservation. All candidate labels contribute
  * before thinning, eliminating iterative layout and density feedback. */
-export function reserveAxisInsets(insets:Insets,side:ValueAxis['side'],offset:number,gap:number,metrics:readonly AxisLabelMetrics[]):Insets {
-  if(!metrics.length)return insets;
-  let width=0,height=0;
-  for(const metric of metrics){width=Math.max(width,metric.width);height=Math.max(height,metric.height);}
+export function reserveAxisInsets(insets:Insets,side:ValueAxis['side'],offset:number,gap:number,metrics:readonly MeasuredAxisLabel[]):Insets {
+  let width=0,height=0,any=false;
+  for(const metric of metrics){
+    if(metric.hidden)continue;
+    any=true;width=Math.max(width,metric.width);height=Math.max(height,metric.height);
+  }
+  if(!any)return insets;
   const horizontal=side==='top'||side==='bottom';
   const outward=offset+gap+(horizontal?height:width);
   if(!Number.isFinite(outward))throw new RangeError('Unrepresentable automatic axis inset');
@@ -100,10 +142,10 @@ export function reserveAxisInsets(insets:Insets,side:ValueAxis['side'],offset:nu
        right:side==='right'?Math.max(insets.right,outward):insets.right};
 }
 /** Extent beyond a secondary axis center, including its half stroke. */
-export function secondaryAxisBand(metrics:readonly AxisLabelMetrics[],horizontal:boolean,gap:number,stroke:number):number {
-  let extent=0;
-  for(const metric of metrics)extent=Math.max(extent,horizontal?metric.height:metric.width);
-  const band=Math.max(stroke/2,metrics.length?gap+extent:0);
+export function secondaryAxisBand(metrics:readonly MeasuredAxisLabel[],horizontal:boolean,gap:number,stroke:number):number {
+  let extent=0,any=false;
+  for(const metric of metrics){if(metric.hidden)continue;any=true;extent=Math.max(extent,horizontal?metric.height:metric.width);}
+  const band=Math.max(stroke/2,any?gap+extent:0);
   if(!Number.isFinite(band))throw new RangeError('Unrepresentable automatic axis band');
   return band;
 }
@@ -153,13 +195,15 @@ export function createCornerFilter(ticks:readonly Tick[],metrics:readonly AxisLa
 interface Interval {readonly index:number;readonly start:number;readonly end:number}
 /** Select a maximum-cardinality nonoverlapping subset of one axis's
  * measured label intervals. Preserve tick order and grid geometry. */
-export function arrangeAxisLabels(ticks:readonly Tick[],horizontal:boolean,font:string,options:LabelLayout|undefined,measured?:readonly AxisLabelMetrics[],blocked?:(tick:Tick,metric:AxisLabelMetrics)=>boolean):readonly Tick[] {
+export function arrangeAxisLabels(ticks:readonly Tick[],horizontal:boolean,font:string,options:LabelLayout|undefined,measured?:readonly MeasuredAxisLabel[],blocked?:(tick:Tick,metric:AxisLabelMetrics)=>boolean):readonly Tick[] {
   if(options===undefined||!ticks.length)return ticks;
   const {minGap}=options;
   const intervals:Interval[]=[];
+  let changed=false;
   for(let index=0;index<ticks.length;index++){
-    const tick=ticks[index]!,metric=measured===undefined?measureLabel(tick.label,font,options):measured[index]!;
-    if(blocked?.(tick,metric))continue;
+    const tick=ticks[index]!,metric:MeasuredAxisLabel=measured===undefined?measureLabel(tick.label,font,options):measured[index]!;
+    if(metric.displayLabel!==undefined)changed=true;
+    if(metric.hidden||blocked?.(tick,metric))continue;
     const {width,height}=metric;
     const half=(horizontal?width:height)/2,start=tick.position-half,end=tick.position+half;
     if(!Number.isFinite(start)||!Number.isFinite(end))throw new RangeError('Unrepresentable axis label interval');
@@ -175,6 +219,11 @@ export function arrangeAxisLabels(ticks:readonly Tick[],horizontal:boolean,font:
       keep[interval.index]=1;lastEnd=interval.end;selected++;
     }
   }
-  if(selected===ticks.length)return ticks;
-  return Object.freeze(ticks.map((tick,index)=>keep[index]?tick:Object.freeze({...tick,labelVisible:false})));
+  if(selected===ticks.length&&!changed)return ticks;
+  return Object.freeze(ticks.map((tick,index)=>{
+    const displayLabel=measured?.[index]?.displayLabel;
+    return keep[index]&&displayLabel===undefined?tick:Object.freeze({
+      ...tick,...(displayLabel===undefined?{}:{displayLabel}),...(keep[index]?{}:{labelVisible:false})
+    });
+  }));
 }

@@ -76,3 +76,8 @@ Alpha.80 adds a bounded solver for preserving the virtual pointer anchor during 
 ## Axis label rotation
 
 Alpha.81 adds explicit per-axis labelRotation in clockwise screen degrees [-90,90]. Nonzero angles require the existing measurer; rotated centered envelopes drive the existing interval/corner/band policies and shared renderer placement. Geometry changes only through optional auto insets. Prepared previews capture the angle and reuse measured value-axis envelopes. Automatic angle selection, truncation and polygon-based global optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).
+
+
+## Grapheme-safe axis label shortening
+
+Alpha.82 adds per-axis labelMaxWidth as a finite nonnegative logical-pixel cap before rotation. The full tick label is preserved; a separate displayLabel holds the shortened form, and a label that cannot fit an ellipsis is suppressed without removing its tick. Layout and renderers share the measured display geometry. The prefix search uses Intl.Segmenter grapheme boundaries and verifies each candidate; automatic width allocation and global angle optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).

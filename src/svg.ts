@@ -30,7 +30,9 @@ function axisLabel(doc:Document,tick:Tick,attributes:Attributes):SVGTextElement 
   const text=element(doc,'text',p===undefined?attributes:{
     x:p.x,y:p.y,'text-anchor':'middle','dominant-baseline':'central',transform:`rotate(${p.rotation} ${p.x} ${p.y})`
   });
-  text.textContent=tick.label;return text;
+  text.textContent=tick.displayLabel??tick.label;
+  if(tick.displayLabel!==undefined)text.setAttribute('aria-label',tick.label);
+  return text;
 }
 function axes(doc:Document,scene:Scene):SVGGElement {
   const {x,y,width,height}=scene.plot,bottom=y+height,right=x+width;
@@ -132,7 +134,7 @@ function axesKey(scene:Scene):readonly (string|number)[] {
     key.push(values.length);
     for(const v of values){
       const p=v.labelPlacement;
-      key.push(v.position,v.label,v.labelVisible===false?0:1,p===undefined?0:1);
+      key.push(v.position,v.label,v.displayLabel===undefined?0:1,v.displayLabel??v.label,v.labelVisible===false?0:1,p===undefined?0:1);
       if(p!==undefined)key.push(p.x,p.y,p.rotation);
     }
   }

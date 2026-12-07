@@ -263,3 +263,15 @@ test('Canvas uses the committed rotated label centers and angles, restoring tran
  assert.throws(()=>renderCanvas(f.canvas,scene),/rotated text failure/);
  assert.equal(f.calls.filter(c=>c[0]==='save').length,f.calls.filter(c=>c[0]==='restore').length);
 });
+
+test('Canvas draws shortened text in legacy and rotated modes without modifying original labels',()=>{
+ for(const labelRotation of [0,45]){
+  const config=spec({xAxis:{ticks:3,format:v=>'abcdef'+v,labelMaxWidth:30,labelRotation},axisLabelLayout:{measure:label=>({width:10*label.length,height:16}),autoInsets:true}});
+  const f=fixture(),scene=buildScene(config);renderCanvas(f.canvas,scene);
+  const visible=[...scene.xTicks,...scene.yTicks].filter(t=>t.labelVisible!==false);
+  assert.deepEqual(f.calls.filter(c=>c[0]==='fillText').map(c=>c[1]),visible.map(t=>t.displayLabel??t.label));
+  assert.ok(scene.xTicks.every(t=>t.label.startsWith('abcdef')&&t.displayLabel==='ab…'));
+ }
+ const hidden=buildScene(spec({xAxis:{format:()=> 'long',labelMaxWidth:0},axisLabelLayout:{measure:label=>({width:10*label.length,height:16})}})),f=fixture();
+ renderCanvas(f.canvas,hidden);assert.ok(!f.calls.some(c=>c[0]==='fillText'&&c[1]==='long'));
+});

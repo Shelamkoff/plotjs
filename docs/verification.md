@@ -732,3 +732,12 @@ Commit b8c0bb07cb62683b17f1ad79de395c62b5d4a425 passed ordinary workflow 4755245
 # Alpha.81 axis label rotation
 
 See [label layout and rotation](axis-label-layout-contract.md#explicit-label-rotation-alpha81). Tests cover signed and cardinal rotation, independently transformed corner bounds, all physical sides, 180 seeded layouts, prepared candidate parity, single measurement, unchanged fixed-inset geometry, transform restoration and actual SVG text bounds. Candidate Check and Layout quality record actual results.
+
+
+# Integrated alpha.81 axis label rotation
+
+Commit 152b31a16482622570d845ebe05cf6efa132b6d1 passed ordinary workflow 47586577573 on Node 22/24, 651 tests, strict compilation, installed package (50 runtime exports) and Chromium smoke. Layout quality 47586577646 passed both runtimes, including ownership and headless layout benchmarks. Full extended Firefox/WebKit matrix was not repeated.
+
+# Alpha.82 grapheme-safe label shortening
+
+See [label layout and shortening](axis-label-layout-contract.md#measured-label-shortening-alpha82). Explicit per-axis unrotated width limits retain full labels and measured display forms. Tests include grapheme boundary cases, 250 seeded monotone width comparisons, bounded measurement work, nonmonotone metrics, impossible width, rotated bounds, prepared previews, atomic rejection and Canvas/SVG literal text. Candidate Check and Layout quality record actual results.

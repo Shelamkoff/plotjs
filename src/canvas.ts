@@ -22,12 +22,12 @@ function backingSize(scene: RenderScene, ratio: number): readonly [number,number
 }
 function pathLine(ctx: CanvasRenderingContext2D,x1:number,y1:number,x2:number,y2:number):void {ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}
 function drawLabel(ctx:CanvasRenderingContext2D,tick:Tick,x:number,y:number):void {
-  const placement=tick.labelPlacement;
-  if(placement===undefined){ctx.fillText(tick.label,x,y);return;}
+  const placement=tick.labelPlacement,label=tick.displayLabel??tick.label;
+  if(placement===undefined){ctx.fillText(label,x,y);return;}
   ctx.save();
   try{
     ctx.translate(placement.x,placement.y);ctx.rotate(placement.rotation*Math.PI/180);
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tick.label,0,0);
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,0,0);
   }finally{ctx.restore();}
 }
 function axes(ctx: CanvasRenderingContext2D,s:Scene):void {

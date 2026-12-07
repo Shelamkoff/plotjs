@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.81, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.82, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -20,7 +20,7 @@ Only these four package subpaths are public. TypeScript source files and source/
 - Synchronous validated candidate construction, renderer ownership and committed-state failure handling. A host failure may change target pixels/DOM without committing the model. Observer errors occur after commit. Destroy is terminal, releases owned resources and leaves the last image. Do not mix external drawing or DOM mutation with active built-in charts.
 - Immutable columnar sources and bounded RingBuffer ingestion; snapshot copying and public scene materialization can be O(n). Native geometry and spatial indexes reuse proven immutable identities and FIFO transitions. No general sublinear publication guarantee. Grid and renderer budgets bound specific structures, not total process memory or arbitrary input sizes. Application code must limit untrusted data volume.
 - Canvas backing allocation is limited to 8192 per axis and 16,777,216 pixels. SVG path serialization stages bounded command arrays but must still construct the complete path text. Browser-native memory and rendering latency depend on the host. Dense full-domain charts can exceed frame budgets.
-- Optional browser controls and adapters are not a complete accessible charting system. The optional keyboard datum navigator provides a native HTML details table for the current hit target, with optional decorative on-chart anchor highlighting, alongside an optional paged source-data table; no automatic chart focus model. The remaining unsupported or deferred features include label truncation and automatic angle selection, adaptive grid density, local-zone calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL and framework-specific adapters. See the [roadmap](specification.md) for design targets.
+- Optional browser controls and adapters are not a complete accessible charting system. The optional keyboard datum navigator provides a native HTML details table for the current hit target, with optional decorative on-chart anchor highlighting, alongside an optional paged source-data table; no automatic chart focus model. The remaining unsupported or deferred features include automatic angle selection and automatic per-tick width budgets, adaptive grid density, local-zone calendar ticks, multi-ring radial, direct string category keys, percent stacks, WebGL and framework-specific adapters. See the [roadmap](specification.md) for design targets.
 
 ## Normative contract index
 
@@ -73,6 +73,10 @@ Optional layout-aware drag compensation preserves the transformed viewport span 
 ## Alpha.81 changes
 
 Optional per-axis label rotation uses a common measured center and conservative rotated rectangular envelope for both renderers, including automatic insets, spacing, corner avoidance and prepared viewport prediction. See [the layout contract](axis-label-layout-contract.md). No automatic angle selection or exact polygon packing.
+
+## Alpha.82 changes
+
+Opt-in per-axis measured width caps use Unicode grapheme-safe ellipsis shortening before rotation and reservation. Original formatted labels and tick geometry remain intact. Measured nonmonotone prefix widths may yield a shorter fitting form; no automatic width-budget allocator. See [the layout contract](axis-label-layout-contract.md).
 
 ## Latest fully extended candidate
 

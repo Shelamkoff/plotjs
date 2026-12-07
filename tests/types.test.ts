@@ -301,3 +301,10 @@ const rotatedPlacement:AxisLabelPlacement|undefined=buildScene(rotatedSpec).xTic
 buildScene({...cart,xAxis:{labelRotation:'45'}});
 // @ts-expect-error committed placements are immutable
 if(rotatedPlacement)rotatedPlacement.rotation=0;
+
+const limitedLabelSpec={...cart,xAxis:{labelMaxWidth:80,labelRotation:-30},yAxes:[{id:'limited',labelMaxWidth:40}],axisLabelLayout:automaticInsetOptions};
+const displayText:string|undefined=buildScene(limitedLabelSpec).xTicks[0]?.displayLabel;
+// @ts-expect-error width cap is numeric
+buildScene({...cart,xAxis:{labelMaxWidth:'80'}});
+// @ts-expect-error committed display label is immutable
+if(measuredScene.xTicks[0])measuredScene.xTicks[0].displayLabel='new';

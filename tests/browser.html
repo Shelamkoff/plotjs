@@ -64,6 +64,12 @@ try {
   axisLabelLayout:{...spacingSpec.axisLabelLayout,measure(label,font){const m=measure(label,font);return {width:m.width+12,height:m.height+12};}}};
  chart.update(rotationSpec);const rotationScene=chart.getScene();
  check(rotationScene.xTicks.every(t=>t.labelPlacement.rotation===-45),'Rotated Canvas scene');
+ const truncationSpec={...rotationSpec,width:1100,height:600,
+  xAxis:{...rotationSpec.xAxis,format:v=>'👩🏽‍💻 Long category '+v,labelMaxWidth:90},
+  yAxis:{...rotationSpec.yAxis,labelMaxWidth:85},
+  yAxes:rotationSpec.yAxes.map(a=>({...a,labelMaxWidth:75}))};
+ chart.update(truncationSpec);const truncationScene=chart.getScene();
+ check(truncationScene.xTicks.every(t=>t.label.startsWith('👩🏽‍💻 Long')&&t.displayLabel?.startsWith('👩🏽‍💻')&&t.displayLabel.endsWith('…')),'Grapheme-safe shortened Canvas scene');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -128,6 +134,21 @@ try {
   const a=rotatedBoxes[i];check(a.left>=-.25&&a.top>=-.25&&a.right<=rotationSpec.width+.25&&a.bottom<=rotationSpec.height+.25,'Rotated SVG bounds');
   for(let j=i+1;j<rotatedBoxes.length;j++){
    const b=rotatedBoxes[j];check(Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom,a.top-b.bottom)>=7.5,'Rotated SVG separation');
+  }
+ }
+ multiSvg.update(truncationSpec);
+ const truncationSvg=multiSvg.getScene();
+ check(JSON.stringify(truncationSvg.xTicks)===JSON.stringify(truncationScene.xTicks)&&JSON.stringify(truncationSvg.valueAxes.map(a=>a.ticks))===JSON.stringify(truncationScene.valueAxes.map(a=>a.ticks))&&JSON.stringify(truncationSvg.plot)===JSON.stringify(truncationScene.plot),'Shortened label renderer parity');
+ const truncatedTicks=[...truncationSvg.xTicks,...truncationSvg.yTicks,...truncationSvg.valueAxes.slice(1).flatMap(a=>a.ticks)].filter(t=>t.labelVisible!==false&&t.displayLabel!==undefined);
+ const truncatedNodes=[...svg.querySelectorAll('[data-plotjs-role="labels"] text[aria-label]')];
+ check(truncatedNodes.length>0&&truncatedNodes.length===truncatedTicks.length,'Shortened SVG labels with original accessible names');
+ for(let i=0;i<truncatedNodes.length;i++){
+  const node=truncatedNodes[i],tick=truncatedTicks[i];
+  check(node.textContent===tick.displayLabel&&node.getAttribute('aria-label')===tick.label,'Literal full and shortened text');
+  const box=node.getBBox(),m=node.transform.baseVal.consolidate().matrix;
+  for(const [x,y] of [[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]]){
+   const p=new DOMPoint(x,y).matrixTransform(m);
+   check(p.x>=-.25&&p.y>=-.25&&p.x<=truncationSpec.width+.25&&p.y<=truncationSpec.height+.25,'Shortened rotated text inside chart');
   }
  }
  multiSvg.destroy();
