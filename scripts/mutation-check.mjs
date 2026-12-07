@@ -200,7 +200,7 @@ const mutants=[
   {
     "id": "log-virtual-anchor",
     "path": "src/viewport.ts",
-    "before": "(viewport,range)=>panAnchorError(axis,viewport,range,sourceAnchor,position),Math.abs(sourcePixel-position)",
+    "before": "(viewport,range)=>logAnchorError(axis,viewport,range,sourcePixel,position),Math.abs(sourcePixel-position)",
     "after": "(viewport,range)=>Math.abs(numericScale('log',viewport,range).map(numericScale('log',axis.domain,originalRange).invert(sourcePixel))-position),Math.abs(sourcePixel-position)",
     "tests": [
       "log-viewport-precision.test.mjs"
@@ -253,11 +253,38 @@ const mutants=[
   },
   {
     "id": "log-subnormal-rounding",
-    "path": "src/scales.ts",
+    "path": "src/log-arithmetic.ts",
     "before": "if(value<2*MIN_NORMAL)return exactAffine(adjustment,0,1,value,2*value);",
     "after": "if(value<2*MIN_NORMAL)return value+value*adjustment;",
     "tests": [
       "log-scale-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "log-exterior-origin",
+    "path": "src/viewport.ts",
+    "before": "const lower=value<a,origin=lower?c:d,end=lower?d:c;",
+    "after": "const lower=true,origin=lower?c:d,end=lower?d:c;",
+    "tests": [
+      "log-extrapolation.test.mjs"
+    ]
+  },
+  {
+    "id": "log-residual-rounding",
+    "path": "src/affine-fallback.ts",
+    "before": "const numerator=add(multiply(subtract(candidateStart,decode(target)),denominator),multiply(candidatePixels,relative));\n  return Math.abs(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e));",
+    "after": "const numerator=add(multiply(candidateStart,denominator),multiply(candidatePixels,relative));\n  return Math.abs(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e)-target);",
+    "tests": [
+      "log-extrapolation.test.mjs"
+    ]
+  },
+  {
+    "id": "log-shared-reconstruction",
+    "path": "src/viewport.ts",
+    "before": "lo=scaledLogShift(a,start);hi=scaledLogShift(b,end);",
+    "after": "lo=a+a*Math.expm1(start);hi=b+b*Math.expm1(end);",
+    "tests": [
+      "log-extrapolation.test.mjs"
     ]
   }
 ];

@@ -1,7 +1,8 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
 import type {SeriesScale} from './series.js';
-import {exactAffine,exactViewportBounds,relativeLogOffsets} from './affine-fallback.js';
+import {exactAffine,exactLogAnchorResidual,exactViewportBounds,relativeLogOffsets} from './affine-fallback.js';
+import {logDistance as logDelta,scaledLogShift} from './log-arithmetic.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
 /** All domains ascend; range follows the physical orientation of the logical axis. */
@@ -38,10 +39,20 @@ export function resolveAxisView(kind:AxisKind,fullDomain:Bounds,range:Bounds,vie
   const scale=viewport===undefined?full:numericScale(kind,window,range);
   return {scale,view:Object.freeze({kind,fullDomain:full.domain,domain:scale.domain,range:scale.range})};
 }
-function logDelta(a:number,b:number):number {
-  if(b<a)return -logDelta(b,a);
-  const relative=(b-a)/a;
-  return Number.isFinite(relative)?Math.log1p(relative):Math.log(b)-Math.log(a);
+/** An exterior log point is measured from the adjacent visible edge.
+ * Recover from exceptional affine arithmetic using the observed log
+ * distances directly, not an already rounded normalized quotient. */
+function projectLogOutside(value:number,a:number,b:number,c:number,d:number,span:number):number {
+  const lower=value<a,origin=lower?c:d,end=lower?d:c;
+  const offset=logDelta(lower?a:b,value),signedSpan=lower?span:-span;
+  const t=offset/signedSpan,physicalSpan=end-origin;
+  const displacement=physicalSpan*t,projected=origin+displacement;
+  const lossy=Math.abs(physicalSpan)<2**-1022||Math.abs(t)<2**-1022||
+    (origin!==0&&Math.abs(projected)<=Math.abs(origin)*2**-26&&Math.sign(origin)!==Math.sign(displacement));
+  if(Number.isFinite(projected)&&!lossy)return projected;
+  const recovered=exactAffine(offset,0,signedSpan,origin,end);
+  if(!Number.isFinite(recovered))throw new UnrepresentableProjectionError();
+  return recovered;
 }
 function outsideFraction(value:number,a:number,b:number):number {
   const span=b-a,delta=value-a;
@@ -61,18 +72,19 @@ export function projectionScale(scale:NumericScale,view:AxisView):SeriesScale {
     if(value>=a&&value<=b)return scale.map(value);
     if(!Number.isFinite(value)||value<view.fullDomain[0]||value>view.fullDomain[1])throw new RangeError('Value outside full scale domain');
     if(view.kind==='time'&&!Number.isInteger(value))throw new RangeError('Expected integral UTC epoch milliseconds');
-    const t=log?logDelta(a,value)/span:outsideFraction(value,a,b);
+    if(log)return projectLogOutside(value,a,b,c,d,span);
+    const t=outsideFraction(value,a,b);
     const displacement=(d-c)*t,p=c+displacement;
     // A finite intermediate does not prove a finite-precision result
     // retained the real displacement. Recover affine underflow or
     // severe cancellation even when the ordinary result is finite.
-    const risky=!log&&(Math.abs(t)<2**-1022||Math.abs(d-c)<2**-1022||
-      (c!==0&&Math.abs(p)<=Math.abs(c)*2**-26&&Math.sign(c)!==Math.sign(displacement)));
+    const risky=Math.abs(t)<2**-1022||Math.abs(d-c)<2**-1022||
+      (c!==0&&Math.abs(p)<=Math.abs(c)*2**-26&&Math.sign(c)!==Math.sign(displacement));
     if(Number.isFinite(p)&&!risky)return p;
     // A quotient/product can overflow or underflow, or cancellation
     // can erase a representable coordinate. Only the exceptional path
     // uses exact binary64 rational arithmetic.
-    const recovered=log?(Number.isFinite(t)?exactAffine(t,0,1,c,d):NaN):exactAffine(value,a,b,c,d);
+    const recovered=exactAffine(value,a,b,c,d);
     if(!Number.isFinite(recovered))throw new UnrepresentableProjectionError();
     return recovered;
   }});
@@ -96,16 +108,6 @@ function interval(axis:AxisView,full:NumericScale,start:number,span:number):Boun
 // narrow visible span. Preserve the established ordinary operation
 // order; recover local windows before normalized error dominates.
 const NARROW_NORMALIZED_SPAN=2**-26;
-/** Multiply a positive value by exp(delta) without materializing a
- * potentially overflowing factor or subtracting rounded absolute logs.
- * Called only with finite shifts bounded by the positive binary64 range. */
-function shiftLog(value:number,delta:number):number {
-  if(delta===0)return value;
-  if(Math.abs(delta)<=.5)return value+value*Math.expm1(delta);
-  const first=Math.max(-700,Math.min(700,delta)),rest=delta-first;
-  const second=Math.max(-700,Math.min(700,rest));
-  return ((value*Math.exp(first))*Math.exp(second))*Math.exp(rest-second);
-}
 /** Local logarithmic recovery, including narrow windows whose full-domain
  * fractions coincide. Clamp in relative log coordinates, then reconstruct
  * from the nearest old endpoint or an exact full-domain boundary. */
@@ -118,20 +120,20 @@ function localLogWindow(axis:AxisView,full:Bounds,factor:number,sourceFraction:n
   const [start,end]=relativeLogOffsets(width,factor,sourceFraction,targetFraction);
   let lo:number,hi:number;
   if(start<=logDelta(a,lower)){
-    lo=lower;hi=shiftLog(lower,span);
+    lo=lower;hi=scaledLogShift(lower,span);
   }else if(end>=logDelta(b,upper)){
-    hi=upper;lo=shiftLog(upper,-span);
+    hi=upper;lo=scaledLogShift(upper,-span);
   }else if(span<=NARROW_NORMALIZED_SPAN*fullSpan&&Math.max(Math.abs(start),Math.abs(end))>.5){
     // A large common log displacement can erase a tiny endpoint
     // difference even in local log coordinates. Reconstruct the other
     // endpoint relative to the closer translated anchor instead.
     if(Math.abs(start)<=Math.abs(end)){
-      lo=shiftLog(a,start);hi=shiftLog(lo,span);
+      lo=scaledLogShift(a,start);hi=scaledLogShift(lo,span);
     }else{
-      hi=shiftLog(b,end);lo=shiftLog(hi,-span);
+      hi=scaledLogShift(b,end);lo=scaledLogShift(hi,-span);
     }
   }else{
-    lo=shiftLog(a,start);hi=shiftLog(b,end);
+    lo=scaledLogShift(a,start);hi=scaledLogShift(b,end);
   }
   lo=Math.max(lower,Math.min(upper,lo));hi=Math.max(lower,Math.min(upper,hi));
   return lo<hi?Object.freeze([lo,hi] as const):original();
@@ -222,7 +224,7 @@ export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZo
     // coordinate, even when inversion rounds it to an endpoint.
     return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,
       range=>zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,range)),
-      (viewport,range)=>panAnchorError(axis,viewport,range,sourceAnchor,position),Math.abs(sourcePixel-position));
+      (viewport,range)=>logAnchorError(axis,viewport,range,sourcePixel,position),Math.abs(sourcePixel-position));
   }
   // Time uses a continuous millisecond coordinate for error measurement,
   // while proposed viewport endpoints still obey TimeScale's integer rule.
@@ -272,14 +274,28 @@ function linearSpanRatio(a:number,b:number,c:number,d:number):number {
   const original=b-a,candidate=d-c;
   return Number.isFinite(original)&&Number.isFinite(candidate)?original/candidate:(b/2-a/2)/(d/2-c/2);
 }
-/** Predict the virtual source anchor without converting an out-of-range
- * pointer to a data value. Log-space extrapolation therefore never
- * exponentiates an unbounded cursor displacement. */
-function panAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourceFraction:number,target:number):number {
+/** Evaluate the virtual log anchor relative to the nearer source
+ * endpoint and the candidate endpoint nearer the target pixel. The
+ * residual is formed before rounding to a physical coordinate, so even
+ * a large origin or exterior cursor cannot hide a representable error.
+ * Logarithms themselves remain approximate binary64 operands. */
+function logAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourcePosition:number,target:number):number {
+  const old=axis.range;
+  const sourceUpper=sourcePosition>old[0]+(old[1]-old[0])/2;
+  const targetUpper=target>range[0]+(range[1]-range[0])/2;
+  const sourceRange:Bounds=sourceUpper?[old[1],old[0]]:old;
+  const candidateRange:Bounds=targetUpper?[range[1],range[0]]:range;
+  const sourceOrigin=axis.domain[sourceUpper?1:0],candidateOrigin=viewport[targetUpper?1:0];
+  return exactLogAnchorResidual(logDelta(candidateOrigin,sourceOrigin),
+    logDelta(sourceOrigin,axis.domain[sourceUpper?0:1]),logDelta(candidateOrigin,viewport[targetUpper?0:1]),
+    sourcePosition,sourceRange,candidateRange,target);
+}
+/** Predict a virtual anchor without converting it to a rounded datum. */
+function panAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourceFraction:number,sourcePosition:number,target:number):number {
+  if(axis.kind==='log')return logAnchorError(axis,viewport,range,sourcePosition,target);
   const [a,b]=axis.domain,[c,d]=viewport;
-  const log=axis.kind==='log',span=log?logDelta(c,d):0;
-  const origin=log?logDelta(c,a)/span:outsideFraction(a,c,d);
-  const ratio=log?logDelta(a,b)/span:linearSpanRatio(a,b,c,d);
+  const origin=outsideFraction(a,c,d);
+  const ratio=linearSpanRatio(a,b,c,d);
   const fraction=origin+sourceFraction*ratio;
   if(!Number.isFinite(fraction))return Infinity;
   const projected=range[0]+(range[1]-range[0])*fraction;
@@ -304,7 +320,7 @@ export function solveViewportPan(axis:AxisView,options:ViewportPanOptions):Viewp
     const difference=sourcePosition-targetPosition;
     const shift=sameBounds(range,original)&&Number.isFinite(difference)?difference/(original[1]-original[0]):delta;
     return panViewport(axis,shift);
-  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),unchangedError);
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,sourcePosition,targetPosition),unchangedError);
 }
 
 
@@ -324,5 +340,5 @@ export function solveViewportPinch(axis:AxisView,factor:number,options:ViewportP
     if(span>=1&&b-a>NARROW_NORMALIZED_SPAN)return full.domain;
     const targetFraction=panFraction(targetPosition,range);
     return transformedWindow(axis,full,a,b,factor,sourceFraction,targetFraction);
-  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),Math.abs(sourcePosition-targetPosition));
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,sourcePosition,targetPosition),Math.abs(sourcePosition-targetPosition));
 }

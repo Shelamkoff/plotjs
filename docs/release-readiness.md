@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.90, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.91, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -110,6 +110,10 @@ LinearScale uses captured private scalar endpoints and a specialized finite inte
 
 LogScale uses independent relative distances from the nearer logical endpoint for projection and inverse, with shared midpoint bounds, stable small-shift reconstruction and rare large-exponent scaling. Subnormal rounding avoids a separately rounded displacement. Geometric ticks use the same reconstruction. Log rounding may change; exact affine/time behavior remains unchanged. See [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90).
 
+## Alpha.91 changes
+
+Logarithmic exterior projection starts from the adjacent visible edge and recovers exceptional arithmetic from the observed log quotient. Log gesture diagnostics form an exact rational residual before rounding the predicted coordinate, and local navigation shares the strict-scale logarithmic reconstruction helper. Transcendental approximation and existing proposal limitations remain. See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91).
+
 ## Latest fully extended candidate
 
-Alpha.89 (0566980c95c379eda390c01b22520eeb1ed06c78) passed the full 27-job extended matrix and 716 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.90 (1de158759d0c52e4c81263ab10c3cedd579c2e63) passed the full 28-job extended matrix and 723 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

@@ -111,3 +111,6 @@ Alpha.89 performance audit: retain the alpha.88 affine precision policy while sp
 
 
 Alpha.90 precision audit: relative logarithmic forward/inverse halves and shared midpoint bounds, stable expm1 reconstruction with subnormal affine recovery, and rare normalized-mantissa exponent scaling. Geometric ticks use the same nearest-endpoint reconstruction. Decimal error budgets and repeated transformation tests supplement existing affine oracles. See [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90).
+
+
+Alpha.91 precision audit: relative-edge exterior log projection, exact affine recovery from the observed signed log quotient, unrounded virtual log gesture residuals and shared exponential reconstruction. Independent Decimal and Fraction checks distinguish transcendental error budgets from exact binary64 operand algebra. See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91).

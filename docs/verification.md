@@ -813,3 +813,12 @@ Commit 0566980c95c379eda390c01b22520eeb1ed06c78 passed Check 47823780746 (716 te
 # Alpha.90 relative logarithmic projection and inverse
 
 See [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90). New regression tests cover lost upper-tail coordinates, independent upper physical fractions, subnormal rounding, large exponential shifts, monotone transitions, bounded 32-cycle round trips, immutable endpoint snapshots and cached/fresh/prepared parity. The independent Decimal oracle compares 14,000 selected forward/inverse cases and 600 geometric tick sets with alpha.89 formulas and explicit error budgets. Three targeted mutants check independent upper distances and subnormal combination. A separate million-operation benchmark measures ordinary map/invert. CI records actual results.
+
+
+# Integrated alpha.90 logarithmic projection
+
+Commit 1de158759d0c52e4c81263ab10c3cedd579c2e63 passed Check 47844446106 (723 tests) and Extended quality 47844445965 (28 jobs and 28 targeted mutants). The Decimal oracle checked 14,000 cases and 19,534 geometric ticks on both runtimes. In the 2,000 upper-tail map cases the old expression lost 1,870 nonzero values; the new expression lost none. A first surviving subnormal mutant was killed by the additional lower-half tie regression in the final commit. Layout quality did not trigger.
+
+# Alpha.91 log exterior projection and navigation residual audit
+
+See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91). Regression tests cover both exterior tails, exceptional quotient/overflow, boundary monotonicity, large-origin wheel/pan/pinch false-zero residuals, oriented exact residual algebra, shared subnormal reconstruction and cached/FIFO/fresh layout parity. The new independent oracle compares exterior log projection against Decimal and rational residuals against Fraction. Three additional targeted mutants exercise the exterior origin, residual rounding and shared reconstruction. CI records actual results.

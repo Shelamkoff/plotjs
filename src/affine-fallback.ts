@@ -101,3 +101,21 @@ export function relativeLogOffsets(width:number,factor:number,source:number,targ
   const end=add(start,multiply(w,subtract(decode(1),f)));
   return [roundQuotient(start.n,f.n,start.e-f.e),roundQuotient(end.n,f.n,end.e-f.e)];
 }
+
+
+/** Absolute virtual log anchor residual in logical pixels, rounded
+ * once. All arguments are finite; oriented source/destination pixel
+ * pairs and their corresponding log spans are nonzero. The observed
+ * relative logarithms are approximate, but no rounding of the virtual
+ * source fraction, projected coordinate or cancellation at the target
+ * precedes the final division. */
+export function exactLogAnchorResidual(origin:number,sourceSpan:number,candidateSpan:number,sourcePosition:number,
+  sourceRange:readonly [number,number],range:readonly [number,number],target:number):number {
+  const sourceStart=decode(sourceRange[0]),candidateStart=decode(range[0]);
+  const sourcePixels=subtract(decode(sourceRange[1]),sourceStart),candidatePixels=subtract(decode(range[1]),candidateStart);
+  const relative=add(multiply(decode(origin),sourcePixels),
+    multiply(decode(sourceSpan),subtract(decode(sourcePosition),sourceStart)));
+  const denominator=multiply(sourcePixels,decode(candidateSpan));
+  const numerator=add(multiply(subtract(candidateStart,decode(target)),denominator),multiply(candidatePixels,relative));
+  return Math.abs(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e));
+}
