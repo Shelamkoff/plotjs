@@ -88,7 +88,7 @@ test('prepared layout prediction recovers narrow log zoom/pan/pinch without chan
   assert.deepEqual(prep.preview(result.viewport),fresh);assert.deepEqual(fresh.navigation.x.fullDomain,[min,max]);
  }
 });
-test('ordinary logarithmic navigation keeps its prior normalized result',()=>{
+test('ordinary logarithmic navigation keeps its normalized window policy with the current scale',()=>{
  const view={kind:'log',fullDomain:[1e-6,1e6],domain:[.01,100],range:[10,410]};
  const full=new LogScale(view.fullDomain,[0,1]),a=full.map(view.domain[0]),b=full.map(view.domain[1]);
  for(const factor of [.5,2,4])for(const anchor of [0,.3,1]){

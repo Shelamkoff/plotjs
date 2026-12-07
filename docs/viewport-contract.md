@@ -90,3 +90,6 @@ No correctly-rounded transcendental guarantee: log/exp approximation, endpoint r
 
 
 Alpha.88: the affine series extrapolation fallback also detects a subnormal/zero normalized fraction, subnormal destination span, or severe cancellation (opposing origin/displacement signs with residual magnitude at most 2^-26 of the origin), and computes the exact quotient even when the ordinary result is finite. Strict in-range mapping and time quantization follow the [scale precision contract](scale-svg-contract.md#affine-projection-precision-audit-alpha88). Ordinary finite cases outside these predicates preserve their operation order. Logarithmic projection remains approximate.
+
+
+Alpha.90 improves strict LogScale.map/invert and geometric ticks as described in [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90). The ordinary normalized viewport algorithm is unchanged in structure, but its log fractions and reconstructed endpoints may round differently. The local narrow-log window helper and offscreen logarithmic extrapolation retain their preceding arithmetic. No universal exact transcendental or repeated-gesture round-trip guarantee is added.

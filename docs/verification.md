@@ -804,3 +804,12 @@ Commit 4643339a9b5a7c1ff57e31da1fe2c40df3d4880c passed Check 47822612920 (711 te
 # Alpha.89 ordinary projection hot path
 
 See [scale contracts](scale-svg-contract.md#allocation-free-ordinary-projection-hot-path-alpha89). Differential tests compare against captured alpha.88 arithmetic, including 12,000 seeded finite-bit configurations, signed zeros, directions, ticks, source tuple ownership and geometry cache parity. The retained underflow mutation targets the specialized finite helper. The updated benchmark compares the preceding two ordinary implementations to the candidate on representative ranges with bitwise parity. CI records actual timings and results.
+
+
+# Integrated alpha.89 ordinary projection hot path
+
+Commit 0566980c95c379eda390c01b22520eeb1ed06c78 passed Check 47823780746 (716 tests) and Extended quality 47823780809 (27 jobs, 25 targeted mutants and all existing independent numeric oracles). Ordinary projection paired time ratios to alpha.88 were 0.344..0.345 on Node 22 and 0.420..0.427 on Node 24, with bitwise differential parity. Layout quality did not trigger.
+
+# Alpha.90 relative logarithmic projection and inverse
+
+See [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90). New regression tests cover lost upper-tail coordinates, independent upper physical fractions, subnormal rounding, large exponential shifts, monotone transitions, bounded 32-cycle round trips, immutable endpoint snapshots and cached/fresh/prepared parity. The independent Decimal oracle compares 14,000 selected forward/inverse cases and 600 geometric tick sets with alpha.89 formulas and explicit error budgets. Three targeted mutants check independent upper distances and subnormal combination. A separate million-operation benchmark measures ordinary map/invert. CI records actual results.

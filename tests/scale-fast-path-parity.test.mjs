@@ -110,14 +110,23 @@ test('scalar snapshots remain detached from caller arrays and preserve inclusive
  for(const x of [NaN,Infinity,-Infinity,15,469])assert.throws(()=>s.invert(x),RangeError);
  assert.throws(()=>new LinearScale([0,0],[0,1]),RangeError);
 });
-test('log unit projection and integral time mapping keep alpha.88 policy',()=>{
+test('log half projections use alpha.88 affine arithmetic and integral time mapping keeps its policy',()=>{
  for(const domain of [[Number.MIN_VALUE,max],[1,1+64*Number.EPSILON],[1,1000]])for(const range of [[468,16],[0,max],[-max,max]]){
   const scale=new LogScale(domain,range),[a,b]=domain,[c,d]=range;
   const logDistance=(x,y)=>{const r=(y-x)/x;return Number.isFinite(r)?Math.log1p(r):Math.log(y)-Math.log(x);};
   const span=logDistance(a,b);
   for(const x of scale.ticks(31)){
-   const t=x===a?0:x===b?1:Math.min(1,Math.max(0,logDistance(a,x)/span));
-   same(scale.map(x),baseline(t,0,1,c,d),{domain,range,x});
+   const t=logDistance(a,x)/span,mid=baseline(.5,0,1,c,d);
+   let expected;
+   if(x===a)expected=c;else if(x===b)expected=d;
+   else if(t<=.5){
+    const p=baseline(Math.max(0,t),0,1,c,d);
+    expected=c<d?Math.min(p,mid):Math.max(p,mid);
+   }else{
+    const p=baseline(Math.min(.5,Math.max(0,logDistance(x,b)/span)),0,1,d,c);
+    expected=c<d?Math.max(p,mid):Math.min(p,mid);
+   }
+   same(scale.map(x),expected,{domain,range,x});
   }
  }
  for(const domain of [[-8640000000000000,8640000000000000],[0,1],[1000,2000]])for(const range of [[468,16],[0,max],[-max,max]]){

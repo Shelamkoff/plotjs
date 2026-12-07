@@ -108,3 +108,6 @@ Alpha.88 audit: direction-specific strict affine precision policy, exact recover
 
 
 Alpha.89 performance audit: retain the alpha.88 affine precision policy while specializing finite projection and capturing immutable scalar endpoints. No approximation or change to the public scale contract. Verify exact differential parity and benchmark separately. See [scale contracts](scale-svg-contract.md#allocation-free-ordinary-projection-hot-path-alpha89).
+
+
+Alpha.90 precision audit: relative logarithmic forward/inverse halves and shared midpoint bounds, stable expm1 reconstruction with subnormal affine recovery, and rare normalized-mantissa exponent scaling. Geometric ticks use the same nearest-endpoint reconstruction. Decimal error budgets and repeated transformation tests supplement existing affine oracles. See [scale contracts](scale-svg-contract.md#relative-logarithmic-projection-and-inverse-alpha90).

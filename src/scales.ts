@@ -154,41 +154,103 @@ function logDistance(a: number, b: number): number {
   const relative = (b-a)/a;
   return Number.isFinite(relative) ? Math.log1p(relative) : Math.log(b)-Math.log(a);
 }
+// Used only for the rare shift whose exponential cannot be safely
+// materialized as a normal binary64 factor. The split ln(2) keeps the
+// range reduction accurate at the ends of the positive binary64 range.
+const LOG_BITS=new DataView(new ArrayBuffer(8));
+const LN2_HI=6.93147180369123816490e-01,LN2_LO=1.90821492927058770002e-10;
+function scaledLogShift(value:number,delta:number):number {
+  if(delta===0)return value;
+  if(Math.abs(delta)<=.5){
+    const adjustment=Math.expm1(delta);
+    // Near the subnormal lattice, do not round the displacement and
+    // then add it to the base. Round their exact affine combination.
+    if(value<2*MIN_NORMAL)return exactAffine(adjustment,0,1,value,2*value);
+    return value+value*adjustment;
+  }
+  if(Math.abs(delta)<=700)return value*Math.exp(delta);
+  const tiny=value<MIN_NORMAL;
+  LOG_BITS.setFloat64(0,tiny?value*2**54:value);
+  const high=LOG_BITS.getUint32(0);
+  let exponent=(high>>>20)-1023-(tiny?54:0);
+  LOG_BITS.setUint32(0,(high&0xfffff)|0x3ff00000);
+  const k=Math.round(delta/Math.LN2),r=(delta-k*LN2_HI)-k*LN2_LO;
+  let mantissa=LOG_BITS.getFloat64(0)*Math.exp(r);
+  exponent+=k;
+  if(mantissa<1){mantissa*=2;exponent--;}
+  else if(mantissa>=2){mantissa*=.5;exponent++;}
+  if(exponent>1023)return Infinity;
+  if(exponent< -1075)return 0;
+  // Scale into the subnormal lattice only at the final multiplication.
+  return exponent>=-1022?mantissa*2**exponent:(mantissa*2**(exponent+54))*2**-54;
+}
 export class LogScale implements NumericScale {
   readonly domain: Bounds;
   readonly range: Bounds;
-  readonly #span: number;
-  readonly #unit: LinearScale;
+  readonly #a:number;
+  readonly #b:number;
+  readonly #c:number;
+  readonly #d:number;
+  readonly #span:number;
+  readonly #midpoint:number;
+  readonly #pixelMidpoint:number;
+  readonly #mapMode:AffineMode;
+  readonly #reverseMapMode:AffineMode;
+  readonly #invertMode:AffineMode;
+  readonly #reverseInvertMode:AffineMode;
   constructor(domain: Bounds, range: Bounds) {
-    const [a,b]=domain;
+    const [a,b]=domain,[c,d]=range;
     if (!(Number.isFinite(a)&&Number.isFinite(b)&&a>0&&a<b)) throw new RangeError('Log domain must be positive, finite and ascending');
+    finite(c);finite(d);
+    if(c===d)throw new RangeError('Domain must ascend and range must not be constant');
+    this.#a=a;this.#b=b;this.#c=c;this.#d=d;
     this.#span=logDistance(a,b);
-    this.#unit=new LinearScale([0,1],range);
+    this.#midpoint=Math.max(a,Math.min(b,scaledLogShift(a,this.#span*.5)));
+    this.#mapMode=affineMode(0,1,c,d);this.#reverseMapMode=affineMode(0,1,d,c);
+    this.#invertMode=affineMode(c,d,0,1);this.#reverseInvertMode=affineMode(d,c,0,1);
+    this.#pixelMidpoint=strictAffine(.5,0,1,c,d,this.#mapMode);
     this.domain=Object.freeze([a,b] as const);
-    this.range=this.#unit.range;
+    this.range=Object.freeze([c,d] as const);
     Object.freeze(this);
   }
   map(value: number): number {
-    const [a,b]=this.domain;
+    const a=this.#a,b=this.#b,c=this.#c,d=this.#d;
     if (!Number.isFinite(value)||value<a||value>b) throw new RangeError('Value outside log domain');
-    const t=value===a?0:value===b?1:Math.min(1,Math.max(0,logDistance(a,value)/this.#span));
-    return this.#unit.map(t);
+    if(value===a)return c;if(value===b)return d;
+    const t=logDistance(a,value)/this.#span;
+    if(t<=.5){
+      const p=strictAffine(Math.max(0,t),0,1,c,d,this.#mapMode);
+      return c<d?Math.min(p,this.#pixelMidpoint):Math.max(p,this.#pixelMidpoint);
+    }
+    // Do not recover the upper distance as 1-t: it may have already
+    // vanished in the rounded quotient even for a representable pixel.
+    const u=Math.min(.5,Math.max(0,logDistance(value,b)/this.#span));
+    const p=strictAffine(u,0,1,d,c,this.#reverseMapMode);
+    return c<d?Math.max(p,this.#pixelMidpoint):Math.min(p,this.#pixelMidpoint);
   }
-  #at(t:number):number {
-    const [a,b]=this.domain;
-    if(t===0)return a;if(t===1)return b;
-    const delta=this.#span*t;
-    // Each exponential factor is bounded and nondecreasing in delta.
-    // expm1 preserves tiny relative changes, even for adjacent endpoints.
-    const first=Math.min(delta,700),second=Math.min(delta-first,700);
-    const value=(a+a*Math.expm1(first))*Math.exp(second)*Math.exp(delta-first-second);
-    return Math.max(a,Math.min(b,value));
+  #at(distance:number,upper:boolean):number {
+    if(distance===0)return upper?this.#b:this.#a;
+    const delta=this.#span*Math.min(.5,distance);
+    if(upper)return Math.max(this.#midpoint,Math.min(this.#b,scaledLogShift(this.#b,-delta)));
+    return Math.max(this.#a,Math.min(this.#midpoint,scaledLogShift(this.#a,delta)));
   }
-  invert(position:number):number {return this.#at(this.#unit.invert(position));}
+  invert(position:number):number {
+    const c=this.#c,d=this.#d;
+    finite(position);
+    if(position<Math.min(c,d)||position>Math.max(c,d))throw new RangeError('Value outside scale range');
+    if(position===c)return this.#a;if(position===d)return this.#b;
+    const t=strictAffine(position,c,d,0,1,this.#invertMode);
+    // A rounded t===1 is not an endpoint test. Compute the reverse
+    // fraction directly, including descending physical ranges.
+    return t<=.5?this.#at(t,false):this.#at(strictAffine(position,d,c,0,1,this.#reverseInvertMode),true);
+  }
   ticks(count=5):readonly number[] {
     validateTickCount(count);
-    const result:number[]=[];
-    for(let i=0;i<count;i++) {const v=this.#at(i/(count-1));if(!result.length||v>result[result.length-1]!)result.push(v);}
+    const result:number[]=[],last=count-1;
+    for(let i=0;i<count;i++){
+      const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);
+      if(!result.length||v>result[result.length-1]!)result.push(v);
+    }
     return result;
   }
 }

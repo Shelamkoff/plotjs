@@ -232,6 +232,33 @@ const mutants=[
     "tests": [
       "scale-projection-precision.test.mjs"
     ]
+  },
+  {
+    "id": "log-forward-tail",
+    "path": "src/scales.ts",
+    "before": "const u=Math.min(.5,Math.max(0,logDistance(value,b)/this.#span));",
+    "after": "const u=Math.min(.5,Math.max(0,1-t));",
+    "tests": [
+      "log-scale-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "log-inverse-tail",
+    "path": "src/scales.ts",
+    "before": "this.#at(strictAffine(position,d,c,0,1,this.#reverseInvertMode),true);",
+    "after": "this.#at(1-t,true);",
+    "tests": [
+      "log-scale-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "log-subnormal-rounding",
+    "path": "src/scales.ts",
+    "before": "if(value<2*MIN_NORMAL)return exactAffine(adjustment,0,1,value,2*value);",
+    "after": "if(value<2*MIN_NORMAL)return value+value*adjustment;",
+    "tests": [
+      "log-scale-precision.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
