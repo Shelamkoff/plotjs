@@ -795,3 +795,12 @@ Commit eb0ea05025dbf96696399cf0d9076b2704986e4f passed Check 47818881891 (704 te
 # Alpha.88 affine projection and integral time audit
 
 See [scale contracts](scale-svg-contract.md#affine-projection-precision-audit-alpha88). Regression tests exercise representable underflow/cancellation, opposite-sign and subnormal ranges, monotonicity and strict validation, Date-limit double rounding, exact ordinal ticks, offscreen projection and cached/fresh geometry. Independent Fraction projection and tick-set oracles and a same-process ordinary map benchmark run in Extended quality. Three additional targeted mutants cover underflow, time rounding and offscreen recovery. CI records actual results.
+
+
+# Integrated alpha.88 affine projection and integral time audit
+
+Commit 4643339a9b5a7c1ff57e31da1fe2c40df3d4880c passed Check 47822612920 (711 tests), Extended quality 47822612811 (27 jobs, 25 targeted mutants, 29,000 exact projection cases and 1,500 time tick sets with 59,629 values) and Layout quality 47822612774. Both runtimes produced bitwise exact oracle matches. The ordinary million-point benchmark reported paired ratios to alpha.87 of 1.0641 on Node 22 and 1.0397 on Node 24.
+
+# Alpha.89 ordinary projection hot path
+
+See [scale contracts](scale-svg-contract.md#allocation-free-ordinary-projection-hot-path-alpha89). Differential tests compare against captured alpha.88 arithmetic, including 12,000 seeded finite-bit configurations, signed zeros, directions, ticks, source tuple ownership and geometry cache parity. The retained underflow mutation targets the specialized finite helper. The updated benchmark compares the preceding two ordinary implementations to the candidate on representative ranges with bitwise parity. CI records actual timings and results.

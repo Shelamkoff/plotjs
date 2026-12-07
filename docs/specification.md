@@ -105,3 +105,6 @@ Alpha.87 audit: recover narrow logarithmic windows using relative log spans, bou
 
 
 Alpha.88 audit: direction-specific strict affine precision policy, exact recovery from exceptional spans and fraction underflow, stable near-zero endpoint interpolation and exact integral-time inverse/subdivision. Recover finite offscreen affine underflow/cancellation. Ordinary fast-path projection is preserved for typical physical chart ranges. See [scale contracts](scale-svg-contract.md#affine-projection-precision-audit-alpha88).
+
+
+Alpha.89 performance audit: retain the alpha.88 affine precision policy while specializing finite projection and capturing immutable scalar endpoints. No approximation or change to the public scale contract. Verify exact differential parity and benchmark separately. See [scale contracts](scale-svg-contract.md#allocation-free-ordinary-projection-hot-path-alpha89).

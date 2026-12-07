@@ -17,24 +17,6 @@ function finite(value: number): void {
   if (!Number.isFinite(value)) throw new RangeError('Expected a finite number');
 }
 
-// Avoid overflow when subtracting very large opposite-sign endpoints.
-function fraction(value: number, a: number, b: number): number {
-  if (value === a) return 0;
-  if (value === b) return 1;
-  const span = b - a;
-  return Number.isFinite(span) ? (value - a) / span : (value / 2 - a / 2) / (b / 2 - a / 2);
-}
-
-function interpolate(a: number, b: number, t: number): number {
-  if (t === 0) return a;
-  if (t === 1) return b;
-  // Weighted endpoints avoid overflowing b-a across zero.
-  const v = Math.sign(a) !== Math.sign(b) && a !== 0 && b !== 0
-    ? a * (1 - t) + b * t
-    : a + (b - a) * t;
-  return Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
-}
-
 // Direction-specific policy chosen once, not from mutable data.
 const MIN_NORMAL=2**-1022;
 const CANCELLATION_RATIO=2**-26;
@@ -50,25 +32,34 @@ function affineMode(a:number,b:number,c:number,d:number):AffineMode {
   // descends toward zero, preventing cancellation near its end.
   return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?1:0;
 }
+/** Only modes 0/1 enter here: the source and destination differences
+ * are finite normal numbers, with no strictly sign-crossing output.
+ * Preserve the preceding fraction, multiplication, addition and clamp
+ * order; never replace the division with a rounded reciprocal. */
+function finiteAffine(value:number,a:number,b:number,c:number,d:number):number {
+  const t=(value-a)/(b-a);
+  // An interior fraction can underflow even though the final output
+  // is representable. Keep exact recovery, including reversed inputs.
+  if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);
+  if(t===1)return d;
+  return Math.min(Math.max(c,d),Math.max(Math.min(c,d),c+(d-c)*t));
+}
 function strictAffine(value:number,a:number,b:number,c:number,d:number,mode:AffineMode):number {
   if(value===a)return c;
   if(value===b)return d;
   if(mode===2)return exactAffine(value,a,b,c,d);
-  if(mode===1){
-    const t=fraction(value,b,a);
-    if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);
-    return interpolate(d,c,t);
-  }
-  const t=fraction(value,a,b);
-  // A nonzero real fraction may round to zero/subnormal before
-  // multiplication by a large output span. Recover the final quotient.
-  if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);
-  return interpolate(c,d,t);
+  return mode===1?finiteAffine(value,b,a,d,c):finiteAffine(value,a,b,c,d);
 }
 
 export class LinearScale implements NumericScale {
   readonly domain: Bounds;
   readonly range: Bounds;
+  // Frozen public tuples are retained for the API, but the hot path
+  // need not iterate/index them for each projected datum.
+  readonly #a:number;
+  readonly #b:number;
+  readonly #c:number;
+  readonly #d:number;
   readonly #mapMode:AffineMode;
   readonly #invertMode:AffineMode;
 
@@ -78,28 +69,29 @@ export class LinearScale implements NumericScale {
     if (!(a < b) || c === d) throw new RangeError('Domain must ascend and range must not be constant');
     this.domain = Object.freeze([a,b] as const);
     this.range = Object.freeze([c,d] as const);
+    this.#a=a;this.#b=b;this.#c=c;this.#d=d;
     this.#mapMode=affineMode(a,b,c,d);this.#invertMode=affineMode(c,d,a,b);
     Object.freeze(this);
   }
 
   map(value: number): number {
-    const [a,b] = this.domain;
+    const a=this.#a,b=this.#b;
     finite(value);
     if (value < a || value > b) throw new RangeError('Value outside scale domain');
-    return strictAffine(value,a,b,this.range[0],this.range[1],this.#mapMode);
+    return strictAffine(value,a,b,this.#c,this.#d,this.#mapMode);
   }
 
   invert(value: number): number {
-    const [a,b] = this.range;
+    const a=this.#c,b=this.#d;
     finite(value);
     if (value < Math.min(a,b) || value > Math.max(a,b)) throw new RangeError('Value outside scale range');
-    return strictAffine(value,a,b,this.domain[0],this.domain[1],this.#invertMode);
+    return strictAffine(value,a,b,this.#a,this.#b,this.#invertMode);
   }
 
   ticks(count = 5): readonly number[] {
     validateTickCount(count);
     const result: number[] = [];
-    const [a,b] = this.domain;
+    const a=this.#a,b=this.#b;
     const mode=affineMode(0,count-1,a,b);
     for (let i=0;i<count;i++) {
       const v = strictAffine(i,0,count-1,a,b,mode);

@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.88, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.89, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -102,6 +102,10 @@ Narrow logarithmic windows recover local relative log shifts rather than depend 
 
 Strict affine projection recovers extreme spans, underflow and cancellation; time inversion and subdivisions round the exact quotient directly to milliseconds. The offscreen affine fallback also covers finite underflow/cancellation. Ordinary projection timing and exact-mode independent oracles are recorded separately. See [scale contracts](scale-svg-contract.md).
 
+## Alpha.89 changes
+
+LinearScale uses captured private scalar endpoints and a specialized finite interpolation helper. Existing exact recovery, endpoint semantics and rounding policy remain unchanged; an alpha.88 differential reference and paired ordinary projection benchmark verify behavior and quantify the performance tradeoff. See [scale contracts](scale-svg-contract.md).
+
 ## Latest fully extended candidate
 
-Alpha.87 (eb0ea05025dbf96696399cf0d9076b2704986e4f) passed the full 26-job extended matrix, 704 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.88 (4643339a9b5a7c1ff57e31da1fe2c40df3d4880c) passed the full 27-job extended matrix, 711 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

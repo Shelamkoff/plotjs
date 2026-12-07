@@ -209,8 +209,8 @@ const mutants=[
   {
     "id": "scale-affine-underflow",
     "path": "src/scales.ts",
-    "before": "if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);\n  return interpolate(c,d,t);",
-    "after": "if(t<0)return exactAffine(value,a,b,c,d);\n  return interpolate(c,d,t);",
+    "before": "if(t<MIN_NORMAL)return exactAffine(value,a,b,c,d);\n  if(t===1)return d;",
+    "after": "if(t<0)return exactAffine(value,a,b,c,d);\n  if(t===1)return d;",
     "tests": [
       "scale-projection-precision.test.mjs"
     ]
