@@ -42,3 +42,6 @@ A chart query validates hit-testing availability, finite coordinates and toleran
 This bounds individual numerical arrays and membership counts, not exact peak process memory. Old and candidate grids can coexist during transactional updates, JavaScript scratch arrays and duplicate metadata have additional overhead, and input/geometry/public snapshot sizes remain application-controlled.
 
 Streaming tail edits additionally cap the sum of temporary JS-array memberships at 1,048,576. Above that bound, rebuild directly into typed buckets (starting at the same resolution); the ordinary grid budget still determines whether coarsening is needed. This is a scratch-storage policy, not a row limit.
+
+
+Alpha.92 applies the same exceptional primitive distance and exact bounding-box equality checks to every query and grid coverage path, including streaming transitions and the reverse scan. No change to grid budgets, ordinal ownership or cache keys. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).

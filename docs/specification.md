@@ -114,3 +114,6 @@ Alpha.90 precision audit: relative logarithmic forward/inverse halves and shared
 
 
 Alpha.91 precision audit: relative-edge exterior log projection, exact affine recovery from the observed signed log quotient, unrounded virtual log gesture residuals and shared exponential reconstruction. Independent Decimal and Fraction checks distinguish transcendental error budgets from exact binary64 operand algebra. See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91).
+
+
+Alpha.92 geometry audit: exact side and verified binary64 radial-gap rounding near disk/annulus boundaries, exact small rectangle far-edge gaps, and rejection of rounded-only bounding-box contact in all spatial index variants. Preserve existing primitive picking, clipping and ordinary arithmetic semantics away from exceptional conditions. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).

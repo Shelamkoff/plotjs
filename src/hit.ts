@@ -1,4 +1,5 @@
 import {pointAt,columnarSummary} from './data.js';
+import {exactRadialGap,exactRectGap} from './affine-fallback.js';
 import {arrayHits,HitList} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import type {ColumnarData,DataRun} from './data.js';
@@ -57,20 +58,52 @@ function bounds(g:HitGeometry):Box {
   const r=g.kind==='circle'?g.radius:g.outerRadius;
   return [g.x-r,g.y-r,g.x+r,g.y+r];
 }
-const TAU=2*Math.PI;
+const TAU=2*Math.PI,MIN_NORMAL=2**-1022,NEAR_BOUNDARY=2**-26;
 function normalizedAngle(a:number):number {const r=a%TAU;return r<0?r+TAU:r;}
+/** FastTwoSum residual of a finite rounded sum. Used only when a
+ * rounded shape boundary is indistinguishable from a query/clip edge. */
+function sumResidual(a:number,b:number,sum:number):number {
+  return Math.abs(a)>=Math.abs(b)?b-(sum-a):a-(sum-b);
+}
+function outsideBox(g:HitGeometry,box:Box,plot:PlotRect,right:number,bottom:number):boolean {
+  const [x0,y0,x1,y1]=box;
+  if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)return true;
+  if(g.kind==='point')return false;
+  const w=g.kind==='rect'?g.width:g.kind==='circle'?g.radius:g.outerRadius;
+  const h=g.kind==='rect'?g.height:w;
+  // Round-to-nearest is monotone. Only equality with a rounded edge
+  // can conceal a nonintersecting exact box.
+  if((x1===plot.x&&sumResidual(g.x,w,x1)<0)||(y1===plot.y&&sumResidual(g.y,h,y1)<0))return true;
+  return g.kind!=='rect'&&((x0===right&&sumResidual(g.x,-w,x0)>0)||(y0===bottom&&sumResidual(g.y,-h,y0)>0));
+}
+function radialGap(x:number,y:number,cx:number,cy:number,r:number,d:number,inner:boolean):number {
+  if(d===0)return inner?r:0;
+  if(inner&&!Number.isFinite(d))return 0;
+  const gap=inner?r-d:d-r;
+  if(Number.isFinite(d)&&d>=MIN_NORMAL&&Math.abs(gap)>Math.max(d,r)*NEAR_BOUNDARY)return Math.max(0,gap);
+  return exactRadialGap(x,y,cx,cy,r,inner);
+}
 function circleDistance(x:number,y:number,cx:number,cy:number,r:number):number {
-  const d=Math.hypot(x-cx,y-cy);
-  if(Number.isFinite(d))return Math.max(0,d-r);
-  // A finite distance to a huge disk can exist even if its center distance overflows.
-  const scale=Math.max(Math.abs(x),Math.abs(y),Math.abs(cx),Math.abs(cy),r);
-  return Math.max(0,(Math.hypot(x/scale-cx/scale,y/scale-cy/scale)-r/scale)*scale);
+  return radialGap(x,y,cx,cy,r,Math.hypot(x-cx,y-cy),false);
+}
+/** Keep the ordinary endpoint expression away from cancellation. Near
+ * the far edge, measure against the exact origin+extent instead. */
+function rectGap(position:number,origin:number,extent:number):number {
+  if(position<origin)return origin-position;
+  const end=origin+extent,gap=position-end;
+  if(gap<0)return 0;
+  if(gap===0)return Math.max(0,-sumResidual(origin,extent,end));
+  if(!Number.isFinite(gap)||gap<=Math.abs(end)*NEAR_BOUNDARY)return exactRectGap(position,origin,extent);
+  return gap;
 }
 function sectorDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>):number {
   const dx=x-g.x,dy=y-g.y,d=Math.hypot(dx,dy);
   if(d===0)return g.innerRadius;
   const angle=normalizedAngle(Math.atan2(dy,dx)-normalizedAngle(g.startAngle));
-  if(g.sweep===TAU||angle<=g.sweep)return Math.max(0,g.innerRadius-d,d-g.outerRadius);
+  if(g.sweep===TAU||angle<=g.sweep){
+    const outer=radialGap(x,y,g.x,g.y,g.outerRadius,d,false);
+    return outer>0||g.innerRadius===0?outer:radialGap(x,y,g.x,g.y,g.innerRadius,d,true);
+  }
   // Closest point on either finite radial edge (including its two endpoints).
   function edge(a:number):number {
     const u=Math.cos(a),v=Math.sin(a),scale=Math.max(Math.abs(dx),Math.abs(dy),g.outerRadius);
@@ -84,7 +117,7 @@ function distance(x:number,y:number,g:HitGeometry):number {
   switch(g.kind){
     case 'point':return Math.hypot(x-g.x,y-g.y);
     case 'circle':return circleDistance(x,y,g.x,g.y,g.radius);
-    case 'rect':return Math.hypot(Math.max(0,g.x-x,x-(g.x+g.width)),Math.max(0,g.y-y,y-(g.y+g.height)));
+    case 'rect':return Math.hypot(rectGap(x,g.x,g.width),rectGap(y,g.y,g.height));
     case 'sector':return sectorDistance(x,y,g);
   }
 }
@@ -102,8 +135,9 @@ function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:Du
   for(let i=0;i<targets.length;i++){
     const g=targets.geometryAt(i);
     duplicates?.add(i,g);
-    const [x0,y0,x1,y1]=bounds(g);
-    if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)continue;
+    const box=bounds(g);
+    if(outsideBox(g,box,plot,right,bottom))continue;
+    const [x0,y0,x1,y1]=box;
     const l=cell(Math.max(x0,plot.x),plot.x,plot.width),r=cell(Math.min(x1,right),plot.x,plot.width);
     const t=cell(Math.max(y0,plot.y),plot.y,plot.height),b=cell(Math.min(y1,bottom),plot.y,plot.height);
     if((r-l+1)*(b-t+1)>64){spill.push(i);continue;}
@@ -135,8 +169,9 @@ const cellIndex=(value:number,start:number,span:number,n:number):number=>Math.mi
 // 0 = clipped out, 1 = spill, otherwise four inclusive 7-bit cell indices + 2.
 // The grid resolution is at most 128, so every code fits in a uint32.
 function coverage(g:HitGeometry,plot:PlotRect,n:number,right:number,bottom:number):number {
-  const [x0,y0,x1,y1]=bounds(g);
-  if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)return 0;
+  const box=bounds(g);
+  if(outsideBox(g,box,plot,right,bottom))return 0;
+  const [x0,y0,x1,y1]=box;
   const l=cellIndex(Math.max(x0,plot.x),plot.x,plot.width,n),r=cellIndex(Math.min(x1,right),plot.x,plot.width,n);
   const t=cellIndex(Math.max(y0,plot.y),plot.y,plot.height,n),b=cellIndex(Math.min(y1,bottom),plot.y,plot.height,n);
   if((r-l+1)*(b-t+1)>64)return 1;
@@ -213,8 +248,8 @@ function scanIndex(targets:HitRange,plot:PlotRect):HitIndex {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
     let best=-1,nearest=tolerance;
     for(let i=targets.length-1;i>=0;i--){
-      const g=targets.geometryAt(i),[x0,y0,x1,y1]=bounds(g);
-      if(x1<plot.x||y1<plot.y||x0>right||y0>bottom)continue;
+      const g=targets.geometryAt(i);
+      if(outsideBox(g,bounds(g),plot,right,bottom))continue;
       const d=distance(x,y,g);
       if(d<nearest||(d===nearest&&best<0)){
         best=i;nearest=d;

@@ -119,3 +119,66 @@ export function exactLogAnchorResidual(origin:number,sourceSpan:number,candidate
   const numerator=add(multiply(subtract(candidateStart,decode(target)),denominator),multiply(candidatePixels,relative));
   return Math.abs(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e));
 }
+
+
+
+/** Positive gap to the exact far rectangle edge. Inputs are finite. */
+export function exactRectGap(position:number,origin:number,extent:number):number {
+  const gap=subtract(subtract(decode(position),decode(origin)),decode(extent));
+  return gap.n<=0n?0:roundQuotient(gap.n,1n,gap.e);
+}
+
+const POSITIVE_INFINITY_BITS=0x7ff0000000000000n;
+function positiveBits(value:number):bigint {scratch.setFloat64(0,value);return scratch.getBigUint64(0);}
+function positiveFloat(bits:bigint):number {scratch.setBigUint64(0,bits);return scratch.getFloat64(0);}
+function positiveDyadic(bits:bigint):Dyadic {
+  // The virtual next value beyond MAX gives the exact overflow midpoint.
+  return bits===POSITIVE_INFINITY_BITS?{n:1n,e:1024}:decode(positiveFloat(bits));
+}
+function binaryExponent(value:Dyadic):number {
+  if(value.n===0n)return -Infinity;
+  return (value.n<0n?-value.n:value.n).toString(2).length-1+value.e;
+}
+/** Distance outside a closed disk, or inside an open radial hole.
+ * Determine the side exactly from squared dyadic operands. Estimate
+ * the positive gap by rationalization, then verify its rounding using
+ * exact midpoint comparisons with the squared radius. Only exceptional
+ * near-boundary/overflow queries use this bounded arithmetic. */
+export function exactRadialGap(x:number,y:number,cx:number,cy:number,radius:number,inner:boolean):number {
+  const dx=subtract(decode(x),decode(cx)),dy=subtract(decode(y),decode(cy)),r=decode(radius);
+  const squared=add(multiply(dx,dx),multiply(dy,dy)),r2=multiply(r,r);
+  const difference=inner?subtract(r2,squared):subtract(squared,r2);
+  if(difference.n<=0n)return 0;
+  // Normalize actual displacements, not absolute screen origins.
+  const e=Math.max(binaryExponent(dx),binaryExponent(dy),binaryExponent(r));
+  const unit=(v:Dyadic)=>roundQuotient(v.n,1n,v.e-e);
+  const denominator=decode(Math.hypot(unit(dx),unit(dy))+unit(r));
+  const estimate=roundQuotient(difference.n,denominator.n,difference.e-denominator.e-e);
+  // A positive exact gap smaller than half a subnormal quantum still
+  // must not be reported as containment at tolerance zero.
+  function roundsAtMost(bits:bigint):boolean {
+    if(bits===POSITIVE_INFINITY_BITS)return true;
+    const sum=add(positiveDyadic(bits),positiveDyadic(bits+1n));
+    const midpoint:Dyadic={n:sum.n,e:sum.e-1};
+    const edge=inner?subtract(r,midpoint):add(r,midpoint);
+    if(inner&&edge.n<0n)return true;
+    const edgeSquared=multiply(edge,edge);
+    const cmp=inner?subtract(edgeSquared,squared).n:subtract(squared,edgeSquared).n;
+    return cmp<0n||(cmp===0n&&(bits&1n)===0n);
+  }
+  let bits=positiveBits(estimate);
+  // The estimate is normally within a few ULPs. Verify both rounding
+  // boundaries; if necessary, use a bounded binary search in the
+  // positive binary64 encoding, never an unbounded correction loop.
+  for(let i=0;i<4;i++){
+    if(!roundsAtMost(bits)){bits++;continue;}
+    if(bits!==0n&&roundsAtMost(bits-1n)){bits--;continue;}
+    return Math.max(Number.MIN_VALUE,positiveFloat(bits));
+  }
+  let lo=0n,hi=POSITIVE_INFINITY_BITS;
+  while(lo<hi){
+    const mid=(lo+hi)>>1n;
+    if(roundsAtMost(mid))hi=mid;else lo=mid+1n;
+  }
+  return Math.max(Number.MIN_VALUE,positiveFloat(lo));
+}

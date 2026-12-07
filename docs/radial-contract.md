@@ -9,3 +9,6 @@ Bubble data require finite nonnegative `size` for every non-null Y; zero size is
 A Cartesian chart cannot be changed into a radial chart through update, or vice versa. Both adapters enforce the existing exclusive target ownership and destruction guarantees. `getScene()` detaches geometry; immutable radial slice records can be shared. Existing Cartesian consumers retain typed X/Y scales and ticks. No DOM access in the math core. All changes remain pre-release; no npm publication.
 
 Verification: strict build and existing regressions, deterministic step coordinates/gaps/modes, size and padding invariants, transpose, radial zero/overflow/underflow and compensated angular sums, detached snapshots and target ownership, Canvas and SVG command parity including full donuts. Real browser smoke and performance remain separate gates.
+
+
+Alpha.92 improves radial band hit distance (after angular admission) and clipped bounding-box equality using the [datum-picking precision contract](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92). Sector angle and exterior radial-edge calculations retain their preceding trigonometric approximation; no change to sector generation or rendering.

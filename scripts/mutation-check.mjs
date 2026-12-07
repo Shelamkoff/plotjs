@@ -286,6 +286,33 @@ const mutants=[
     "tests": [
       "log-extrapolation.test.mjs"
     ]
+  },
+  {
+    "id": "hit-disk-boundary",
+    "path": "src/hit.ts",
+    "before": "return exactRadialGap(x,y,cx,cy,r,inner);",
+    "after": "return Math.max(0,gap);",
+    "tests": [
+      "hit-geometry-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "hit-rect-boundary",
+    "path": "src/hit.ts",
+    "before": "if(gap===0)return Math.max(0,-sumResidual(origin,extent,end));",
+    "after": "if(gap===0)return 0;",
+    "tests": [
+      "hit-geometry-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "hit-rounded-clip",
+    "path": "src/hit.ts",
+    "before": "if((x1===plot.x&&sumResidual(g.x,w,x1)<0)||(y1===plot.y&&sumResidual(g.y,h,y1)<0))return true;",
+    "after": "if((x1===plot.x&&sumResidual(g.x,w,x1)>0)||(y1===plot.y&&sumResidual(g.y,h,y1)>0))return true;",
+    "tests": [
+      "hit-geometry-precision.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

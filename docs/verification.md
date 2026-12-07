@@ -822,3 +822,12 @@ Commit 1de158759d0c52e4c81263ab10c3cedd579c2e63 passed Check 47844446106 (723 te
 # Alpha.91 log exterior projection and navigation residual audit
 
 See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91). Regression tests cover both exterior tails, exceptional quotient/overflow, boundary monotonicity, large-origin wheel/pan/pinch false-zero residuals, oriented exact residual algebra, shared subnormal reconstruction and cached/FIFO/fresh layout parity. The new independent oracle compares exterior log projection against Decimal and rational residuals against Fraction. Three additional targeted mutants exercise the exterior origin, residual rounding and shared reconstruction. CI records actual results.
+
+
+# Integrated alpha.91 logarithmic exterior projection
+
+Commit 568c4999f711c300256950c41f2fd104b83f87a7 passed Check 47847198575 (730 tests), Extended quality 47847198686 (29 jobs, 31 targeted mutants, 8,000 exterior log projections and 10,000 exact residual cases) and Layout quality 47847198583. All 532 unrepresentable projections rejected, and none of the 2,815 previously lost upper-tail coordinates remained zero.
+
+# Alpha.92 primitive distance precision audit
+
+See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92). Regression cases cover almost tangent disks, subnormal positive-gap saturation, rounded rectangle endpoints, wholly clipped rounded bounding boxes, overflowing center distances, annular band boundaries, ordinary/packed/scan/stream parity, custom chart updates and native FIFO scatter. Independent Fraction/Decimal checks verify exact radial rounding and far-edge gaps; three targeted mutations test recovery and clipping. CI records actual results.

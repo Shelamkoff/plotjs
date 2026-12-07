@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.91, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.92, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -114,6 +114,10 @@ LogScale uses independent relative distances from the nearer logical endpoint fo
 
 Logarithmic exterior projection starts from the adjacent visible edge and recovers exceptional arithmetic from the observed log quotient. Log gesture diagnostics form an exact rational residual before rounding the predicted coordinate, and local navigation shares the strict-scale logarithmic reconstruction helper. Transcendental approximation and existing proposal limitations remain. See [viewport contracts](viewport-contract.md#relative-log-extrapolation-and-unrounded-anchor-residuals-alpha91).
 
+## Alpha.92 changes
+
+Exceptional disk and radial-band distance recovery distinguishes exact containment from a rounded zero and verifies final positive radial-gap rounding. Rectangle far-edge and bounding-box contact recover exact coordinate/extent arithmetic. All hit index paths share the predicates; angular edge and renderer precision remain approximate. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).
+
 ## Latest fully extended candidate
 
-Alpha.90 (1de158759d0c52e4c81263ab10c3cedd579c2e63) passed the full 28-job extended matrix and 723 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.91 (568c4999f711c300256950c41f2fd104b83f87a7) passed the full 29-job extended matrix, 730 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
