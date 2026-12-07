@@ -860,3 +860,5 @@ See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission
 # Alpha.96 shared radial boundaries
 
 See [radial contracts](radial-contract.md#shared-encoded-sector-boundaries-alpha96). New regression tests exercise exact internal endpoint continuity, a rounded-up terminal subtraction, subnormal and small leading slices next to dominant values, the full-ring sentinel, hidden/zero rows, seeded extreme proportions, renderer geometry metadata and standalone/engine hit parity. Four targeted mutations exercise the carried endpoint, sentinel guard, conservative rounding and the exact binary64 predecessor. A tiny-angle regression demonstrates why subtracting an estimated half-ULP can stall close to the normal/subnormal transition. CI records actual results.
+
+The initial alpha.96 Check exposed one obsolete bitwise relative-sweep expectation in the visibility suite. It now asserts the independently planned absolute one-third boundary, exact encoded shared endpoint, unchanged hidden rows and complete turn; the visibility contract is not relaxed.

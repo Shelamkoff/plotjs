@@ -35,7 +35,14 @@ test('visibility helper is controlled, structurally shared and idempotent',()=>{
 });
 test('radial hidden slices retain original values, color and index but not area or picking',()=>{
  const full=buildRadialScene(radial),s=buildRadialScene({...radial,hiddenIds:['b']});
- assert.deepEqual(s.slices.map(d=>d.value),[1,3,2]);assert.equal(s.slices[1].sweep,0);assert.equal(s.slices[0].sweep,2*Math.PI/3);assert.equal(s.slices[2].sweep,2*Math.PI-2*Math.PI/3);
+ assert.deepEqual(s.slices.map(d=>d.value),[1,3,2]);assert.equal(s.slices[1].sweep,0);
+ // Assert the rounded absolute one-third boundary and the complete turn.
+ // The stored relative sweep is now the difference of these shared edges.
+ const origin=3*Math.PI/2,cut=origin+2*Math.PI/3,end=origin+2*Math.PI;
+ assert.equal(s.slices[0].startAngle,origin);
+ assert.equal(s.slices[0].sweep,cut-origin);assert.equal(s.slices[0].startAngle+s.slices[0].sweep,cut);
+ assert.equal(s.slices[1].startAngle,cut);assert.equal(s.slices[2].startAngle,cut);
+ assert.equal(s.slices[2].sweep,end-cut);assert.equal(s.slices[2].startAngle+s.slices[2].sweep,end);
  assert.deepEqual(s.hitTargets.map(h=>h.source.datumIndex),[0,2]);assert.deepEqual(s.legend.map(d=>d.color),full.legend.map(d=>d.color));assert.deepEqual(s.legend.map(d=>d.visible),[true,false,true]);
  const empty=buildRadialScene({...radial,hiddenIds:['a','b','c']});assert.equal(empty.marks.length,0);assert.ok(empty.slices.every(s=>s.sweep===0));
 });
