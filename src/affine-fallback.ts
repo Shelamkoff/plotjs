@@ -70,6 +70,27 @@ export function createExactRadialPrefix(max:number,total:number,turn:number):(va
     ];
   };
 }
+/** Near the closing seam, a normalized total can round away a
+ * representable suffix. Reconstruct the raw denominator and the prefix
+ * preceding the first exceptional row once. Each subsequent absolute
+ * boundary rounds origin + turn*prefix/total in one operation. Only
+ * array-length-bounded dyadic accumulators are retained. */
+export function createExactRadialTail(data:readonly {readonly value:number;readonly visible:boolean}[],
+  first:number,origin:number,turn:number):(value:number)=>number {
+  let prefix=ZERO,suffix=ZERO;
+  for(let i=0;i<data.length;i++){
+    const row=data[i]!;
+    if(!row.visible||row.value===0)continue;
+    if(i<first)prefix=add(prefix,decode(row.value));
+    else suffix=add(suffix,decode(row.value));
+  }
+  const total=add(prefix,suffix),base=multiply(decode(origin),total),angle=decode(turn);
+  return (value:number)=>{
+    prefix=add(prefix,decode(value));
+    const numerator=add(base,multiply(angle,prefix));
+    return roundQuotient(numerator.n,total.n,numerator.e-total.e);
+  };
+}
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {
   const aa=decode(a),cc=decode(c);
   const denominator=subtract(decode(b),aa);

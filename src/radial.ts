@@ -7,7 +7,7 @@ import { nonempty, resolveTheme } from './theme.js';
 import { radialHit } from './hit.js';
 import type { HitTarget } from './hit.js';
 import {resolveHiddenIds} from './visibility.js';
-import {createExactRadialPrefix,exactFittingRadius,sumResidual} from './affine-fallback.js';
+import {createExactRadialPrefix,createExactRadialTail,exactFittingRadius,sumResidual} from './affine-fallback.js';
 
 import {TAU} from './radial-angle.js';
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
@@ -93,36 +93,52 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   // accumulate to an ULP there even at the maximum JS array length.
   const tinyPrefixLimit=total*2**-970;
   let leading=true,prefix:ReturnType<typeof createExactRadialPrefix>|undefined;
-  let previous=0,boundary=startAngle;
+  const closingAngle=startAngle+TAU,tailLimit=TAU*(1-2**-40);
+  let tail:ReturnType<typeof createExactRadialTail>|undefined;
+  let previous=0,boundary=startAngle,planned=startAngle;
   for(const [index,d] of data.entries()){
-    let end=previous;
+    let end=previous,target=planned,advance=false,final=false;
     if(d.visible&&d.value>0){
-      const weight=d.value/max;
-      let offset:number;
-      if(leading&&(prefix!==undefined||weight<tinyPrefixLimit)){
-        prefix??=createExactRadialPrefix(max,total,TAU);
-        const [normalized,angle]=prefix(d.value);
-        if(normalized<tinyPrefixLimit)offset=angle;
-        else{
-          // Seed the ordinary accumulator with the complete recovered
-          // prefix exactly once, rather than replaying rounded weights.
-          offset=(running.add(normalized)/total)*TAU;
-          prefix=undefined;leading=false;
+      if(tail===undefined){
+        const weight=d.value/max;
+        let offset:number;
+        if(leading&&(prefix!==undefined||weight<tinyPrefixLimit)){
+          prefix??=createExactRadialPrefix(max,total,TAU);
+          const [normalized,angle]=prefix(d.value);
+          if(normalized<tinyPrefixLimit)offset=angle;
+          else{
+            // Seed the ordinary accumulator with the complete recovered
+            // prefix exactly once, rather than replaying rounded weights.
+            offset=(running.add(normalized)/total)*TAU;
+            prefix=undefined;leading=false;
+          }
+        }else{
+          leading=false;
+          offset=(running.add(weight)/total)*TAU;
         }
-      }else{
-        leading=false;
-        offset=(running.add(weight)/total)*TAU;
+        end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,offset));
+        target=startAngle+end;advance=end>previous;final=end===TAU;
+        // A rounded compensated denominator may swallow a small final
+        // weight. Enter a permanent exact tail before the last positive
+        // row; ordinary completed turns never need this extra pass.
+        if(index!==lastPositive&&end>=tailLimit)tail=createExactRadialTail(data,index,startAngle,TAU);
       }
-      end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,offset));
+      if(tail!==undefined){
+        target=index===lastPositive?closingAngle:tail(d.value);
+        // Keep the already planned boundary monotone at handoff.
+        // Equal rounded targets must not consume an encoding gap.
+        target=Math.max(planned,Math.min(closingAngle,target));
+        advance=target>planned;final=target===closingAngle;
+      }
     }
-    // Use the actually encoded endpoint, rather than independently
-    // rounding startAngle+previous and startAngle+end-previous.
+    // Carry the actual encoded endpoint; a zero planned interval must
+    // not borrow an unreachable quantum from the preceding interval.
     const start=boundary;
-    const sweep=end>previous?encodeSweep(start,startAngle+end,startAngle,end===TAU):0;
+    const sweep=advance?encodeSweep(start,target,startAngle,final):0;
     boundary=start+sweep;
     slices.push(Object.freeze({...d,startAngle:start,sweep}));
     if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,{id:d.id,label:d.label,color:d.color,value:d.value},index));}
-    previous=end;
+    previous=end;planned=target;
   }
   const legend=Object.freeze(slices.map(s=>Object.freeze({id:s.id,label:s.label,kind:spec.kind,color:s.color,visible:s.visible})));
   return Object.freeze({coordinateSystem:'radial',legend,width:spec.width,height:spec.height,plot,theme,slices:Object.freeze(slices),marks:Object.freeze(marks),...(hitTargets?{hitTargets:Object.freeze(hitTargets)}:{})});

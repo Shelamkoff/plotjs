@@ -944,3 +944,11 @@ Commit f53f7ad059025cfb7cf9bf5c4007f01291978bbb passed Check 47944642919 and Ext
 # Alpha.106 exact radial radius fitting
 
 See [radial contracts](radial-contract.md#fitting-the-represented-radial-center-to-exact-plot-bounds-alpha106). The previous nominal half-span can exceed an exact clearance at its rounded center, including odd subnormal spans. New regressions verify maximal fitting radius on an independent integer lattice, exact and rounded edge constraints, ordinary geometry, hidden rows, provenance and atomic invalid updates. A Python Fraction oracle checks independently derived binary64 centers, downward radius rounding and rejection over subnormal, random-inset and extreme aspect-ratio layouts. Targeted mutations omit fitting, drop the exact far-edge residual or round the exact clearance to nearest. CI records actual results.
+
+# Integrated alpha.106 exact radial radius fitting
+
+Commit 99adbf29befc27e5af2c10f0571102e5d19e1d67 passed Check 47946385586 (803 tests, Node 22/24) and Extended quality 47946385643 (43 jobs). Both independent radial layout oracles verified 13,352 layouts with exact binary64 parity, including 7,495 corrected radii and 2,399 expected rejections. All three targeted mutants were killed. Master advanced without force.
+
+# Alpha.107 exact closing radial boundaries
+
+See [radial contracts](radial-contract.md#exact-closing-radial-boundaries-alpha107). A concrete [1, 2^-53] fixture formerly gave the first sector the full-turn sentinel although the exact first endpoint at zero origin is one encoding below TAU. Regressions compare exceptional tail boundaries with independent integer-lattice rounding, verify direct absolute rounding, hidden/zero accumulation, handoff and lifecycle. Python Fraction independently constructs the absolute boundaries and encoded sweeps for dominant-plus-small-tail cases. Targeted mutations disable exact-tail admission, discard the raw prefix, or restore intermediate offset rounding. CI records actual results.
