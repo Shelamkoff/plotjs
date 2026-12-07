@@ -96,3 +96,6 @@ Alpha.84 adds per-axis ticks: auto and positive finite tickSpacing (64 logical p
 ## Two-touch logical-X navigation
 
 Alpha.85 adds opt-in pinch: true with a bounded pure solveViewportPinch helper, independent direct/prepared range predictions and explicit two-contact ownership. Logical X magnification follows the distance ratio; the moving midpoint controls translation. Normal release rebases the survivor, stale/cancelled gestures release both contacts. Device CSS remains caller-owned. No two-axis navigation, event coalescing or native-device certification. See [viewport contracts](viewport-contract.md#two-touch-pinch-navigation-alpha85).
+
+
+Alpha.86 audit: recover narrow affine navigation windows in exact dyadic data coordinates rather than lose their local span in full-domain normalization. Time rounds the exact quotient to the integral lattice; ordinary fast-path operations are unchanged. Logarithmic normalized-span recovery remains separate. See [viewport contracts](viewport-contract.md#narrow-affine-viewport-recovery-alpha86).

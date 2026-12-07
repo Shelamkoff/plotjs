@@ -45,3 +45,36 @@ export function exactAffine(value:number,a:number,b:number,c:number,d:number):nu
   const numerator=add(multiply(cc,denominator),multiply(subtract(decode(d),cc),subtract(decode(value),aa)));
   return roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e);
 }
+
+
+/** Exact division rounded to the integral time lattice (nearest,
+ * ties toward +Infinity), without a preceding binary64 rounding. */
+function roundEpoch(numerator:Dyadic,denominator:Dyadic):number {
+  const shift=numerator.e-denominator.e;
+  let n=numerator.n,d=denominator.n;
+  if(shift>=0)n<<=BigInt(shift);else d<<=BigInt(-shift);
+  let q=n/d,r=n%d;
+  if(r<0n){q--;r+=d;}
+  return Number(q+((r<<1n)>=d?1n:0n));
+}
+/** Internal: exact affine viewport transformation in data coordinates.
+ * Avoid losing a small visible interval by normalizing it against an
+ * unrelated enormous full domain. All operands are validated finite
+ * binary64 values, the factor is positive and the domains ascend.
+ * Keep the original domain if the rounded result would collapse. */
+export function exactViewportBounds(full:readonly [number,number],domain:readonly [number,number],
+  factor:number,sourceFraction:number,targetFraction:number,time:boolean):readonly [number,number] {
+  const a=decode(domain[0]),width=subtract(decode(domain[1]),a),f=decode(factor);
+  const lower=multiply(decode(full[0]),f),upper=multiply(decode(full[1]),f);
+  if(subtract(subtract(upper,lower),width).n<=0n)return full;
+  // Numerators share the positive factor denominator. Clamp the start
+  // before rounding either endpoint; never compute an overflowing span.
+  const ceiling=subtract(upper,width);
+  let start=subtract(multiply(add(a,multiply(width,decode(sourceFraction))),f),multiply(width,decode(targetFraction)));
+  if(subtract(start,lower).n<0n)start=lower;
+  else if(subtract(start,ceiling).n>0n)start=ceiling;
+  const end=add(start,width);
+  const round=(value:Dyadic)=>time?roundEpoch(value,f):roundQuotient(value.n,f.n,value.e-f.e);
+  const lo=round(start),hi=round(end);
+  return lo<hi?[lo,hi]:domain;
+}

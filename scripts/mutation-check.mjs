@@ -164,8 +164,8 @@ const mutants=[
   {
     "id": "layout-pinch-midpoint",
     "path": "src/viewport.ts",
-    "before": "a+(b-a)*sourceFraction-span*targetFraction",
-    "after": "a+(b-a)*sourceFraction-span*sourceFraction",
+    "before": "transformedWindow(axis,full,a,b,factor,sourceFraction,targetFraction);",
+    "after": "transformedWindow(axis,full,a,b,factor,sourceFraction,sourceFraction);",
     "tests": [
       "layout-pinch.test.mjs"
     ]

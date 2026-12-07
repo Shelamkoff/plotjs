@@ -1,7 +1,7 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
 import type {SeriesScale} from './series.js';
-import {exactAffine} from './affine-fallback.js';
+import {exactAffine,exactViewportBounds} from './affine-fallback.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
 /** All domains ascend; range follows the physical orientation of the logical axis. */
@@ -87,6 +87,19 @@ function interval(axis:AxisView,full:NumericScale,start:number,span:number):Boun
   const a=full.invert(lo),b=full.invert(hi);
   return a<b?Object.freeze([a,b] as const):original();
 }
+// Subtracting nearby full-domain fractions can lose most or all of a
+// narrow visible span. Preserve the established ordinary operation
+// order; recover affine windows before normalized error dominates.
+const NARROW_NORMALIZED_SPAN=2**-26;
+function transformedWindow(axis:AxisView,full:NumericScale,a:number,b:number,factor:number,sourceFraction:number,targetFraction:number):Bounds {
+  const width=b-a,span=width/factor;
+  const start=a+width*sourceFraction-span*targetFraction;
+  if(axis.kind!=='log'&&(width<=NARROW_NORMALIZED_SPAN||span<=NARROW_NORMALIZED_SPAN||!Number.isFinite(start))){
+    const [lo,hi]=exactViewportBounds(full.domain,axis.domain,factor,sourceFraction,targetFraction,axis.kind==='time');
+    return Object.freeze([lo,hi] as const);
+  }
+  return interval(axis,full,start,span);
+}
 /** Factor > 1 zooms in; anchor is a fraction of the current transformed window. */
 export function zoomViewport(axis:AxisView,factor:number,anchor=.5):Bounds {
   return zoomViewportAt(axis,factor,anchor,anchor);
@@ -95,16 +108,15 @@ export function zoomViewport(axis:AxisView,factor:number,anchor=.5):Bounds {
 export function zoomViewportAt(axis:AxisView,factor:number,anchor:number,targetAnchor:number):Bounds {
   if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(anchor)||anchor<0||anchor>1||!Number.isFinite(targetAnchor)||targetAnchor<0||targetAnchor>1)throw new RangeError('Invalid zoom factor or anchor');
   const {full,a,b}=normalizedView(axis);
-  if(factor===1||!(b>a))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
-  const span=(b-a)/factor;
-  return interval(axis,full,a+(b-a)*anchor-span*targetAnchor,span);
+  if(factor===1)return Object.freeze([axis.domain[0],axis.domain[1]] as const);
+  return transformedWindow(axis,full,a,b,factor,anchor,targetAnchor);
 }
 /** Delta is measured in current transformed viewport widths. */
 export function panViewport(axis:AxisView,delta:number):Bounds {
   if(!Number.isFinite(delta))throw new RangeError('Invalid pan delta');
   const {full,a,b}=normalizedView(axis);
-  if(delta===0||!(b>a))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
-  return interval(axis,full,a+delta*(b-a),b-a);
+  if(delta===0)return Object.freeze([axis.domain[0],axis.domain[1]] as const);
+  return transformedWindow(axis,full,a,b,1,delta,0);
 }
 
 
@@ -256,9 +268,8 @@ export function solveViewportPinch(axis:AxisView,factor:number,options:ViewportP
   const sourceFraction=panFraction(sourcePosition,original);
   const {full,a,b}=normalizedView(axis),span=(b-a)/factor;
   return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,range=>{
-    if(!(span>0))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
-    if(span>=1)return full.domain;
+    if(span>=1&&b-a>NARROW_NORMALIZED_SPAN)return full.domain;
     const targetFraction=panFraction(targetPosition,range);
-    return interval(axis,full,a+(b-a)*sourceFraction-span*targetFraction,span);
+    return transformedWindow(axis,full,a,b,factor,sourceFraction,targetFraction);
   },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),Math.abs(sourcePosition-targetPosition));
 }

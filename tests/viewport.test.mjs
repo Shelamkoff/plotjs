@@ -50,11 +50,11 @@ test('deterministic zoom and pan preserve ascending bounds on linear and log sca
   }
  }
 });
-test('unrepresentable projection is rejected, very narrow normalized windows do not collapse',()=>{
+test('unrepresentable projection is rejected, very narrow normalized windows remain navigable',()=>{
  const spec=config({series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:Number.MAX_VALUE,y:1}]}],xAxis:{viewport:[0,Number.MIN_VALUE]}});
  assert.throws(()=>buildScene(spec),/Unrepresentable viewport projection/);
  const axis={kind:'linear',fullDomain:[-Number.MAX_VALUE,Number.MAX_VALUE],domain:[0,1],range:[0,100]};
- assert.deepEqual(zoomViewport(axis,2),[0,1]);assert.deepEqual(panViewport(axis,1),[0,1]);
+ assert.deepEqual(zoomViewport(axis,2),[.25,.75]);assert.deepEqual(panViewport(axis,1),[1,2]);
 });
 test('custom builders receive full-domain projection but visible inversion and ticks',async()=>{
  const {createRegistry}=await import('../dist/index.js');

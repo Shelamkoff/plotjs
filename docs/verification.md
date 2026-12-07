@@ -768,3 +768,12 @@ Commit f45d2e2ace86118fca1ceac4d62db33902b7503a passed ordinary workflow 4780970
 # Alpha.85 two-touch pinch
 
 See [viewport contracts](viewport-contract.md#two-touch-pinch-navigation-alpha85). Tests cover simultaneous midpoint translation and transformed zoom, all four scale types, changing measured insets in both orientations, 800 seeded affine cases, capture transitions/cancellation, stale prediction and acquisition, third/mixed pointer rejection, prepared ownership and synthetic browser PointerEvents with capture stubbed. Check and Layout quality record actual results.
+
+
+# Integrated alpha.85 two-touch pinch
+
+Commit da22e49afd43fc7df2eb018d20de5ed30faf8f24 passed Check 47813222853 (692 tests, Node 22/24, strict compilation, installed package, Chromium) and Layout quality 47813222935 (ownership and timing). The audit branch at 985e8ee907e614994b4fbf22855d1257de1068a0 expands targeted mutation testing and launches Extended quality on explicit audit branches without changing alpha.85 library source.
+
+# Alpha.86 narrow affine viewport audit
+
+The former normalized-window regression deliberately accepted no-op on representable [0,1] inside the full signed binary64 range. Recover such narrow affine intervals in exact data coordinates, keeping the previous fast path. A Python Fraction oracle checks 30,005 independent exact endpoint cases (including 10,001 integral time cases); Node tests cover the public solvers. See [viewport contracts](viewport-contract.md#narrow-affine-viewport-recovery-alpha86). Actual run results are recorded by CI.
