@@ -741,3 +741,12 @@ Commit 152b31a16482622570d845ebe05cf6efa132b6d1 passed ordinary workflow 4758657
 # Alpha.82 grapheme-safe label shortening
 
 See [label layout and shortening](axis-label-layout-contract.md#measured-label-shortening-alpha82). Explicit per-axis unrotated width limits retain full labels and measured display forms. Tests include grapheme boundary cases, 250 seeded monotone width comparisons, bounded measurement work, nonmonotone metrics, impossible width, rotated bounds, prepared previews, atomic rejection and Canvas/SVG literal text. Candidate Check and Layout quality record actual results.
+
+
+# Integrated alpha.82 grapheme-safe label shortening
+
+Commit 0b65121d51eaff5420c3ed33f1263a4f64a0b900 passed ordinary workflow 47805032224 on Node 22/24, 660 tests, strict compilation, installed package (50 runtime exports) and Chromium smoke. Layout quality 47805032184 passed both runtimes. Full extended Firefox/WebKit matrix was not repeated.
+
+# Alpha.83 adaptive angle and width
+
+See [adaptive label policy](axis-label-layout-contract.md#adaptive-angles-and-width-budgets-alpha83). Tests cover resize-driven angle selection, independent explicit-angle scoring, reference slots and fixed margins, joint shortening/rotation, transposed and named axes, all scale families, prepared parity, callback counts and failure atomicity. Chromium exercises real text bounds and renderer parity. Check and Layout quality record actual results.

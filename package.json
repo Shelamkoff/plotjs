@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.82",
+  "version": "0.1.0-alpha.83",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",

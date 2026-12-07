@@ -1,19 +1,21 @@
 import type {Insets,Tick,ValueAxis} from './scene.js';
 
 /** Absolute logical-pixel center and clockwise rotation in degrees.
- * Present only for explicitly rotated tick labels. */
+ * Present only for nonzero rotated tick labels. */
 export interface AxisLabelPlacement {
   readonly x:number;
   readonly y:number;
   readonly rotation:number;
 }
-export function resolveLabelRotation(value:number|undefined):number {
+export function resolveLabelRotation(value:number|'auto'|undefined):number|'auto' {
   if(value===undefined)return 0;
+  if(value==='auto')return value;
   if(!Number.isFinite(value)||value< -90||value>90)throw new RangeError('Axis label rotation must be a finite number in [-90,90]');
   return value||0;
 }
 
-export function resolveLabelMaxWidth(value:number|undefined):number|undefined {
+export function resolveLabelMaxWidth(value:number|'auto'|undefined):number|'auto'|undefined {
+  if(value==='auto')return value;
   if(value!==undefined&&(!Number.isFinite(value)||value<0))throw new RangeError('Axis label maximum width must be finite and nonnegative');
   return value;
 }
@@ -72,11 +74,10 @@ const ELLIPSIS='…';
  * Every accepted form is measured. A nonmonotone font/measurement
  * function can cause a shorter result, never an over-budget result.
  * No eager array of all grapheme boundaries or quadratic prefix scan. */
-function fitLabel(label:string,font:string,options:LabelLayout,maxWidth:number|undefined):MeasuredAxisLabel {
-  const full=measureLabel(label,font,options);
-  if(maxWidth===undefined||full.width<=maxWidth)return full;
+function fitMeasuredLabel(label:string,font:string,options:LabelLayout,full:AxisLabelMetrics,fits:(metrics:AxisLabelMetrics)=>boolean):MeasuredAxisLabel {
+  if(fits(full))return full;
   const marker=measureLabel(ELLIPSIS,font,options);
-  if(marker.width>maxWidth)return {width:0,height:0,displayLabel:'',hidden:true};
+  if(!fits(marker))return {width:0,height:0,displayLabel:'',hidden:true};
   let best:MeasuredAxisLabel={...marker,displayLabel:ELLIPSIS};
   if(label.length<2)return best;
   if(typeof Intl.Segmenter!=='function')throw new Error('Axis label truncation requires Intl.Segmenter');
@@ -88,24 +89,76 @@ function fitLabel(label:string,font:string,options:LabelLayout,maxWidth:number|u
     const cut=segment.index;
     if(cut===0){lo=segment.segment.length;continue;}
     const displayLabel=label.slice(0,cut)+ELLIPSIS,metrics=measureLabel(displayLabel,font,options);
-    if(metrics.width<=maxWidth){
+    if(fits(metrics)){
       best={...metrics,displayLabel};lo=cut+segment.segment.length;
     }else hi=cut-1;
   }
   return best;
 }
-export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout,rotation=0,maxWidth?:number):readonly MeasuredAxisLabel[] {
-  if(rotation===0)return ticks.map(tick=>maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth));
-  // Exact cardinal coefficients avoid phantom width/height at 90 degrees.
+function fitLabel(label:string,font:string,options:LabelLayout,maxWidth:number):MeasuredAxisLabel {
+  return fitMeasuredLabel(label,font,options,measureLabel(label,font,options),metric=>metric.width<=maxWidth);
+}
+function rotateMetrics(rotation:number):(metric:MeasuredAxisLabel)=>MeasuredAxisLabel {
+  if(rotation===0)return metric=>metric;
   const radians=Math.abs(rotation)*Math.PI/180;
   const c=Math.abs(rotation)===90?0:Math.cos(radians),s=Math.abs(rotation)===90?1:Math.sin(radians);
+  return metric=>({...metric,width:metric.width*c+metric.height*s,height:metric.width*s+metric.height*c});
+}
+function finiteMetrics(metric:AxisLabelMetrics):boolean {
+  return Number.isFinite(metric.width)&&Number.isFinite(metric.height);
+}
+export function measureAxisLabels(ticks:readonly Tick[],font:string,options:LabelLayout,rotation=0,maxWidth?:number):readonly MeasuredAxisLabel[] {
+  if(rotation===0)return ticks.map(tick=>maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth));
+  const rotate=rotateMetrics(rotation);
   return ticks.map(tick=>{
-    const metric=maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth);
-    const {width:w,height:h}=metric;
-    const width=w*c+h*s,height=w*s+h*c;
-    if(!Number.isFinite(width)||!Number.isFinite(height))throw new RangeError('Unrepresentable rotated axis label metrics');
-    return {...metric,width,height};
+    const metric=rotate(maxWidth===undefined?measureLabel(tick.label,font,options):fitLabel(tick.label,font,options,maxWidth));
+    if(!finiteMetrics(metric))throw new RangeError('Unrepresentable rotated axis label metrics');
+    return metric;
   });
+}
+interface AdaptiveMetrics {
+  readonly rotation:number;
+  readonly metrics:readonly MeasuredAxisLabel[];
+}
+const AUTO_ANGLES=[0,-30,-45,-60,-90] as const;
+/** The full label (or explicit numeric-cap display form) is measured
+ * once. Auto-width candidates fit the actual rotated rectangle into
+ * the reference slot and outward budget; no inferred character widths. */
+export function* adaptiveLabelCandidates(ticks:readonly Tick[],font:string,options:LabelLayout,rotation:number|'auto',maxWidth:number|'auto'|undefined,
+  horizontal:boolean,slots:readonly number[],outward:number):Generator<AdaptiveMetrics> {
+  const original=measureAxisLabels(ticks,font,options,0,maxWidth==='auto'?undefined:maxWidth);
+  for(const angle of rotation==='auto'?AUTO_ANGLES:[rotation]){
+    const rotate=rotateMetrics(angle);
+    const metrics=ticks.map((tick,i)=>{
+      const initial=original[i]!;
+      if(maxWidth!=='auto')return rotate(initial);
+      return rotate(fitMeasuredLabel(tick.label,font,options,initial,m=>{
+        const box=rotate(m);
+        return (horizontal?box.width:box.height)<=slots[i]!&&(horizontal?box.height:box.width)<=outward;
+      }));
+    });
+    // Another angle may be representable even when this envelope isn't.
+    // Invalid measurement callbacks themselves are never swallowed.
+    if(metrics.every(finiteMetrics))yield {rotation:angle,metrics};
+  }
+}
+/** Slots use nearest-neighbor separation, not average tick density.
+ * The caller supplies physical reference positions and extent. */
+export function adaptiveLabelSlots(ticks:readonly Tick[],span:number,chartExtent:number,minGap:number,clipToChart:boolean):readonly number[] {
+  const order=ticks.map((tick,index)=>({position:tick.position,index})).sort((a,b)=>a.position-b.position||a.index-b.index);
+  const slots:number[]=new Array(ticks.length);
+  for(let i=0;i<order.length;i++){
+    const {position,index}=order[i]!;
+    const before=i===0?Infinity:position-order[i-1]!.position;
+    const after=i===order.length-1?Infinity:order[i+1]!.position-position;
+    let slot=Math.max(0,Math.min(span,before,after)-minGap);
+    if(clipToChart){
+      const edge=Math.max(0,Math.min(position,chartExtent-position));
+      slot=Math.min(slot,edge*2);
+    }
+    slots[index]=slot;
+  }
+  return slots;
 }
 /** Center the rotated text in its measured envelope, placing that
  * envelope outside the axis with the existing tickGap. */

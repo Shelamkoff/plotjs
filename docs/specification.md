@@ -81,3 +81,8 @@ Alpha.81 adds explicit per-axis labelRotation in clockwise screen degrees [-90,9
 ## Grapheme-safe axis label shortening
 
 Alpha.82 adds per-axis labelMaxWidth as a finite nonnegative logical-pixel cap before rotation. The full tick label is preserved; a separate displayLabel holds the shortened form, and a label that cannot fit an ellipsis is suppressed without removing its tick. Layout and renderers share the measured display geometry. The prefix search uses Intl.Segmenter grapheme boundaries and verifies each candidate; automatic width allocation and global angle optimization remain deferred. See [the layout contract](axis-label-layout-contract.md).
+
+
+## Adaptive label angles and width
+
+Alpha.83 accepts the opt-in auto value for labelRotation and labelMaxWidth. A fixed per-axis reference plot gives local tick slots and an outward budget; a bounded set of angle candidates is compared using the axis's own measured reservations. The policy maximizes retained labels, then retained full labels, then prefers a smaller absolute rotation. Final shared inset/spacing/corner layout uses the selected metrics. Prepared X previews repeat only candidate-dependent fitting while retaining value-axis decisions. No iterative global layout or additional source scan. See [the layout contract](axis-label-layout-contract.md).

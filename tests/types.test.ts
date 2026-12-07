@@ -308,3 +308,10 @@ const displayText:string|undefined=buildScene(limitedLabelSpec).xTicks[0]?.displ
 buildScene({...cart,xAxis:{labelMaxWidth:'80'}});
 // @ts-expect-error committed display label is immutable
 if(measuredScene.xTicks[0])measuredScene.xTicks[0].displayLabel='new';
+
+const adaptiveLabelSpec={...cart,xAxis:{labelRotation:'auto' as const,labelMaxWidth:'auto' as const},yAxes:[{id:'adaptive',labelRotation:'auto' as const,labelMaxWidth:'auto' as const}],axisLabelLayout:automaticInsetOptions};
+buildScene(adaptiveLabelSpec);
+// @ts-expect-error only auto or finite numeric rotation is supported
+buildScene({...cart,xAxis:{labelRotation:'automatic'}});
+// @ts-expect-error only auto or numeric width cap is supported
+buildScene({...cart,yAxis:{labelMaxWidth:'fit'}});

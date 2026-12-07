@@ -70,6 +70,13 @@ try {
   yAxes:rotationSpec.yAxes.map(a=>({...a,labelMaxWidth:75}))};
  chart.update(truncationSpec);const truncationScene=chart.getScene();
  check(truncationScene.xTicks.every(t=>t.label.startsWith('👩🏽‍💻 Long')&&t.displayLabel?.startsWith('👩🏽‍💻')&&t.displayLabel.endsWith('…')),'Grapheme-safe shortened Canvas scene');
+ const adaptiveSpec={...truncationSpec,width:640,height:540,yAxes:[],
+  xAxis:{domain:[0,2],ticks:9,format:v=>'Long month label '+v,labelRotation:'auto',labelMaxWidth:'auto'},
+  yAxis:{domain:[0,2],format:v=>'Y'+v}};
+ chart.update(adaptiveSpec);const adaptiveScene=chart.getScene();
+ check(adaptiveScene.xTicks.length===9&&adaptiveScene.xTicks.some(t=>t.labelVisible!==false&&t.labelPlacement!==undefined),'Automatic measured angle');
+ chart.update({...adaptiveSpec,width:2500});
+ check(chart.getScene().xTicks.every(t=>t.labelPlacement===undefined&&t.displayLabel===undefined&&t.labelVisible!==false),'Wide chart restores unrotated full labels');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -149,6 +156,18 @@ try {
   for(const [x,y] of [[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]]){
    const p=new DOMPoint(x,y).matrixTransform(m);
    check(p.x>=-.25&&p.y>=-.25&&p.x<=truncationSpec.width+.25&&p.y<=truncationSpec.height+.25,'Shortened rotated text inside chart');
+  }
+ }
+ multiSvg.update(adaptiveSpec);
+ const adaptiveSvg=multiSvg.getScene();
+ check(JSON.stringify(adaptiveSvg.plot)===JSON.stringify(adaptiveScene.plot)&&JSON.stringify(adaptiveSvg.xTicks)===JSON.stringify(adaptiveScene.xTicks),'Adaptive Canvas/SVG parity');
+ const adaptiveNodes=[...svg.querySelectorAll('[data-plotjs-role="labels"] text')];
+ check(adaptiveNodes.length===adaptiveSvg.xTicks.filter(t=>t.labelVisible!==false).length+adaptiveSvg.yTicks.filter(t=>t.labelVisible!==false).length,'Adaptive SVG visible label count');
+ for(const node of adaptiveNodes){
+  const b=node.getBBox(),m=node.transform.baseVal.consolidate()?.matrix??new DOMMatrix();
+  for(const [x,y] of [[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]]){
+   const p=new DOMPoint(x,y).matrixTransform(m);
+   check(p.x>=-.25&&p.y>=-.25&&p.x<=adaptiveSpec.width+.25&&p.y<=adaptiveSpec.height+.25,'Adaptive SVG label bounds');
   }
  }
  multiSvg.destroy();

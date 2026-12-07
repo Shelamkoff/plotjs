@@ -20,12 +20,12 @@ import {isRingSnapshot} from './ring-buffer.js';
 import {geometryKey,sameGeometryKey} from './geometry-cache.js';
 import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
-import {arrangeAxisLabels,createCornerFilter,measureAxisLabels,placeRotatedLabels,reserveAxisInsets,resolveAxisLabelLayout,resolveLabelMaxWidth,resolveLabelRotation,secondaryAxisBand} from './axis-label-layout.js';
+import {adaptiveLabelCandidates,adaptiveLabelSlots,arrangeAxisLabels,createCornerFilter,measureAxisLabels,placeRotatedLabels,reserveAxisInsets,resolveAxisLabelLayout,resolveLabelMaxWidth,resolveLabelRotation,secondaryAxisBand} from './axis-label-layout.js';
 import type {AxisLabelLayoutOptions,AxisLabelMetrics,AxisLabelPlacement,MeasuredAxisLabel} from './axis-label-layout.js';
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'|'calendar'; readonly format?: (value: number) => string; /** Clockwise screen degrees in [-90,90]; nonzero requires axisLabelLayout. */ readonly labelRotation?:number; /** Maximum unrotated measured label width, in logical pixels. Requires axisLabelLayout. */ readonly labelMaxWidth?:number }
+interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'|'calendar'; readonly format?: (value: number) => string; /** Clockwise screen degrees in [-90,90] or adaptive selection; nonzero/auto requires axisLabelLayout. */ readonly labelRotation?:number|'auto'; /** Numeric unrotated width cap or adaptive reference slot. Requires axisLabelLayout. */ readonly labelMaxWidth?:number|'auto' }
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds; readonly viewport?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never; readonly viewport?: Bounds }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
@@ -106,7 +106,7 @@ function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice'|'calendar' {
   if(mode==='calendar'&&kind!=='time')throw new TypeError('Calendar ticks require a time axis');
   return mode;
 }
-interface AxisDraft {readonly scale:NumericScale;readonly ticks:readonly Tick[];readonly view:AxisView;readonly rotation:number;readonly maxLabelWidth:number|undefined}
+interface AxisDraft {readonly scale:NumericScale;readonly ticks:readonly Tick[];readonly view:AxisView;readonly rotation:number|'auto';readonly maxLabelWidth:number|'auto'|undefined}
 function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):AxisDraft {
   const kind=spec.scale??'linear';
   if(kind!=='linear'&&kind!=='log'&&kind!=='time')throw new TypeError('Unknown numeric scale');
@@ -236,17 +236,63 @@ interface PreparedX {
   readonly options:AxisLabels;
   readonly categories:readonly string[]|undefined;
 }
+interface AdaptiveReference {
+  readonly width:number;readonly height:number;
+  readonly plot:PlotRect;readonly insets:Insets;readonly valueAxisCount:number;
+}
 interface PreparedLayoutState {
+  readonly reference:AdaptiveReference;
   readonly width:number;readonly height:number;readonly orientation:Orientation;
   readonly fixedInsets:Insets;readonly theme:Theme;readonly labels:ResolvedLabelLayout;
   readonly x:PreparedX;readonly values:readonly PreparedValueAxis[];
 }
 function measureDraft(draft:AxisDraft,font:string,labels:ResolvedLabelLayout):readonly MeasuredAxisLabel[] {
   if(labels===undefined)throw new TypeError(draft.rotation!==0?'Axis label rotation requires axisLabelLayout':'Axis label truncation requires axisLabelLayout');
+  if(draft.rotation==='auto'||draft.maxLabelWidth==='auto')throw new Error('Unresolved adaptive axis labels');
   return measureAxisLabels(draft.ticks,font,labels,draft.rotation,draft.maxLabelWidth);
+}
+/** Bounded, per-axis policy on a fixed reference plot. The final scene
+ * still applies ordinary reservations and collision filtering. No axis
+ * choice depends on another axis's selected labels or on prior frames. */
+function adaptAxis(draft:AxisDraft,theme:Theme,labels:ResolvedLabelLayout,reference:AdaptiveReference,
+  side:ValueAxis['side'],offset:number,padding:number,logicalX:boolean):{draft:AxisDraft;metrics:readonly MeasuredAxisLabel[]}|undefined {
+  if(draft.rotation!=='auto'&&draft.maxLabelWidth!=='auto')return undefined;
+  if(labels===undefined)throw new TypeError('Automatic axis labels require axisLabelLayout');
+  const horizontal=side==='bottom'||side==='top',reverse=!logicalX&&!horizontal,name=logicalX?'X':'Y';
+  const range=axisRange(reference.plot,horizontal,padding,reverse,name);
+  const projected=projectAxis(draft,range);
+  const slots=draft.maxLabelWidth==='auto'?adaptiveLabelSlots(projected.ticks,Math.abs(range[1]-range[0]),
+    horizontal?reference.width:reference.height,labels.minGap,!labels.autoInsets):[];
+  // A fixed layout spends only its existing margin. Automatic insets
+  // allow a bounded share of the reference plot's cross-axis span.
+  const crossSpan=horizontal?reference.plot.height:reference.plot.width;
+  const allowance=labels.autoInsets?crossSpan/(2*(logicalX?1:reference.valueAxisCount)):0;
+  const outward=Math.max(0,reference.insets[side]+allowance-offset-theme.tickGap);
+  let best:{rotation:number;metrics:readonly MeasuredAxisLabel[];visible:number;full:number}|undefined;
+  for(const {rotation,metrics} of adaptiveLabelCandidates(draft.ticks,theme.font,labels,draft.rotation,draft.maxLabelWidth,horizontal,slots,outward)){
+    let ticks:readonly Tick[];
+    try{
+      // Score with this axis's own required reservations, rather than
+      // optimistic pre-reservation spacing. Other axes remain independent.
+      const plot=labels.autoInsets?layout({width:reference.width,height:reference.height,
+        insets:reserveAxisInsets(reference.insets,side,offset,theme.tickGap,metrics)}):reference.plot;
+      const candidate=labels.autoInsets?projectAxis(draft,axisRange(plot,horizontal,padding,reverse,name)):projected;
+      ticks=arrangeAxisLabels(candidate.ticks,horizontal,theme.font,labels,metrics);
+    }catch(error){
+      if(!(error instanceof RangeError))throw error;
+      continue;
+    }
+    let visible=0,full=0;
+    for(const tick of ticks)if(tick.labelVisible!==false){visible++;if(tick.displayLabel===undefined)full++;}
+    if(best===undefined||visible>best.visible||visible===best.visible&&full>best.full)best={rotation,metrics,visible,full};
+    if(full===draft.ticks.length)break;
+  }
+  if(best===undefined)throw new RangeError('Automatic axis labels cannot fit the reference plot');
+  return {draft:{...draft,rotation:best.rotation,maxLabelWidth:draft.maxLabelWidth==='auto'?undefined:draft.maxLabelWidth},metrics:best.metrics};
 }
 function positionedAxisTicks(draft:AxisDraft,side:ValueAxis['side'],position:number,theme:Theme,labels:ResolvedLabelLayout,metrics?:readonly MeasuredAxisLabel[],cornerFilter?:ReturnType<typeof createCornerFilter>):readonly Tick[] {
   if((draft.rotation!==0||draft.maxLabelWidth!==undefined)&&metrics===undefined)metrics=measureDraft(draft,theme.font,labels);
+  if(draft.rotation==='auto')throw new Error('Unresolved adaptive axis rotation');
   const horizontal=side==='top'||side==='bottom';
   const blocked=cornerFilter===undefined?undefined:(tick:Tick,metric:AxisLabelMetrics)=>cornerFilter(tick,metric,side,position);
   const ticks=arrangeAxisLabels(draft.ticks,horizontal,theme.font,labels,metrics,blocked);
@@ -291,14 +337,16 @@ function bindPreparedLayout(state:PreparedLayoutState):PreparedViewportLayout {
   }});
 }
 function previewPreparedLayout(state:PreparedLayoutState,viewport:Bounds):ChartLayoutPreview {
-  const {width,height,orientation,fixedInsets,theme,labels,x,values}=state,horizontal=orientation==='horizontal';
+  const {width,height,orientation,fixedInsets,theme,labels,x,values,reference}=state,horizontal=orientation==='horizontal';
   const auto=labels?.autoInsets?labels:undefined;
   let plot=layout({width,height,insets:fixedInsets});
   const range=auto?[0,1] as const:axisRange(plot,!horizontal,0,false,'X');
   let draft=x.kind==='category'
     ?categoryDraft(x.options,x.categories!,range,viewport)
     :continuousAxis({...x.options,scale:x.kind,domain:x.fullDomain,viewport},[],range);
-  const metrics=auto?measureDraft(draft,theme.font,auto):undefined;
+  const adapted=adaptAxis(draft,theme,labels,reference,horizontal?'left':'bottom',0,0,true);
+  if(adapted)draft=adapted.draft;
+  const metrics=adapted?.metrics??(auto?measureDraft(draft,theme.font,auto):undefined);
   if(auto){
     const insets=reserveAxisInsets(fixedInsets,horizontal?'left':'bottom',0,theme.tickGap,metrics!);
     plot=layout({width,height,insets});
@@ -336,6 +384,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const autoLayout=labelLayout?.autoInsets?labelLayout:undefined,autoSpacing=autoLayout?.autoAxisSpacing===true;
   const plans=planValueAxes(spec,autoSpacing);
   let insets=valueAxisInsets(spec,plans,horizontal),plot=layout({width:spec.width,height:spec.height,insets});validateSeries(spec.series,registry);
+  const reference:AdaptiveReference={width:spec.width,height:spec.height,plot,insets,valueAxisCount:plans.size};
   const theme=resolveTheme(spec.theme);
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.series);
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
@@ -375,9 +424,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const xAxis=spec.xAxis??{};
   let xDraft:AxisDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange);
   const preparedX=preparing?capturePreparedX(xAxis,xDraft):undefined;
-  const xMetrics=autoLayout?measureDraft(xDraft,theme.font,autoLayout):undefined;
-  let xTicks=xMetrics===undefined?positionLogicalXTicks(xDraft,plot,horizontal,theme,labelLayout):xDraft.ticks;
-  const xInsets=xMetrics===undefined?insets:reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics);
+  const adaptedX=adaptAxis(xDraft,theme,labelLayout,reference,horizontal?'left':'bottom',0,xPadding,true);
+  if(adaptedX)xDraft=adaptedX.draft;
+  const xMetrics=adaptedX?.metrics??(autoLayout?measureDraft(xDraft,theme.font,autoLayout):undefined);
+  let xTicks=autoLayout?xDraft.ticks:positionLogicalXTicks(xDraft,plot,horizontal,theme,labelLayout,xMetrics);
+  const xInsets=autoLayout?reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics!):insets;
   // Keep the value-axis reservations independent of candidate X labels.
   // Max-reservation is commutative, including explicit/default floors.
   const axes=new Map<string, ValueAxis>();
@@ -395,9 +446,11 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     if(plan.spec.viewport!==undefined)plan.padding=0;
     function* yValues():Iterable<number> {yield* values(plan.series,'y',plan.spec.scale??'linear');yield* plan.extraValues;}
     const range=autoLayout?[0,1] as const:axisRange(plot,horizontal,plan.padding,!horizontal,'Y');
-    const draft=continuousAxis(plan.spec,yValues(),range);
+    let draft=continuousAxis(plan.spec,yValues(),range);
+    const adapted=adaptAxis(draft,theme,labelLayout,reference,axisSide(plan,horizontal),plan.offset,plan.padding,false);
+    if(adapted)draft=adapted.draft;
     if(autoLayout){
-      const metrics=measureDraft(draft,theme.font,autoLayout);
+      const metrics=adapted?.metrics??measureDraft(draft,theme.font,autoLayout);
       if(autoSpacing&&plan.id!=='primary'){
         const band=secondaryAxisBand(metrics,horizontal,theme.tickGap,theme.axisWidth);
         if(previousOffset!==undefined){
@@ -416,7 +469,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
       pending!.push({plan,draft,metrics});
       if(preparedValues)preparedValues.push({id:plan.id,offset:plan.offset,padding:plan.padding,draft,metrics});
     }else{
-      const metrics=preparing&&labelLayout?measureDraft(draft,theme.font,labelLayout):undefined;
+      const metrics=adapted?.metrics??(preparing&&labelLayout?measureDraft(draft,theme.font,labelLayout):undefined);
       addAxis(plan,draft,metrics);
       if(preparedValues)preparedValues.push({id:plan.id,offset:plan.offset,padding:plan.padding,draft,metrics});
     }
@@ -432,7 +485,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const {scale:xScale,view:xView}=xDraft;
   const {scale:yScale,ticks:yTicks}=axes.get('primary')!;
   const navigation:CartesianNavigation=Object.freeze({orientation,x:xView,yAxes:Object.freeze([...valueViews].map(([id,view])=>Object.freeze({id,...view})))});
-  if(preparing)return bindPreparedLayout({width:spec.width,height:spec.height,orientation,fixedInsets:insets,theme,labels:labelLayout,x:preparedX!,values:preparedValues!});
+  if(preparing)return bindPreparedLayout({reference,width:spec.width,height:spec.height,orientation,fixedInsets:insets,theme,labels:labelLayout,x:preparedX!,values:preparedValues!});
   if(layoutOnly)return Object.freeze({plot,navigation});
   const xProjection=projectionScale(xScale,xView),yProjections=new Map([...axes].map(([id,axis])=>[id,projectionScale(axis.scale,valueViews.get(id)!)]));
   const marks:Mark[]=[],ranges:HitRange[]=[],hitTesting=spec.hitTesting===true;
