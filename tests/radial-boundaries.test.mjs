@@ -101,3 +101,18 @@ test('radial engine updates and standalone picking share corrected sector geomet
     }
   }finally{chart.destroy();}
 });
+
+test('unreachable tiny sector endpoint rounds down by an exact encoding step',()=>{
+  const a=Number.MIN_VALUE,b=1.4165260133039123e-308;
+  const planned=(a+b)*tau,first=a*tau,rounded=planned-first;
+  assert.ok(first+rounded>planned);
+  assert.equal(rounded-Math.max(Number.MIN_VALUE,rounded*2**-53),rounded,'arithmetic predecessor stalls at the normal/subnormal transition');
+  const s=buildRadialScene(spec([a,b,1],0));
+  contiguous(s);
+  assert.equal(s.slices[1].startAngle,first);
+  const buffer=new DataView(new ArrayBuffer(8));
+  buffer.setFloat64(0,rounded);buffer.setBigUint64(0,buffer.getBigUint64(0)-1n);
+  const predecessor=buffer.getFloat64(0);
+  assert.equal(s.slices[1].sweep,predecessor);
+  assert.ok(s.slices[2].startAngle<planned);
+});

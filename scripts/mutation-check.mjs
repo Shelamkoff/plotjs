@@ -375,6 +375,13 @@ const mutants=[
     "before": "if((sweep===TAU&&start!==origin)||start+sweep>target)sweep=previousSweep(sweep);",
     "after": "if(sweep===TAU&&start!==origin)sweep=previousSweep(sweep);",
     "tests": ["radial-boundaries.test.mjs"]
+  },
+  {
+    "id": "radial-exact-predecessor",
+    "path": "src/radial.ts",
+    "before": "return bits.getFloat64(0);",
+    "after": "return sweep-Math.max(Number.MIN_VALUE,sweep*2**-53);",
+    "tests": ["radial-boundaries.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

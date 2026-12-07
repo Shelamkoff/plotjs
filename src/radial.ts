@@ -22,11 +22,14 @@ function accumulator(){
   let sum=0,error=0;
   return {add(value:number):number{const adjusted=value-error,next=sum+adjusted;error=(next-sum)-adjusted;sum=next;return sum;}};
 }
-/** Previous positive binary64 encoding: within a normal binade the
- * subtraction is greater than half and less than one ULP; at a power
- * of two the lower spacing is half an ULP. Subnormals use one quantum. */
+/** Exact predecessor of a positive finite sweep. Arithmetic ULP estimates
+ * can themselves round to half a quantum near the subnormal transition.
+ * This rare fallback needs no approximation or exponent-dependent math. */
 function previousSweep(sweep:number):number {
-  return sweep-Math.max(Number.MIN_VALUE,sweep*2**-53);
+  const bits=new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0,sweep);
+  bits.setBigUint64(0,bits.getBigUint64(0)-1n);
+  return bits.getFloat64(0);
 }
 /** Encode an absolute boundary using the existing start+sweep buffer.
  * If the desired boundary is unreachable by adding a binary64 sweep,
