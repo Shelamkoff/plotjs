@@ -237,9 +237,9 @@ try {
   }
  }
  // Force local radial path coordinates for a tiny but positive
- // hole, then enlarge only a detached copy's local viewBox. This
- // checks native parsing and winding independently of chart-scale
- // subpixel rasterization and the host's world-transform precision.
+ // hole. Inspect the serialized contour and query native interior
+ // fill in local coordinates; do not assert visibility of a subpixel
+ // hole or exact host world-transform precision.
  {
   const localSpec={...donut,innerRadiusRatio:2**-60};
   donutSvg.update(localSpec);

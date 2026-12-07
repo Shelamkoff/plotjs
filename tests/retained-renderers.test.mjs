@@ -404,3 +404,28 @@ test('adaptive grid changes invalidate only SVG axes when final projection is un
  assert.deepEqual(tree(svg),fullTree(next));
  const last=role(svg,'axes');chart.update(next);assert.equal(role(svg,'axes'),last);chart.destroy();
 });
+
+test('retained radial SVG switches local coordinate bases without stale transforms or changed paint order',()=>{
+  const {svg}=svgFixture(),first={kind:'donut',width:320,height:240,startAngle:.37,data:[{id:'a',value:1},{id:'b',value:3}]};
+  const chart=createSvgRadialChart(svg,first,{incremental:true}),bg=role(svg,'background'),plot=role(svg,'plot');
+  try{
+    for(const next of [
+      {...first,innerRadiusRatio:2**-60},
+      {...first,innerRadiusRatio:2**-60,width:640,hiddenIds:['a']},
+      {...first,kind:'pie',data:[{id:'a',value:4}]},
+      first
+    ]){
+      chart.update(next);
+      assert.equal(role(svg,'plot'),plot);
+      if(next.width===first.width&&next!==first)assert.equal(role(svg,'axes'),undefined);
+      const fresh=svgFixture();renderSvg(fresh.svg,buildRadialScene(next));
+      assert.deepEqual(tree(svg),tree(fresh.svg));
+      const scene=chart.getScene();
+      const translated=scene.marks[0].coordinates[2]>0&&next.innerRadiusRatio===2**-60;
+      for(const path of plot.children)assert.equal(path.attrs.has('transform'),translated);
+    }
+    assert.equal(role(svg,'axes'),undefined);
+    // The background is replaced only for the intervening size change.
+    assert.notEqual(role(svg,'background'),bg);
+  }finally{chart.destroy();}
+});
