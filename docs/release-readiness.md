@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.104, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.105, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -166,6 +166,10 @@ Share the existing canonical radial direction kernel with explicit Canvas/SVG po
 
 Keep SVG circular arcs away from ill-conditioned antipodal chord conversion through bounded dyadic subdivision and canonical full-circle quarter arcs. Preserve stored endpoints and reversed inner winding. See [radial contracts](radial-contract.md#stable-svg-circular-arc-subdivision-alpha104).
 
+## Alpha.105 changes
+
+Preserve small displaced radial SVG contours by serializing them in a shared local coordinate basis and translating the single path to the original center. Ordinary path commands and native Canvas/picking are unchanged. See [radial contracts](radial-contract.md#local-svg-radial-coordinates-for-small-displaced-radii-alpha105).
+
 ## Latest fully extended candidate
 
-Alpha.102 (5cc254a64f964d29a02292e69621d6063c2d7bcb) passed the full 39-job extended matrix and 788 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.104 (0123897c1b107719c428b3d94cd2bb5dd63e1cd9) passed the full 41-job extended matrix and 794 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

@@ -69,10 +69,18 @@ function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void,prepared
     drawRectNodes(doc,mark,0,append);
     return;
   }
-  let d=preparedD;
+  let d=preparedD,translation:string|undefined;
   if(mark.type==='sector'){
     const commands:string[]=[];
-    const x=c[0]!,y=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
+    const cx=c[0]!,cy=c[1]!,inner=c[2]!,outer=c[3]!,start=c[4]!,sweep=c[5]!;
+    // Keep small offsets out of large absolute additions. In particular
+    // a positive donut hole must not serialize as coincident endpoints
+    // just because its center lies on a coarser coordinate lattice.
+    // Use the smallest positive boundary radius for both contours, so
+    // every mark of a generated ring chooses the same coordinate basis.
+    const local=Math.max(Math.abs(cx),Math.abs(cy))*2**-20>(inner>0?inner:outer);
+    const x=local?0:cx,y=local?0:cy;
+    if(local)translation=`translate(${cx} ${cy})`;
     const point=(r:number,a:number):string=>{const [px,py]=sectorPoint(x,y,r,a);return `${px} ${py}`;};
     const arc=(r:number,a:number,clockwise:number):string=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
     if(sweep===TAU){
@@ -107,6 +115,7 @@ function drawMark(doc:Document,mark:Mark,append:(node:SVGElement)=>void,prepared
     d=serializeSvgPath(mark);
   }
   const path=element(doc,'path',{d:d!,'data-plotjs-role':mark.type});
+  if(translation!==undefined)path.setAttribute('transform',translation);
   if(mark.type==='polyline') {
     path.setAttribute('fill','none');path.setAttribute('stroke-width',String(mark.lineWidth));path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','butt');paint(path,mark.color,'stroke');
   } else paint(path,mark.color,'fill');

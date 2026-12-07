@@ -550,6 +550,20 @@ const mutants=[
     "before": "for(let i=1;i<4;i++)commands.push(arc(r,(clockwise?i:4-i)*Math.PI/2,clockwise));",
     "after": "for(let i=2;i<4;i+=2)commands.push(arc(r,(clockwise?i:4-i)*Math.PI/2,clockwise));",
     "tests": ["svg.test.mjs"]
+  },
+  {
+    "id": "radial-svg-local-basis",
+    "path": "src/svg.ts",
+    "before": "const local=Math.max(Math.abs(cx),Math.abs(cy))*2**-20>(inner>0?inner:outer);",
+    "after": "const local=Math.max(Math.abs(cx),Math.abs(cy))*2**-20>outer&&inner===0;",
+    "tests": ["svg.test.mjs"]
+  },
+  {
+    "id": "radial-svg-local-translation",
+    "path": "src/svg.ts",
+    "before": "if(translation!==undefined)path.setAttribute('transform',translation);",
+    "after": "if(translation!==undefined)path.setAttribute('transform','translate(0 0)');",
+    "tests": ["svg.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

@@ -236,6 +236,24 @@ try {
    check(donutSvg.hitTest(px,py,0).source.datum.id===half.data[i].id&&donutCanvas.hitTest(px,py,0).source.datum.id===half.data[i].id,'Half-ring hit provenance');
   }
  }
+ // Force local radial path coordinates for a tiny but positive
+ // hole, then enlarge only a detached copy's local viewBox. This
+ // checks native parsing and winding independently of chart-scale
+ // subpixel rasterization and the host's world-transform precision.
+ {
+  const localSpec={...donut,innerRadiusRatio:2**-60};
+  donutSvg.update(localSpec);
+  const localScene=donutSvg.getScene(),[x,y,r,R]=localScene.marks[0].coordinates;
+  const path=svg.querySelector('[data-plotjs-role="sector"]');
+  check(path.getAttribute('transform')===`translate(${x} ${y})`,'Tiny-hole SVG local coordinate basis');
+  check(path.getAttribute('d').includes(`M${r} 0A`),'Tiny-hole contour preserved in serialized local coordinates');
+  // Native isPointInFill accepts local path coordinates. Do not assert
+  // a subnormal-sized hole's raster visibility in this host.
+  check(path.isPointInFill(new DOMPoint(R/2,0)),'Local path retains ordinary annular interior');
+  check(donutSvg.hitTest(x,y,0)===undefined,'Tiny positive hole stays excluded from picking');
+  donutSvg.update(donut);
+  check(!svg.querySelector('[data-plotjs-role="sector"]').hasAttribute('transform'),'Ordinary SVG update removes exceptional local basis');
+ }
  donutCanvas.destroy();donutSvg.destroy();
  // Actual CSS content-box mapping and SVG screen transforms (not mock DOM).
  const root=document.createElement('div');root.style.cssText='position:relative;width:400px;height:240px';document.body.append(root);

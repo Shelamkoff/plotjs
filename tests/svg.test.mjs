@@ -163,3 +163,58 @@ test('long radial SVG arcs avoid the near-antipodal center reconstruction instab
  }
  assert.ok(checked>=4000);
 });
+
+test('SVG preserves the positive inner contour when adding its radius to the global center loses all four endpoints',async()=>{
+ const {buildRadialScene,createHitIndex}=await import('../dist/index.js'),svg=fixture();
+ const cfg={kind:'donut',width:400,height:400,startAngle:0,innerRadiusRatio:2**-60,hitTesting:true,data:[{id:'one',value:1}]};
+ const scene=buildRadialScene(cfg),[cx,cy,r,R]=scene.marks[0].coordinates;
+ assert.ok(r>0&&r<R);
+ for(const sign of [-1,1]){assert.equal(cx+sign*r,cx);assert.equal(cy+sign*r,cy);}
+ renderSvg(svg,scene);
+ const path=all(svg,'path')[0];
+ assert.equal(path.attrs.get('transform'),`translate(${cx} ${cy})`);
+ const ring=(radius,clockwise)=>`M${radius} 0A${radius} ${radius} 0 0 ${clockwise} 0 ${clockwise?radius:-radius}A${radius} ${radius} 0 0 ${clockwise} ${-radius} 0A${radius} ${radius} 0 0 ${clockwise} 0 ${clockwise?-radius:radius}A${radius} ${radius} 0 0 ${clockwise} ${radius} 0Z`;
+ assert.equal(path.attrs.get('d'),ring(R,1)+ring(r,0));
+ for(const arc of circularArcs(path.attrs.get('d'))){
+  assert.ok(Math.hypot(arc.cx,arc.cy)<=arc.r*1e-12);
+  assert.equal(arc.correctedRadius,arc.r);
+ }
+ assert.equal(createHitIndex(scene).hitTest(cx,cy,0),undefined);
+ assert.equal(createHitIndex(scene).hitTest(cx+R/2,cy,0)?.source.datum.id,'one');
+});
+test('displaced partial sectors keep local radial boundaries, shared seams and the original center translation',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js');
+ for(const [width,height] of [[2**53,4],[4,2**53],[2**40,4],[4,2**40]]){
+  const cfg={kind:'donut',width,height,startAngle:3*Math.PI/2,innerRadiusRatio:.125,insets:{left:0,right:0,top:0,bottom:0},data:Array.from({length:4},(_,i)=>({id:String(i),value:1}))};
+  const scene=buildRadialScene(cfg),svg=fixture();
+  const [cx,cy,r,R]=scene.marks[0].coordinates;
+  renderSvg(svg,scene);
+  const outer=[[0,-R],[R,0],[0,R],[-R,0]],inner=[[0,-r],[r,0],[0,r],[-r,0]],paths=all(svg,'path');
+  assert.equal(paths.length,4);
+  for(let i=0;i<4;i++){
+   const j=(i+1)%4,path=paths[i],expected=`M${outer[i].join(' ')}A${R} ${R} 0 0 1 ${outer[j].join(' ')}L${inner[j].join(' ')}A${r} ${r} 0 0 0 ${inner[i].join(' ')}Z`;
+   assert.equal(path.attrs.get('transform'),`translate(${cx} ${cy})`);
+   assert.equal(path.attrs.get('d'),expected);
+   for(const arc of circularArcs(expected))assert.ok(Math.hypot(arc.cx,arc.cy)<=arc.r*1e-12);
+  }
+  assert.equal(svg.attrs.get('viewBox'),`0 0 ${width} ${height}`);
+  const pie=buildRadialScene({...cfg,kind:'pie',innerRadiusRatio:undefined});
+  renderSvg(svg,pie);
+  for(const path of all(svg,'path')){
+   assert.equal(path.attrs.get('transform'),`translate(${cx} ${cy})`);
+   assert.ok(path.attrs.get('d').endsWith('L0 0Z'));
+  }
+ }
+});
+test('ordinary SVG sectors remain in chart coordinates and local fallback is isolated to affected frames',()=>{
+ const svg=fixture(),cfg={kind:'donut',width:400,height:400,data:[{id:'a',value:1},{id:'b',value:2}]};
+ const chart=createRadialChart(svg,cfg);
+ try{
+  for(const path of all(svg,'path'))assert.equal(path.attrs.has('transform'),false);
+  chart.update({...cfg,innerRadiusRatio:2**-60});
+  assert.equal(all(svg,'path').length,2);
+  for(const path of all(svg,'path'))assert.equal(path.attrs.get('transform'),'translate(200 200)');
+  chart.update(cfg);
+  for(const path of all(svg,'path'))assert.equal(path.attrs.has('transform'),false);
+ }finally{chart.destroy();}
+});

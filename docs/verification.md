@@ -926,3 +926,11 @@ The initial targeted mutation run killed the three direction/renderer mutants; t
 # Alpha.104 stable SVG circular arc subdivision
 
 See [radial contracts](radial-contract.md#stable-svg-circular-arc-subdivision-alpha104). A numerical reproduction at center (200, 200), radius 184, start angle 5.477052632268445 showed a half-circle endpoint conversion center error of approximately 4.34e-6 logical pixels, compared with approximately 9e-14 or less for the split quarter arcs in the same binary64 model. The new independent conversion regression checks many noncardinal origins, full/partial pie and donut paths, radius correction, chord separation, winding and center accuracy. Existing SVG command expectations and native near-full/half-ring browser checks are updated for the intentional subdivision. Two targeted mutations restore long partial arcs or omit a full-circle quarter. CI records actual results.
+
+# Integrated alpha.103 and alpha.104 radial renderer corrections
+
+Alpha.103 commit 0598be2e052ebe3a73f75e5a25540a317c21f338 passed Check 47941450268 (793 tests) and Extended quality 47941450311 (40 jobs). Alpha.104 commit 0123897c1b107719c428b3d94cd2bb5dd63e1cd9 passed Check 47942322523 (794 tests on Node 22/24) and Extended quality 47942322527 (41 jobs). All targeted mutations and Chromium, Firefox and WebKit checks passed. Both master integrations advanced without force.
+
+# Alpha.105 local SVG radial coordinates
+
+See [radial contracts](radial-contract.md#local-svg-radial-coordinates-for-small-displaced-radii-alpha105). A generated full donut with ratio 2^-60 at ordinary chart size loses all four absolute inner endpoints on the center lattice, while an extreme aspect-ratio generated ring can lose one complete coordinate direction. New tests verify distinct local quarter endpoints, original inner/outer radii, opposite winding, independent center reconstruction, common partial-sector seams, translated pie closure, and ordinary/local update transitions. Native browser checks inspect local path parsing and interior fill, without asserting subpixel hole rasterization. Targeted mutations disable local admission or remove the translation. CI records actual results.
