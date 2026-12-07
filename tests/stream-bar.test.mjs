@@ -18,13 +18,44 @@ function queries(scene){
  const p=scene.plot;
  return [[p.x,p.y,0],[p.x+p.width/2,p.y+p.height/2,6],[p.x+p.width,p.y+p.height,Number.MAX_VALUE],[p.x-1,p.y,100],...(scene.hitTargets??[]).slice(-5).map(t=>[t.geometry.x,t.geometry.y,0])];
 }
+// Independent exact integer lattice reference for the exceptional far
+// edge. A finite binary64 value is an integer multiple of 2^-1074.
+// Do not use the implementation's TwoSum or dyadic quotient helper.
+const latticeBits=new DataView(new ArrayBuffer(8));
+function lattice(n){
+ latticeBits.setFloat64(0,n);const bits=latticeBits.getBigUint64(0),exp=Number((bits>>52n)&2047n),mantissa=bits&((1n<<52n)-1n);
+ const integer=exp===0?mantissa:((1n<<52n)|mantissa)<<BigInt(exp-1);
+ return (bits>>63n)===0n?integer:-integer;
+}
+function roundedLattice(n){
+ if(n<=0n)return 0;
+ const shift=Math.max(0,n.toString(2).length-53),s=BigInt(shift);
+ let hi=n>>s;
+ if(shift>0){
+  const remainder=n-(hi<<s),half=1n<<(s-1n);
+  if(remainder>half||remainder===half&&(hi&1n)!==0n)hi++;
+ }
+ return Number(hi)*2**(shift-1074);
+}
+function axisGap(position,origin,extent){
+ const end=origin+extent,ordinary=position-end;
+ if(position<origin)return origin-position;
+ if(ordinary<0)return 0;
+ if(ordinary===0||!Number.isFinite(ordinary)||ordinary<=Math.abs(end)*2**-26)
+  return roundedLattice(lattice(position)-lattice(origin)-lattice(extent));
+ return ordinary;
+}
+function clipped(origin,extent,edge){
+ const end=origin+extent;
+ return end<edge||end===edge&&lattice(origin)+lattice(extent)<lattice(edge);
+}
 function oracle(scene,x,y,tolerance){
  const p=scene.plot;if(x<p.x||x>p.x+p.width||y<p.y||y>p.y+p.height)return undefined;
  let best,nearest=tolerance;
  for(const hit of scene.hitTargets){
   const g=hit.geometry;assert.equal(g.kind,'rect');
-  if(g.x+g.width<p.x||g.x>p.x+p.width||g.y+g.height<p.y||g.y>p.y+p.height)continue;
-  const d=Math.hypot(Math.max(0,g.x-x,x-(g.x+g.width)),Math.max(0,g.y-y,y-(g.y+g.height)));
+  if(clipped(g.x,g.width,p.x)||g.x>p.x+p.width||clipped(g.y,g.height,p.y)||g.y>p.y+p.height)continue;
+  const d=Math.hypot(axisGap(x,g.x,g.width),axisGap(y,g.y,g.height));
   if(d<=nearest){nearest=d;best=hit;}
  }
  return best?{...best,distance:nearest}:undefined;

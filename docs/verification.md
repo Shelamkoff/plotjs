@@ -831,3 +831,6 @@ Commit 568c4999f711c300256950c41f2fd104b83f87a7 passed Check 47847198575 (730 te
 # Alpha.92 primitive distance precision audit
 
 See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92). Regression cases cover almost tangent disks, subnormal positive-gap saturation, rounded rectangle endpoints, wholly clipped rounded bounding boxes, overflowing center distances, annular band boundaries, ordinary/packed/scan/stream parity, custom chart updates and native FIFO scatter. Independent Fraction/Decimal checks verify exact radial rounding and far-edge gaps; three targeted mutations test recovery and clipping. CI records actual results.
+
+
+The initial alpha.92 candidate passed the independent primitive arithmetic oracles but exposed three stale or platform-specific test expectations: an old circle-overflow rounded value, a rectangle reference using the rounded far edge as the exact endpoint, and an annular fixture assuming one particular V8 hypot rounding. The follow-up test commit uses an independently rounded overflow reference, a separate exact integer-lattice rectangle oracle and a host-independent annular residual check. No implementation relaxation is made to pass these tests.

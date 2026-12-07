@@ -93,7 +93,10 @@ test('overflowing center distances and exact radial gap rounding remain finite w
 test('annular radial boundaries use the same exact side and rounded-distance policy',()=>{
  const g={kind:'sector',x:0,y:0,innerRadius:R,outerRadius:R+128,startAngle:0,sweep:2*Math.PI};
  const p={x:0,y:0,width:R+128,height:R+128},x=R-1,y=2**27-1;
- assert.equal(Math.hypot(x,y),R);
+ // Different V8 versions can round hypot to R or R-1 here.
+ // The squared-distance oracle, not the host approximation, defines
+ // the expected side and residual.
+ assert.ok(Math.abs(Math.hypot(x,y)-R)<=1);
  const gap=exactRadialGap(x,y,0,0,R,true);
  assert.ok(gap>0);assert.ok(Math.abs(gap-(2**28-2)/(2*R))<1e-22);
  every(g,p,index=>{

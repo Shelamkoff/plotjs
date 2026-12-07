@@ -82,7 +82,7 @@ test('mixed duplicate groups preserve exact distance and later ties across cells
  const tie=Array.from({length:5000},(_,i)=>target(i,{kind:'point',x:i<2500?73:75,y:84}));
  assert.equal(indexTargets(arrayHits(tie),plot).hitTest(74,84,1).source.pointIndex,4999);
 });
-test('extreme binary64 values retain the unmodified distance calculation, including circle overflow fallback',()=>{
+test('extreme binary64 values retain later duplicate ties under the corrected radial rounding policy',()=>{
  for(const [p,g,q] of [
   [{x:-8e307,y:-8e307,width:1.6e308,height:1.6e308},{kind:'circle',x:8e307,y:8e307,radius:8e307},[-8e307,-8e307,Number.MAX_VALUE]],
   [{x:0,y:0,width:1e-300,height:1e-300},{kind:'point',x:Number.MIN_VALUE,y:Number.MIN_VALUE},[0,0,1e-300]],
@@ -90,7 +90,10 @@ test('extreme binary64 values retain the unmodified distance calculation, includ
  ]){
   const items=Array.from({length:4096},(_,i)=>target(i,{...g}));
   const index=indexTargets(arrayHits(items),p);
-  assert.deepEqual(index.hitTest(...q),oracle(items,p,...q));
+  // Independently rounded Decimal value of 8e307 * (2*sqrt(2)-1),
+  // treating the input 8e307 as its exact binary64 value.
+  const expected=g.kind==='circle'?{...items.at(-1),distance:1.462741699796952e308}:oracle(items,p,...q);
+  assert.deepEqual(index.hitTest(...q),expected);
  }
 });
 test('dense FIFO contour and disk runs carry stable metadata and accelerate positive-distance queries',()=>{
