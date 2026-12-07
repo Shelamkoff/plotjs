@@ -564,6 +564,27 @@ const mutants=[
     "before": "if(translation!==undefined)path.setAttribute('transform',translation);",
     "after": "if(translation!==undefined)path.setAttribute('transform','translate(0 0)');",
     "tests": ["svg.test.mjs"]
+  },
+  {
+    "id": "radial-layout-fit",
+    "path": "src/radial.ts",
+    "before": "?nominal:exactFittingRadius(plot.x,plot.y,plot.width,plot.height,cx,cy,nominal);",
+    "after": "?nominal:Math.max(nominal,exactFittingRadius(plot.x,plot.y,plot.width,plot.height,cx,cy,nominal));",
+    "tests": ["radial-layout-precision.test.mjs"]
+  },
+  {
+    "id": "radial-layout-far-residual",
+    "path": "src/radial.ts",
+    "before": "if(right===end&&sumResidual(center,radius,right)>Math.min(0,sumResidual(origin,span,end)))return false;",
+    "after": "if(right===end&&sumResidual(center,radius,right)>Math.max(0,sumResidual(origin,span,end)))return false;",
+    "tests": ["radial-layout-precision.test.mjs"]
+  },
+  {
+    "id": "radial-layout-floor",
+    "path": "src/affine-fallback.ts",
+    "before": "return subtract(decode(radius),allowed).n>0n?positiveFloat(positiveBits(radius)-1n):radius;",
+    "after": "return radius;",
+    "tests": ["radial-layout-precision.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

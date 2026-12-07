@@ -161,6 +161,35 @@ export function exactRectGap(position:number,origin:number,extent:number):number
   return gap.n<=0n?0:roundQuotient(gap.n,1n,gap.e);
 }
 
+/** Error-free residual of a finite rounded sum, with FastTwoSum
+ * magnitude ordering. Shared by exact-boundary admission filters. */
+export function sumResidual(a:number,b:number,sum:number):number {
+  return Math.abs(a)>=Math.abs(b)?b-(sum-a):a-(sum-b);
+}
+
+/** Largest representable radius not exceeding the nominal radius or
+ * any exact clearance of the represented center. Intersect the exact
+ * plot extent with its rounded physical far edge used by picking.
+ * All supplied operands are finite, with nonnegative origin and limit. */
+export function exactFittingRadius(x:number,y:number,width:number,height:number,cx:number,cy:number,limit:number):number {
+  let allowed=decode(limit);
+  for(const [origin,span,center] of [[x,width,cx],[y,height,cy]] as const){
+    const o=decode(origin),c=decode(center);
+    let far=add(o,decode(span));
+    const roundedFar=origin+span;
+    if(Number.isFinite(roundedFar)){
+      const rounded=decode(roundedFar);
+      if(subtract(rounded,far).n<0n)far=rounded;
+    }
+    for(const clearance of [subtract(c,o),subtract(far,c)]){
+      if(subtract(clearance,allowed).n<0n)allowed=clearance;
+    }
+  }
+  if(allowed.n<=0n)return 0;
+  const radius=roundQuotient(allowed.n,1n,allowed.e);
+  return subtract(decode(radius),allowed).n>0n?positiveFloat(positiveBits(radius)-1n):radius;
+}
+
 const POSITIVE_INFINITY_BITS=0x7ff0000000000000n;
 function positiveBits(value:number):bigint {scratch.setFloat64(0,value);return scratch.getBigUint64(0);}
 function positiveFloat(bits:bigint):number {scratch.setBigUint64(0,bits);return scratch.getFloat64(0);}

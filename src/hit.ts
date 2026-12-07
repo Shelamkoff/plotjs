@@ -1,5 +1,5 @@
 import {pointAt,columnarSummary} from './data.js';
-import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap} from './affine-fallback.js';
+import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap,sumResidual} from './affine-fallback.js';
 import {TAU,sectorRay} from './radial-angle.js';
 import type {Direction} from './radial-angle.js';
 import {arrayHits,HitList} from './hit-storage.js';
@@ -105,11 +105,6 @@ function sectorEdgeDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'secto
     if(gap>NEAR_BOUNDARY&&Number.isFinite(d)&&d>=MIN_NORMAL)return d;
   }
   return exactSectorEdgeGap(x,y,g.x,g.y,u,v,g.innerRadius,g.outerRadius);
-}
-/** FastTwoSum residual of a finite rounded sum. Used only when a
- * rounded shape boundary is indistinguishable from a query/clip edge. */
-function sumResidual(a:number,b:number,sum:number):number {
-  return Math.abs(a)>=Math.abs(b)?b-(sum-a):a-(sum-b);
 }
 function outsideBox(g:HitGeometry,box:Box,plot:PlotRect,right:number,bottom:number):boolean {
   const [x0,y0,x1,y1]=box;

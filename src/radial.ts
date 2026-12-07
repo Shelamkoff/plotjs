@@ -7,7 +7,7 @@ import { nonempty, resolveTheme } from './theme.js';
 import { radialHit } from './hit.js';
 import type { HitTarget } from './hit.js';
 import {resolveHiddenIds} from './visibility.js';
-import {createExactRadialPrefix} from './affine-fallback.js';
+import {createExactRadialPrefix,exactFittingRadius,sumResidual} from './affine-fallback.js';
 
 import {TAU} from './radial-angle.js';
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
@@ -43,6 +43,15 @@ function encodeSweep(start:number,target:number,origin:number,final:boolean):num
   if((sweep===TAU&&start!==origin)||start+sweep>target)sweep=previousSweep(sweep);
   return start+sweep>start?sweep:0;
 }
+/** Ordinary rounded comparisons decide strict inequalities. Only
+ * equality can conceal an exact extent beyond a represented edge. */
+function fitsRadialAxis(origin:number,span:number,center:number,radius:number):boolean {
+  const left=center-radius,right=center+radius,end=origin+span;
+  if(!Number.isFinite(right)||left<origin||right>end)return false;
+  if(left===origin&&sumResidual(center,-radius,left)<0)return false;
+  if(right===end&&sumResidual(center,radius,right)>Math.min(0,sumResidual(origin,span,end)))return false;
+  return true;
+}
 export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   if(spec.kind!=='pie'&&spec.kind!=='donut')throw new TypeError('Unknown radial kind');
@@ -54,7 +63,11 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   const raw=angle%TAU,normalized=raw<0?raw+TAU:raw;
   const startAngle=normalized===TAU||normalized===0?0:normalized;
   const plot=layout(spec,true),theme=resolveTheme(spec.theme);
-  const cx=plot.x+plot.width/2,cy=plot.y+plot.height/2,outer=Math.min(plot.width,plot.height)/2,inner=outer*ratio;
+  const cx=plot.x+plot.width/2,cy=plot.y+plot.height/2,nominal=Math.min(plot.width,plot.height)/2;
+  if(!Number.isFinite(cx)||!Number.isFinite(cy)||!(nominal>0))throw new RangeError('Unrepresentable radial layout');
+  const outer=fitsRadialAxis(plot.x,plot.width,cx,nominal)&&fitsRadialAxis(plot.y,plot.height,cy,nominal)
+    ?nominal:exactFittingRadius(plot.x,plot.y,plot.width,plot.height,cx,cy,nominal);
+  const inner=outer*ratio;
   if(!(outer>0)||!(inner<outer)||(ratio>0&&inner===0)||!(cx-outer<cx&&cx+outer>cx&&cy-outer<cy&&cy+outer>cy)||!Number.isFinite(cx+outer)||!Number.isFinite(cy+outer))throw new RangeError('Unrepresentable radial layout');
   if(!Array.isArray(spec.data))throw new TypeError('Expected radial data array');
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.data);

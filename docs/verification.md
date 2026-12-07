@@ -936,3 +936,11 @@ Alpha.103 commit 0598be2e052ebe3a73f75e5a25540a317c21f338 passed Check 479414502
 See [radial contracts](radial-contract.md#local-svg-radial-coordinates-for-small-displaced-radii-alpha105). A generated full donut with ratio 2^-60 at ordinary chart size loses all four absolute inner endpoints on the center lattice, while an extreme aspect-ratio generated ring can lose one complete coordinate direction. New tests verify distinct local quarter endpoints, original inner/outer radii, opposite winding, independent center reconstruction, common partial-sector seams, translated pie closure, and ordinary/local update transitions. Native browser checks inspect local path parsing and interior fill, without asserting subpixel hole rasterization. Targeted mutations disable local admission or remove the translation. CI records actual results.
 
 Retained renderer coverage additionally compares fresh and incremental DOM trees through exceptional/ordinary basis transitions, resizing, hiding rows and switching the radial kind. The native browser regression inspects local contour serialization and queries ordinary annular interior in local coordinates; it does not claim to magnify or rasterize the tiny hole.
+
+# Integrated alpha.105 local radial SVG coordinates
+
+Commit f53f7ad059025cfb7cf9bf5c4007f01291978bbb passed Check 47944642919 and Extended quality 47944642811 (42 jobs), including retained radial SVG transitions and local-coordinate mutations. Master advanced without force.
+
+# Alpha.106 exact radial radius fitting
+
+See [radial contracts](radial-contract.md#fitting-the-represented-radial-center-to-exact-plot-bounds-alpha106). The previous nominal half-span can exceed an exact clearance at its rounded center, including odd subnormal spans. New regressions verify maximal fitting radius on an independent integer lattice, exact and rounded edge constraints, ordinary geometry, hidden rows, provenance and atomic invalid updates. A Python Fraction oracle checks independently derived binary64 centers, downward radius rounding and rejection over subnormal, random-inset and extreme aspect-ratio layouts. Targeted mutations omit fitting, drop the exact far-edge residual or round the exact clearance to nearest. CI records actual results.
