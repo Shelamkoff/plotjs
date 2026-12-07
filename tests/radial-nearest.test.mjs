@@ -56,12 +56,30 @@ test('remote rounded ties and subnormal displacements retain later draw order',(
   const base=buildRadialScene(config(128));
   const scene={...base,plot:{x:-2,y:-2,width:4,height:4},hitTargets:base.hitTargets.map(t=>({...t,geometry:{...t.geometry,x:0,y:0,innerRadius:1,outerRadius:2}}))};
   const [fast,oracle]=pair(scene);
-  const expected=oracle.hitTest(m,m,M);
-  assert.ok(expected.distance>0&&expected.distance<=1);
-  // A nearest candidate need not be angularly adjacent when the
-  // displacement is smaller than the radius's rounding quantum.
-  assert.ok(expected.source.datumIndex>64);
-  for(const [x,y] of [[m,m],[m,0],[0,m],[-m,m],[-m,-m],[2**-54,0],[0,2**-54],[0,0]]){
+  // Each subnormal diagonal displacement disappears in the ordinary
+  // scaled edge-distance calculation. Across four well-separated
+  // query directions at least one nearest tie must be remote. Do not
+  // hard-code which trigonometric ray achieves the smallest rounded
+  // norm: sin/cos/hypot results can differ between JS runtimes.
+  let remote=false,tied=false;
+  const individual=scene.hitTargets.map(t=>indexTargets(arrayHits([t]),scene.plot,0));
+  for(const [x,y,angular] of [[m,m,16],[-m,m,48],[-m,-m,80],[m,-m,112]]){
+    const expected=oracle.hitTest(x,y,M);
+    assert.ok(expected.distance>0&&expected.distance<=1);
+    const minima=[];
+    for(const index of individual){
+      const hit=index.hitTest(x,y,M);
+      if(hit?.distance===expected.distance)minima.push(hit.source.datumIndex);
+    }
+    assert.equal(expected.source.datumIndex,minima.at(-1));
+    tied||=minima.length>1;
+    const separation=Math.abs(expected.source.datumIndex-angular);
+    remote||=Math.min(separation,128-separation)>2;
+    assert.deepEqual(fast.hitTest(x,y,M),expected);
+  }
+  assert.ok(remote,'at least one rounded nearest target is not angularly adjacent');
+  assert.ok(tied,'at least one query must exercise an exact distance tie');
+  for(const [x,y] of [[m,m],[m,0],[0,m],[-m,m],[-m,-m],[m,-m],[2**-54,0],[0,2**-54],[0,0]]){
     const hit=oracle.hitTest(x,y,M);
     for(const t of [0,next(hit.distance,-1),hit.distance,next(hit.distance,1),M]){
       assert.deepEqual(fast.hitTest(x,y,t),oracle.hitTest(x,y,t));
