@@ -197,6 +197,29 @@ try {
  check(donutCanvas.hitTest(cx,cy,0)===undefined&&donutSvg.hitTest(cx,cy,0)===undefined,'Donut picking excludes hole');
  check(donutCanvas.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','Canvas donut hit');
  check(donutSvg.hitTest(cx+(inner+outer)/2,cy,0).source.datum.id==='a','SVG donut hit');
+ // A partial sector whose rounded absolute extent equals TAU must
+ // never take the single-native-arc full-turn branch. Verify the
+ // commands entering the real browser context, and retain the actual
+ // ring/hole rendering and picking checks after the update.
+ const nearFull={...donut,startAngle:1,data:[{id:'tiny',value:2**-54,color:'#0000ff'},{id:'rest',value:1,color:'#ff0000'}]};
+ const nativeArc=context.arc,radialArcs=[];
+ context.arc=function(...args){radialArcs.push(args);return nativeArc.apply(this,args);};
+ try{donutCanvas.update(nearFull);}finally{context.arc=nativeArc;}
+ donutSvg.update(nearFull);
+ const nearScene=donutCanvas.getScene(),[, ,ri,ro,a,w]=nearScene.marks[1].coordinates,b=a+w,mid=a+w/2;
+ check(w<2*Math.PI&&b-a===2*Math.PI,'Near-full partial fixture');
+ const mainArcs=radialArcs.slice(2);
+ check(mainArcs.length===4,'Near-full partial donut must emit four partial arc calls');
+ check(mainArcs[0][2]===ro&&mainArcs[0][3]===a&&mainArcs[0][4]===mid&&mainArcs[1][3]===mid&&mainArcs[1][4]===b,'Connected outer arc commands');
+ check(mainArcs[2][2]===ri&&mainArcs[2][3]===b&&mainArcs[2][4]===mid&&mainArcs[2][5]===true&&mainArcs[3][3]===mid&&mainArcs[3][4]===a&&mainArcs[3][5]===true,'Reversed connected inner arc commands');
+ check(mainArcs.every(c=>Math.abs(c[4]-c[3])<2*Math.PI),'No native full-turn shortcut for partial mark');
+ const nearPaths=svg.querySelectorAll('[data-plotjs-role="sector"]');
+ check(nearPaths.length===2&&(nearPaths[1].getAttribute('d').match(/A/g)||[]).length===4,'SVG shares the split partial arc geometry');
+ const nearHole=context.getImageData(Math.round(cx*2),Math.round(cy*2),1,1).data;
+ const nearRing=context.getImageData(Math.round((cx-(ri+ro)/2)*2),Math.round(cy*2),1,1).data;
+ check(nearHole[0]===255&&nearHole[1]===255&&nearHole[2]===255,'Near-full partial donut preserves hole');
+ check(nearRing[0]===255&&nearRing[1]===0&&nearRing[2]===0,'Near-full partial donut preserves ring interior');
+ check(donutCanvas.hitTest(cx-(ri+ro)/2,cy,0).source.datum.id==='rest'&&donutSvg.hitTest(cx-(ri+ro)/2,cy,0).source.datum.id==='rest','Near-full renderer picking parity');
  donutCanvas.destroy();donutSvg.destroy();
  // Actual CSS content-box mapping and SVG screen transforms (not mock DOM).
  const root=document.createElement('div');root.style.cssText='position:relative;width:400px;height:240px';document.body.append(root);

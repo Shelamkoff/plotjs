@@ -494,6 +494,20 @@ const mutants=[
     "before": "if((hi<=candidate-1||lo>candidate)&&Math.min(leftDistance,rightDistance)-nearest>margin)return;",
     "after": "if((hi<=candidate-1||lo>candidate)&&Math.max(leftDistance,rightDistance)-nearest>margin)return;",
     "tests": ["radial-range-pruning.test.mjs"]
+  },
+  {
+    "id": "radial-canvas-full-turn",
+    "path": "src/canvas.ts",
+    "before": "const split=end-start>=tau,mid=split?start+sweep/2:start;",
+    "after": "const split=false,mid=split?start+sweep/2:start;",
+    "tests": ["canvas.test.mjs"]
+  },
+  {
+    "id": "radial-canvas-inner-winding",
+    "path": "src/canvas.ts",
+    "before": "if(split)path.arc(x,y,inner,end,mid,true);",
+    "after": "if(split)path.arc(x,y,inner,end,mid);",
+    "tests": ["canvas.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

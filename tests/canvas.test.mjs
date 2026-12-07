@@ -286,3 +286,29 @@ test('adaptive grid draws only retained primary ticks; hidden labels do not chan
  assert.deepEqual(grid.filter(c=>c[0]==='moveTo').map(c=>c.slice(1)),[...s.xTicks.map(t=>[t.position,s.plot.y]),...s.yTicks.map(t=>[s.plot.x,t.position])]);
  assert.ok([...s.xTicks,...s.yTicks].some(t=>t.labelVisible===false));
 });
+
+test('Canvas keeps a rounded-full partial sector on two connected arcs, not a full-ring shortcut',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js'),tau=2*Math.PI;
+ for(const startAngle of [1,1.5,2,3]){
+  for(const kind of ['pie','donut']){
+   const {canvas,calls}=fixture();
+   const config={width:400,height:300,startAngle,kind,hitTesting:true,data:[{id:'tiny',value:2**-54},{id:'rest',value:1}]};
+   const scene=buildRadialScene(config);
+   assert.equal(scene.marks.length,2);
+   const [x,y,inner,outer,start,sweep]=scene.marks[1].coordinates,end=start+sweep,mid=start+sweep/2;
+   assert.ok(sweep<tau);assert.equal(end-start,tau,'fixture must reach rounded full-turn subtraction');
+   renderCanvas(canvas,scene);
+   const arcs=calls.filter(c=>c[0]==='arc'),tinyCount=kind==='donut'?2:1,rest=arcs.slice(tinyCount);
+   const forward=[['arc',x,y,outer,start,mid],['arc',x,y,outer,mid,end]];
+   assert.deepEqual(rest,kind==='donut'?[...forward,['arc',x,y,inner,end,mid,true],['arc',x,y,inner,mid,start,true]]:forward);
+   assert.ok(rest.every(c=>Math.abs(c[5]-c[4])<tau));
+   const close=calls.map(c=>c[0]).lastIndexOf('closePath'),open=calls.map(c=>c[0]).lastIndexOf('moveTo');
+   assert.ok(open<close);
+   assert.deepEqual(calls[open],['moveTo',x+outer*Math.cos(start),y+outer*Math.sin(start)]);
+   assert.ok(calls.slice(open,close).some(c=>c[0]==='lineTo'&&c[1]===(inner>0?x+inner*Math.cos(end):x)&&c[2]===(inner>0?y+inner*Math.sin(end):y)));
+   // Actual full-ring sentinel remains the old independent-circle path.
+   calls.length=0;renderCanvas(canvas,buildRadialScene({...config,data:[{id:'full',value:1}]}));
+   assert.deepEqual(calls.filter(c=>c[0]==='arc'),kind==='donut'?[['arc',x,y,outer,0,tau],['arc',x,y,inner,tau,0,true]]:[['arc',x,y,outer,0,tau]]);
+  }
+ }
+});

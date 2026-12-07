@@ -114,9 +114,19 @@ function traceMark(path:PathSink,mark:Exclude<Mark,{type:'rects'}>,clip?:RenderC
       if(inner>0){path.moveTo(x+inner,y);path.arc(x,y,inner,tau,0,true);path.closePath();}
     }else{
       const end=start+sweep;
-      path.moveTo(x+outer*Math.cos(start),y+outer*Math.sin(start));path.arc(x,y,outer,start,end);
-      if(inner>0){path.lineTo(x+inner*Math.cos(end),y+inner*Math.sin(end));path.arc(x,y,inner,end,start,true);}
-      else path.lineTo(x,y);
+      // A partial sweep can reconstruct absolute endpoints whose rounded
+      // difference is TAU. Canvas arc() would then take the full-circle
+      // branch even though the stored sweep is not the full-ring sentinel.
+      // Split only that exceptional partial path at the SVG midpoint.
+      const split=end-start>=tau,mid=split?start+sweep/2:start;
+      path.moveTo(x+outer*Math.cos(start),y+outer*Math.sin(start));
+      if(split)path.arc(x,y,outer,start,mid);
+      path.arc(x,y,outer,mid,end);
+      if(inner>0){
+        path.lineTo(x+inner*Math.cos(end),y+inner*Math.sin(end));
+        if(split)path.arc(x,y,inner,end,mid,true);
+        path.arc(x,y,inner,split?mid:end,start,true);
+      }else path.lineTo(x,y);
       path.closePath();
     }
   } else {

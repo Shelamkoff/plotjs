@@ -904,3 +904,11 @@ Commit ee65509a97c5a545485be0a010f1fe3b18007176 passed Check 47931836212 (780 te
 # Alpha.101 angular-range rejection
 
 See [datum-picking contracts](interaction-contract.md#conservative-angular-range-rejection-alpha101). Six new regressions test accepted hole/exterior read bounds, dense rounded ties in a protected range, the nearer boundary and a later tie across a split, complete near-center/extreme-scale fallback, normal-scale differential queries and lifecycle parity. Previous shared-edge instrumentation now deliberately exercises the near-center linear path. Three targeted mutations disable range rejection, discard the protected interval or use the farther boundary. The paired benchmark compiles actual alpha.100 and checks every output before timing. CI records actual results.
+
+# Integrated alpha.101 angular-range rejection
+
+Commit a2302e55b06dc4ac7d82d44ea5e40d5b5f4a560d passed Check 47937340673 (786 tests, Node 22/24) and Extended quality 47937340745 (38 jobs). At 32768 sectors the paired hole/exterior ratios against alpha.100 were 0.003364/0.002829 (Node 22) and 0.004676/0.003849 (Node 24), with identical query results. Master advanced without force.
+
+# Alpha.102 rounded full-turn Canvas admission
+
+See [radial contracts](radial-contract.md#rounded-full-turn-canvas-admission-alpha102). Generated near-full partial sectors at several nonzero origins exhibit a stored sweep below TAU but a reconstructed end-start equal to TAU. New Canvas and SVG command tests and real-browser checks verify the split midpoint, connected inner/outer winding, preserved true full turns, hole/interior rendering and hit provenance. Two targeted mutations remove the exceptional split or its reversed inner segment. CI records actual results.

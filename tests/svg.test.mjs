@@ -77,3 +77,18 @@ test('SVG secondary axis labels and lines match scene, secondary ticks do not ad
     const grid=all(svg,'path').find(n=>n.attrs.get('data-plotjs-role')==='grid');assert.equal((grid.attrs.get('d').match(/M/g)||[]).length,s.xTicks.length+s.yTicks.length);
   }
 });
+
+test('SVG shares the near-full partial Canvas endpoints and midpoint without using full-ring flags',async()=>{
+ const {buildRadialScene}=await import('../dist/index.js'),tau=2*Math.PI;
+ for(const kind of ['pie','donut']){
+  const svg=fixture(),scene=buildRadialScene({width:400,height:300,startAngle:1,kind,data:[{id:'tiny',value:2**-54},{id:'rest',value:1}]});
+  const [x,y,inner,outer,start,sweep]=scene.marks[1].coordinates,end=start+sweep,mid=start+sweep/2;
+  assert.ok(sweep<tau);assert.equal(end-start,tau);
+  const point=(r,a)=>`${x+r*Math.cos(a)} ${y+r*Math.sin(a)}`;
+  const arc=(r,a,clockwise)=>`A${r} ${r} 0 0 ${clockwise} ${point(r,a)}`;
+  const expected=`M${point(outer,start)}`+arc(outer,mid,1)+arc(outer,end,1)+(inner>0?`L${point(inner,end)}`+arc(inner,mid,0)+arc(inner,start,0)+'Z':`L${x} ${y}Z`);
+  renderSvg(svg,scene);
+  const paths=all(svg,'path').filter(p=>p.attrs.get('data-plotjs-role')==='sector');
+  assert.equal(paths.length,2);assert.equal(paths[1].attrs.get('d'),expected);
+ }
+});
