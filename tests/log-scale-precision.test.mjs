@@ -40,6 +40,13 @@ test('subnormal logarithmic reconstruction avoids intermediate displacement roun
  assert.equal(old,min);assert.equal(s.invert(p),2*min);
  assert.equal(new LogScale([min,2*min],[1,0]).invert(1-p),2*min);
  assert.deepEqual(s.ticks(1000),[min,2*min]);
+ // Lower-half case isolates the rounding guard itself: expm1 yields
+ // exactly .5 in binary64, and the final affine combination is 1.5 MIN.
+ // Rounding the displacement separately gives zero, incorrectly.
+ const lower=new LogScale([min,4*min],[0,1]),q=0.2924812503605781;
+ assert.equal(Math.expm1(Math.log1p(3)*q),.5);
+ assert.equal(min+min*.5,min);assert.equal(lower.invert(q),2*min);
+
  const tiny=new LogScale([2**40*min,(2**40+256)*min],[0,1]);
  for(const x of tiny.ticks(33))assert.equal(tiny.invert(tiny.map(x)),x);
 });
