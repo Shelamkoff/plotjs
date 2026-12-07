@@ -133,6 +133,60 @@ const mutants=[
     "tests": [
       "mutation-targets.test.mjs"
     ]
+  },
+  {
+    "id": "layout-density-gap",
+    "path": "src/scene.ts",
+    "before": "Math.abs(position-last)>=tickSpacing",
+    "after": "Math.abs(position-last)>=tickSpacing/2",
+    "tests": [
+      "adaptive-grid.test.mjs"
+    ]
+  },
+  {
+    "id": "layout-rotated-height",
+    "path": "src/axis-label-layout.ts",
+    "before": "height:metric.width*s+metric.height*c",
+    "after": "height:metric.width*c+metric.height*s",
+    "tests": [
+      "axis-label-rotation.test.mjs"
+    ]
+  },
+  {
+    "id": "layout-hidden-band",
+    "path": "src/axis-label-layout.ts",
+    "before": "const band=Math.max(stroke/2,any?gap+extent:0);",
+    "after": "const band=Math.max(stroke/2,gap+extent);",
+    "tests": [
+      "axis-layout-audit.test.mjs"
+    ]
+  },
+  {
+    "id": "layout-pinch-midpoint",
+    "path": "src/viewport.ts",
+    "before": "a+(b-a)*sourceFraction-span*targetFraction",
+    "after": "a+(b-a)*sourceFraction-span*sourceFraction",
+    "tests": [
+      "layout-pinch.test.mjs"
+    ]
+  },
+  {
+    "id": "layout-pinch-cancel",
+    "path": "src/navigation.ts",
+    "before": "if(result===undefined||!valid())return;\n    rebase(old);",
+    "after": "if(result===undefined||!valid()){rebase(old);return;}\n    rebase(old);",
+    "tests": [
+      "pinch-navigation.test.mjs"
+    ]
+  },
+  {
+    "id": "layout-pinch-capture",
+    "path": "src/navigation.ts",
+    "before": "if(old.second===undefined||previewing||captureBusy){endGesture(owned.target);return;}",
+    "after": "if(old.second===undefined||captureBusy){endGesture(owned.target);return;}",
+    "tests": [
+      "pinch-navigation.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
