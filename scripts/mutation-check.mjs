@@ -354,6 +354,27 @@ const mutants=[
     "before": "return tolerance===0?0:tolerance*(1+2**-20)+Number.MIN_VALUE;",
     "after": "return tolerance===0?0:tolerance*(1+Number.EPSILON)+Number.MIN_VALUE;",
     "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "radial-shared-boundary",
+    "path": "src/radial.ts",
+    "before": "const start=boundary;",
+    "after": "const start=boundary+(startAngle+previous-boundary);",
+    "tests": ["radial-boundaries.test.mjs"]
+  },
+  {
+    "id": "radial-full-sentinel",
+    "path": "src/radial.ts",
+    "before": "if((sweep===TAU&&start!==origin)||start+sweep>target)sweep=previousSweep(sweep);",
+    "after": "if(start+sweep>target)sweep=previousSweep(sweep);",
+    "tests": ["radial-boundaries.test.mjs"]
+  },
+  {
+    "id": "radial-end-rounding",
+    "path": "src/radial.ts",
+    "before": "if((sweep===TAU&&start!==origin)||start+sweep>target)sweep=previousSweep(sweep);",
+    "after": "if(sweep===TAU&&start!==origin)sweep=previousSweep(sweep);",
+    "tests": ["radial-boundaries.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

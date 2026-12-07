@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.95, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.96, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -129,6 +129,10 @@ Reduce redundant dyadic work, construct exact adjacent-encoding midpoints direct
 ## Alpha.95 changes
 
 Guard the spatial grid candidate window against binary64 rounding at cell boundaries while preserving the original hit tolerance, primitive distances and draw-order ties. Ordinary, packed and FIFO paths share the conservative margin; scan equivalence and targeted mutants verify the boundary cases. See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission-alpha95).
+
+## Alpha.96 changes
+
+Encode radial sector boundaries sequentially using the existing start+sweep representation; internal neighboring endpoints are bit-identical, and no later sector can become an accidental full-ring sentinel. Closing-angle rounding and native arc precision are still finite. See [radial contracts](radial-contract.md#shared-encoded-sector-boundaries-alpha96).
 
 ## Latest fully extended candidate
 

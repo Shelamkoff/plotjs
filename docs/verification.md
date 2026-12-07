@@ -856,3 +856,7 @@ See [datum-picking precision](interaction-contract.md#exact-distance-arithmetic-
 # Alpha.95 rounded grid query window
 
 See [hit-grid policy](hit-cache-contract.md#rounded-distance-candidate-admission-alpha95). New regressions compare ordinary, packed and FIFO queries with forced reverse scans at independently rounded cell and tolerance boundaries, across signs, axes, exponent ranges, points, rectangles, disks and sectors. Include nonzero draw-order ties, unchanged acceptance at a smaller tolerance, full-domain tolerance and immutable FIFO transition parity. Two targeted mutants remove the margin and reduce it to a single epsilon. CI records actual results.
+
+# Alpha.96 shared radial boundaries
+
+See [radial contracts](radial-contract.md#shared-encoded-sector-boundaries-alpha96). New regression tests exercise exact internal endpoint continuity, a rounded-up terminal subtraction, subnormal and small leading slices next to dominant values, the full-ring sentinel, hidden/zero rows, seeded extreme proportions, renderer geometry metadata and standalone/engine hit parity. Three targeted mutations exercise the carried endpoint, sentinel guard, and conservative rounding. CI records actual results.

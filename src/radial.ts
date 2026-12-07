@@ -22,6 +22,23 @@ function accumulator(){
   let sum=0,error=0;
   return {add(value:number):number{const adjusted=value-error,next=sum+adjusted;error=(next-sum)-adjusted;sum=next;return sum;}};
 }
+/** Previous positive binary64 encoding: within a normal binade the
+ * subtraction is greater than half and less than one ULP; at a power
+ * of two the lower spacing is half an ULP. Subnormals use one quantum. */
+function previousSweep(sweep:number):number {
+  return sweep-Math.max(Number.MIN_VALUE,sweep*2**-53);
+}
+/** Encode an absolute boundary using the existing start+sweep buffer.
+ * If the desired boundary is unreachable by adding a binary64 sweep,
+ * choose the lower neighbor and carry its actual sum to the next slice.
+ * Never use the full-ring sentinel after an earlier drawable sector. */
+function encodeSweep(start:number,target:number,origin:number,final:boolean):number {
+  if(!(target>start))return 0;
+  if(start===origin&&final)return TAU;
+  let sweep=Math.min(TAU,target-start);
+  if((sweep===TAU&&start!==origin)||start+sweep>target)sweep=previousSweep(sweep);
+  return start+sweep>start?sweep:0;
+}
 export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   if(spec.hitTesting!==undefined&&typeof spec.hitTesting!=='boolean')throw new TypeError('Invalid hitTesting option');
   if(spec.kind!=='pie'&&spec.kind!=='donut')throw new TypeError('Unknown radial kind');
@@ -52,17 +69,18 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
   const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
-  let previous=0;
+  let previous=0,boundary=startAngle;
   for(const [index,d] of data.entries()){
     let end=previous;
     if(d.visible&&d.value>0){
       const fraction=running.add(d.value/max)/total;
       end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,fraction*TAU));
     }
-    const start=startAngle+previous,span=end-previous;
-    // If even the end angle is indistinguishable from the start in binary64,
-    // retain the source value but do not claim a drawable arc.
-    const sweep=startAngle+end>start&&start+span>start?span:0;
+    // Use the actually encoded endpoint, rather than independently
+    // rounding startAngle+previous and startAngle+end-previous.
+    const start=boundary;
+    const sweep=end>previous?encodeSweep(start,startAngle+end,startAngle,end===TAU):0;
+    boundary=start+sweep;
     slices.push(Object.freeze({...d,startAngle:start,sweep}));
     if(sweep>0){const mark:Extract<Mark,{type:'sector'}>=Object.freeze({type:'sector',coordinates:new Float64Array([cx,cy,inner,outer,start,sweep]),color:d.color});validateMark(mark);marks.push(mark);if(hitTargets)hitTargets.push(radialHit(mark,{id:d.id,label:d.label,color:d.color,value:d.value},index));}
     previous=end;
