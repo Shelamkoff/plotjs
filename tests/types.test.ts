@@ -322,3 +322,17 @@ buildScene(automaticGridSpec);prepareViewportLayout(automaticGridSpec);
 buildScene({...cart,xAxis:{ticks:'adaptive'}});
 // @ts-expect-error tickSpacing is numeric
 buildScene({...cart,xAxis:{ticks:'auto',tickSpacing:'60'}});
+
+
+import {solveViewportPinch} from 'plotjs';
+import type {ViewportPinchOptions,ViewportPinchResult} from 'plotjs';
+const pinchOptions:ViewportPinchOptions={...panOptions};
+const solvedPinch:ViewportPinchResult|undefined=solveViewportPinch(layoutPreview.navigation.x,2,pinchOptions);
+attachViewportNavigation(pickable,canvas,{pinch:true,preparePinchRange:()=>{const p=prepareViewportLayout(cart);return v=>p.preview(v).navigation.x.range;},onChange:r=>r.pinch?.pixelError});
+attachViewportNavigation(pickable,canvas,{pinch:true,previewPinchRange:pinchOptions.previewRange,onChange(){}});
+// @ts-expect-error pinch factor must be numeric
+solveViewportPinch(layoutPreview.navigation.x,'2',pinchOptions);
+// @ts-expect-error pinch factory must be synchronous
+attachViewportNavigation(pickable,canvas,{pinch:true,preparePinchRange:async()=>()=>[0,100],onChange(){}});
+// @ts-expect-error pinch option is boolean
+attachViewportNavigation(pickable,canvas,{pinch:'yes',onChange(){}});

@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.84, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.85, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -85,6 +85,10 @@ Optional automatic labelRotation and labelMaxWidth choose a bounded angle and fi
 ## Alpha.84 changes
 
 Optional ticks: auto chooses a bounded candidate grid from the reference padded range, then enforces positive center spacing on the final physical range before label filtering. Nice/calendar candidates retain their original values; subsequent separation may skip grid boundaries. Prepared viewport parity and default numeric-count behavior remain intact. See [the layout contract](axis-label-layout-contract.md).
+
+## Alpha.85 changes
+
+Opt-in two-touch logical-X pinch combines transformed viewport magnification and moving midpoint anchoring. Optional per-move direct/prepared range prediction shares bounded solver behavior with wheel/pan. Capture state supports a clean transition back to one touch, and stale/cancelled gestures release both contacts. No claim of two-axis zoom, native-device verification or event coalescing. See [viewport contracts](viewport-contract.md).
 
 ## Latest fully extended candidate
 

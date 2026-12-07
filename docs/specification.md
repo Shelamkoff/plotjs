@@ -91,3 +91,8 @@ Alpha.83 accepts the opt-in auto value for labelRotation and labelMaxWidth. A fi
 ## Adaptive tick density
 
 Alpha.84 adds per-axis ticks: auto and positive finite tickSpacing (64 logical px by default). Existing grid generators use a bounded count determined by the fixed reference padded span. After automatic reservations, a linear separation pass retains a maximal-cardinality candidate subset on actual physical ranges, before text collision selection. No extra source traversal, reformatting or changing data domains. Numeric count remains the default. The final nice/calendar subset may have skipped boundaries; no grid hierarchy or global density optimization. See [the layout contract](axis-label-layout-contract.md#adaptive-tick-density-alpha84).
+
+
+## Two-touch logical-X navigation
+
+Alpha.85 adds opt-in pinch: true with a bounded pure solveViewportPinch helper, independent direct/prepared range predictions and explicit two-contact ownership. Logical X magnification follows the distance ratio; the moving midpoint controls translation. Normal release rebases the survivor, stale/cancelled gestures release both contacts. Device CSS remains caller-owned. No two-axis navigation, event coalescing or native-device certification. See [viewport contracts](viewport-contract.md#two-touch-pinch-navigation-alpha85).

@@ -135,6 +135,9 @@ export interface ViewportZoomResult {
 }
 /** Pan and zoom report the same bounded prediction diagnostics. */
 export type ViewportPanResult=ViewportZoomResult;
+/** The pinch midpoint may move while the transformed viewport is scaled. */
+export type ViewportPinchOptions=ViewportPanOptions;
+export type ViewportPinchResult=ViewportZoomResult;
 function zoomRange(range:Bounds):Bounds {
   if(!Array.isArray(range)||range.length!==2)throw new TypeError('Expected zoom pixel range pair');
   const [a,b]=range;
@@ -237,4 +240,25 @@ export function solveViewportPan(axis:AxisView,options:ViewportPanOptions):Viewp
     const shift=sameBounds(range,original)&&Number.isFinite(difference)?difference/(original[1]-original[0]):delta;
     return panViewport(axis,shift);
   },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),unchangedError);
+}
+
+
+/** Scale the original transformed window and carry the virtual midpoint
+ * to a new physical position, using the same bounded range prediction
+ * as wheel/pan. Factor describes domain magnification, not a guarantee
+ * of physical pixel magnification when the plot size changes. */
+export function solveViewportPinch(axis:AxisView,factor:number,options:ViewportPinchOptions):ViewportPinchResult|undefined {
+  const {sourcePosition,targetPosition,nextRange,previewRange,maxPasses=6,tolerance=.25}=options;
+  if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(sourcePosition)||!Number.isFinite(targetPosition)||!Number.isInteger(maxPasses)||maxPasses<1||maxPasses>8||!Number.isFinite(tolerance)||tolerance<0)throw new RangeError('Invalid layout pinch options');
+  if(typeof previewRange!=='function')throw new TypeError('Invalid pinch range preview');
+  if(factor===1)return solveViewportPan(axis,options);
+  const original=zoomRange(axis.range),predicted=zoomRange(nextRange);
+  const sourceFraction=panFraction(sourcePosition,original);
+  const {full,a,b}=normalizedView(axis),span=(b-a)/factor;
+  return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,range=>{
+    if(!(span>0))return Object.freeze([axis.domain[0],axis.domain[1]] as const);
+    if(span>=1)return full.domain;
+    const targetFraction=panFraction(targetPosition,range);
+    return interval(axis,full,a+(b-a)*sourceFraction-span*targetFraction,span);
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,targetPosition),Math.abs(sourcePosition-targetPosition));
 }

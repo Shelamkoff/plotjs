@@ -36,8 +36,12 @@ snapshotScenario('stacked');
 const wheelSpec={width:640,height:360,series:[],xAxis:{domain:[0,100]},axisLabelLayout:labels};
 class Target{
  listeners=new Map();
+ captured=new Set();
  addEventListener(type,fn){this.listeners.set(type,fn);}
  removeEventListener(type,fn){if(this.listeners.get(type)===fn)this.listeners.delete(type);}
+ setPointerCapture(id){this.captured.add(id);}
+ hasPointerCapture(id){return this.captured.has(id);}
+ releasePointerCapture(id){this.captured.delete(id);}
 }
 let changes=0,preparations=0,predictions=0;
 function prepare(){
@@ -55,11 +59,31 @@ function wheelScenario(){
  return {chart,binding,target};
 }
 const live=wheelScenario();
+let pinchChanges=0,pinchPrepares=0,pinchPredictions=0;
+function preparePinch(){
+ const session=track('pinch session '+(++pinchPrepares),prepareViewportLayout(wheelSpec));
+ return track('pinch predictor '+pinchPrepares,viewport=>{pinchPredictions++;return session.preview(viewport).navigation.x.range;});
+}
+function pinchScenario(){
+ const chart=createChartEngine(wheelSpec,{render(){},destroy(){}}),target=new Target();
+ const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,pinch:true,preparePinchRange:preparePinch,onChange(){pinchChanges++;}});
+ function send(type,id,x){
+  const event={pointerId:id,pointerType:'touch',isPrimary:id===1,button:0,clientX:x,clientY:120,cancelable:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};
+  target.listeners.get(type)(event);return event;
+ }
+ send('pointerdown',1,220);send('pointerdown',2,260);
+ for(const x of [300,340,380])assert.equal(send('pointermove',2,x).defaultPrevented,true);
+ assert.equal(pinchChanges,3);assert.equal(pinchPrepares,3);assert.ok(pinchPredictions>=3);assert.equal(target.captured.size,2);
+ return {chart,binding,target};
+}
+const activePinch=pinchScenario();
 for(let i=0;i<16;i++){await new Promise(resolve=>setImmediate(resolve));globalThis.gc();}
 await new Promise(resolve=>setImmediate(resolve));
 const retained=references.filter(({ref})=>ref.deref()!==undefined).map(({name})=>name);
 for(const {prepared,window,expected} of handles)assert.deepEqual(prepared.preview(window),expected);
 assert.equal(live.chart.getFrame().width,wheelSpec.width);assert.ok(live.target.listeners.has('wheel'));
+assert.equal(activePinch.target.captured.size,2);assert.equal(activePinch.chart.getFrame().width,wheelSpec.width);
+activePinch.binding.destroy();activePinch.chart.destroy();assert.equal(activePinch.target.captured.size,0);
 live.binding.destroy();live.chart.destroy();
-console.log('PLOTJS_LAYOUT_RELEASE '+JSON.stringify({node:process.version,retainedPreparedHandles:handles.length,liveBindingDuringCollection:true,gestures:changes,preparations,predictions,tracked:references.length,retained,allCollected:retained.length===0}));
+console.log('PLOTJS_LAYOUT_RELEASE '+JSON.stringify({node:process.version,retainedPreparedHandles:handles.length,liveBindingDuringCollection:true,gestures:changes,preparations,predictions,pinchGestures:pinchChanges,pinchPrepares,pinchPredictions,tracked:references.length,retained,allCollected:retained.length===0}));
 assert.deepEqual(retained,[]);

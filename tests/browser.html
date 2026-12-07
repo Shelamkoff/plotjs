@@ -287,6 +287,39 @@ try {
   dragBinding.destroy();dragCanvas.destroy();dragSvg.destroy();
   delete canvas.setPointerCapture;delete canvas.hasPointerCapture;delete canvas.releasePointerCapture;
  }
+ // Two-touch synthetic PointerEvents exercise the real DOM binding and
+ // both renderers. Only capture is stubbed; no trusted device gesture.
+ let pinchSpec={...anchoredSpec,width:600,height:400};
+ const pinchCanvas=createChart(canvas,pinchSpec,{pixelRatio:2}),pinchSvg=createSvgChart(svg,pinchSpec);
+ const pinchOld=pinchCanvas.getScene(),pinchCenter=Math.round(pinchOld.xScale.map(4)),pinchValue=pinchOld.xScale.invert(pinchCenter),pinchY=Math.round(pinchOld.plot.y+pinchOld.plot.height/2);
+ const pinchCapture=new Set();
+ canvas.setPointerCapture=id=>pinchCapture.add(id);canvas.hasPointerCapture=id=>pinchCapture.has(id);canvas.releasePointerCapture=id=>pinchCapture.delete(id);
+ let pinchChanges=0,pinchPrepares=0,pinchPredictions=0;
+ const pinchBinding=attachViewportNavigation(pinchCanvas,canvas,{pinch:true,mapPointer:p=>p,
+  preparePinchRange:()=>{pinchPrepares++;const p=prepareViewportLayout(pinchSpec);return viewport=>{pinchPredictions++;return p.preview(viewport).navigation.x.range;};},
+  onChange:request=>{pinchChanges++;check(request.reason==='pinch'&&request.pinch?.converged,'Pinch convergence');
+   pinchSpec={...pinchSpec,xAxis:{...pinchSpec.xAxis,viewport:request.viewport}};pinchCanvas.update(pinchSpec);pinchSvg.update(pinchSpec);}
+ });
+ function sendPinch(type,id,x){
+  const event=new PointerEvent(type,{pointerId:id,pointerType:'touch',isPrimary:id===81,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:pinchY,cancelable:true});
+  canvas.dispatchEvent(event);return event;
+ }
+ try{
+  sendPinch('pointerdown',81,pinchCenter-20);sendPinch('pointerdown',82,pinchCenter+20);
+  check(pinchCapture.size===2&&pinchPrepares===0,'Two touch capture');
+  check(sendPinch('pointermove',82,pinchCenter+60).defaultPrevented,'Corrected pinch event');
+  const moved=pinchCanvas.getScene();
+  check(pinchChanges===1&&pinchPrepares===1&&pinchPredictions>=1&&pinchPredictions<=6,'One pinch publication');
+  check(JSON.stringify(moved.plot)!==JSON.stringify(pinchOld.plot),'Pinch changed automatic insets');
+  check(Math.abs(moved.xScale.map(pinchValue)-pinchCenter-20)<=.25,'Pinch midpoint after inset change');
+  check(Math.abs(moved.navigation.x.domain[1]-moved.navigation.x.domain[0]-5)<1e-10,'Pinch preserves requested domain magnification');
+  check(JSON.stringify(moved.navigation)===JSON.stringify(pinchSvg.getScene().navigation),'Pinch Canvas/SVG parity');
+  sendPinch('pointerup',82,pinchCenter+60);check(pinchCapture.size===1&&pinchCapture.has(81),'Pinch retains surviving contact');
+  sendPinch('pointercancel',81,pinchCenter-20);check(pinchCapture.size===0,'Pinch cleanup');
+ }finally{
+  pinchBinding.destroy();pinchCanvas.destroy();pinchSvg.destroy();
+  delete canvas.setPointerCapture;delete canvas.hasPointerCapture;delete canvas.releasePointerCapture;
+ }
  // Both real adapters receive the same reduced source geometry and pick the original peak.
  const sampledConfig={width:400,height:240,hitTesting:true,series:[{id:'sampled',kind:'line',data:new ColumnarData({x:Float64Array.of(0,1,2,3,4),y:Float64Array.of(0,1,20,1,0)}),sampling:{algorithm:'lttb',maxPointsPerSegment:3}}]};
  const sampledCanvas=createChart(canvas,sampledConfig),sampledSvg=createSvgChart(svg,sampledConfig);

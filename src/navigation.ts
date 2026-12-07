@@ -2,17 +2,19 @@ import type {Chart,ChartFrame} from './engine.js';
 import type {ChartTarget,PointerMapper,Position} from './pointer.js';
 import type {Bounds} from './scales.js';
 import {mapClientPoint} from './pointer.js';
-import {panViewport,solveViewportPan,solveViewportZoom,zoomViewportAt} from './viewport.js';
-import type {ViewportPanResult,ViewportZoomResult} from './viewport.js';
+import {panViewport,solveViewportPan,solveViewportPinch,solveViewportZoom,zoomViewportAt} from './viewport.js';
+import type {ViewportPanResult,ViewportPinchResult,ViewportZoomResult} from './viewport.js';
 
 export interface DomBinding {destroy():void}
 type LifecycleChart=Pick<Chart,'getFrame'|'on'>;
-export interface ViewportRequest {readonly reason:'wheel'|'pan';readonly viewport:Bounds;readonly frame:ChartFrame;readonly zoom?:ViewportZoomResult;readonly pan?:ViewportPanResult}
+export interface ViewportRequest {readonly reason:'wheel'|'pan'|'pinch';readonly viewport:Bounds;readonly frame:ChartFrame;readonly zoom?:ViewportZoomResult;readonly pan?:ViewportPanResult;readonly pinch?:ViewportPinchResult}
 export interface ViewportNavigationOptions {
   readonly onChange:(request:ViewportRequest)=>void;
   readonly mapPointer?:PointerMapper;
   readonly wheel?:boolean;
   readonly pan?:boolean;
+  /** Opt-in two-touch logical-X navigation (default false). */
+  readonly pinch?:boolean;
   /** Exponential zoom sensitivity per wheel pixel; positive and finite. */
   readonly wheelSensitivity?:number;
   /** Predict the exact next logical-X range for a proposed viewport.
@@ -26,6 +28,11 @@ export interface ViewportNavigationOptions {
   /** Create a predictor lazily for each changed pointer move; mutually
    * exclusive with previewPanRange. Undefined cancels the proposal. */
   readonly preparePanRange?:(frame:ChartFrame)=>((viewport:Bounds)=>Bounds|undefined)|undefined;
+  /** Optional synchronous final-range prediction for pinch moves. */
+  readonly previewPinchRange?:(viewport:Bounds,frame:ChartFrame)=>Bounds|undefined;
+  /** Lazy predictor per changed pinch move; mutually exclusive with
+   * previewPinchRange. Undefined cancels the proposal. */
+  readonly preparePinchRange?:(frame:ChartFrame)=>((viewport:Bounds)=>Bounds|undefined)|undefined;
 }
 function cleanupAll(cleanups:(()=>void)[],message:string):void {
   const errors:unknown[]=[];
@@ -39,32 +46,53 @@ function rethrowSetup(error:unknown,destroy:()=>void):never {
 function inside(p:Position,frame:ChartFrame):boolean {
   const r=frame.plot;return p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height;
 }
-interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange'];readonly prepareZoomRange:ViewportNavigationOptions['prepareZoomRange'];readonly previewPanRange:ViewportNavigationOptions['previewPanRange'];readonly preparePanRange:ViewportNavigationOptions['preparePanRange']}
+interface NavigationOwner {readonly chart:LifecycleChart;readonly target:ChartTarget;readonly mapper:PointerMapper;readonly onChange:ViewportNavigationOptions['onChange'];readonly sensitivity:number;readonly previewZoomRange:ViewportNavigationOptions['previewZoomRange'];readonly prepareZoomRange:ViewportNavigationOptions['prepareZoomRange'];readonly previewPanRange:ViewportNavigationOptions['previewPanRange'];readonly preparePanRange:ViewportNavigationOptions['preparePanRange'];readonly previewPinchRange:ViewportNavigationOptions['previewPinchRange'];readonly preparePinchRange:ViewportNavigationOptions['preparePinchRange']}
+interface Contact {readonly id:number;readonly touch:boolean;last:Position;current:Position}
+interface PointerGesture {readonly first:Contact;readonly second:Contact|undefined}
+function contacts(gesture:PointerGesture):readonly Contact[] {return gesture.second===undefined?[gesture.first]:[gesture.first,gesture.second];}
+function contactFor(gesture:PointerGesture|undefined,id:number):Contact|undefined {
+  if(gesture===undefined)return undefined;
+  return gesture.first.id===id?gesture.first:gesture.second?.id===id?gesture.second:undefined;
+}
+function rebase(gesture:PointerGesture):void {for(const contact of contacts(gesture))contact.last=contact.current;}
+const MIN_PINCH_DISTANCE=1;
+function pinchDistance(a:Position,b:Position):number {return Math.hypot(a.x-b.x,a.y-b.y);}
+function midpoint(a:number,b:number):number {return a/2+b/2;}
 /** Controlled logical-X navigation. The caller owns the next spec and its application. */
 export function attachViewportNavigation(chart:LifecycleChart,target:ChartTarget,options:ViewportNavigationOptions):DomBinding {
-  const wheel=options.wheel??true,pan=options.pan??true,sensitivity=options.wheelSensitivity??.002;
+  const wheel=options.wheel??true,pan=options.pan??true,pinch=options.pinch===undefined?false:options.pinch,sensitivity=options.wheelSensitivity??.002;
   const onChange=options.onChange,mapper=options.mapPointer??((p,f,t)=>mapClientPoint(t,f,p));
-  if(typeof wheel!=='boolean'||typeof pan!=='boolean'||typeof mapper!=='function'||typeof onChange!=='function'||!Number.isFinite(sensitivity)||sensitivity<=0)throw new TypeError('Invalid viewport navigation options');
+  if(typeof wheel!=='boolean'||typeof pan!=='boolean'||typeof pinch!=='boolean'||typeof mapper!=='function'||typeof onChange!=='function'||!Number.isFinite(sensitivity)||sensitivity<=0)throw new TypeError('Invalid viewport navigation options');
   const preview=options.previewZoomRange,prepare=options.prepareZoomRange;
   if(preview!==undefined&&typeof preview!=='function'||prepare!==undefined&&typeof prepare!=='function')throw new TypeError('Invalid zoom range preview');
   if(preview!==undefined&&prepare!==undefined)throw new TypeError('Choose either a prepared or direct zoom range preview');
   const panPreview=options.previewPanRange,panPrepare=options.preparePanRange;
   if(panPreview!==undefined&&typeof panPreview!=='function'||panPrepare!==undefined&&typeof panPrepare!=='function')throw new TypeError('Invalid pan range preview');
   if(panPreview!==undefined&&panPrepare!==undefined)throw new TypeError('Choose either a prepared or direct pan range preview');
+  const pinchPreview=options.previewPinchRange,pinchPrepare=options.preparePinchRange;
+  if(pinchPreview!==undefined&&typeof pinchPreview!=='function'||pinchPrepare!==undefined&&typeof pinchPrepare!=='function')throw new TypeError('Invalid pinch range preview');
+  if(pinchPreview!==undefined&&pinchPrepare!==undefined)throw new TypeError('Choose either a prepared or direct pinch range preview');
   if(!chart.getFrame().navigation)throw new TypeError('Viewport navigation requires a Cartesian chart');
   const previewZoomRange=preview===undefined?undefined:Function.prototype.bind.call(preview,options) as NonNullable<ViewportNavigationOptions['previewZoomRange']>;
   const prepareZoomRange=prepare===undefined?undefined:Function.prototype.bind.call(prepare,options) as NonNullable<ViewportNavigationOptions['prepareZoomRange']>;
   const previewPanRange=panPreview===undefined?undefined:Function.prototype.bind.call(panPreview,options) as NonNullable<ViewportNavigationOptions['previewPanRange']>;
   const preparePanRange=panPrepare===undefined?undefined:Function.prototype.bind.call(panPrepare,options) as NonNullable<ViewportNavigationOptions['preparePanRange']>;
-  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange,prepareZoomRange,previewPanRange,preparePanRange},wheel,pan);
+  const previewPinchRange=pinchPreview===undefined?undefined:Function.prototype.bind.call(pinchPreview,options) as NonNullable<ViewportNavigationOptions['previewPinchRange']>;
+  const preparePinchRange=pinchPrepare===undefined?undefined:Function.prototype.bind.call(pinchPrepare,options) as NonNullable<ViewportNavigationOptions['preparePinchRange']>;
+  return bindNavigation({chart,target,mapper,onChange,sensitivity,previewZoomRange,prepareZoomRange,previewPanRange,preparePanRange,previewPinchRange,preparePinchRange},wheel,pan,pinch);
 }
-function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean):DomBinding {
+function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolean,pinch:boolean):DomBinding {
   const cleanups:(()=>void)[]=[];
-  let publishing=false,previewing=false,revision=0;
-  let drag:{id:number;last:Position}|undefined;
-  function endDrag(target:ChartTarget):void {
-    const old=drag;drag=undefined;
-    if(old&&target.hasPointerCapture(old.id))target.releasePointerCapture(old.id);
+  let publishing=false,previewing=false,captureBusy=false,revision=0;
+  let gesture:PointerGesture|undefined;
+  function releaseContacts(target:ChartTarget,items:readonly Contact[]):void {
+    const before=captureBusy;captureBusy=true;
+    try{cleanupAll(items.map(({id})=>()=>{if(target.hasPointerCapture(id))target.releasePointerCapture(id);}), 'Pointer capture cleanup failed');}
+    finally{captureBusy=before;}
+  }
+  function endGesture(target:ChartTarget):void {
+    const old=gesture;gesture=undefined;
+    if(old)releaseContacts(target,contacts(old));
   }
   function position(owned:NavigationOwner,client:Position,frame:ChartFrame):Position|undefined {
     const p=owned.mapper(Object.freeze({...client}),frame,owned.target);
@@ -76,7 +104,7 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   function along(p:Position,frame:ChartFrame):number{return frame.navigation!.orientation==='horizontal'?p.y:p.x;}
   /** Prediction is not publication: an external update during a pan
    * preview cancels capture, while an accepted onChange may keep it. */
-  function withRangePreview<T>(owned:NavigationOwner,frame:ChartFrame,token:number,reason:'zoom'|'pan',valid:()=>boolean,
+  function withRangePreview<T>(owned:NavigationOwner,frame:ChartFrame,token:number,reason:'zoom'|'pan'|'pinch',valid:()=>boolean,
     preview:ViewportNavigationOptions['previewZoomRange'],prepare:ViewportNavigationOptions['prepareZoomRange'],
     solve:(predict:(viewport:Bounds)=>Bounds|undefined)=>T):T {
     let prepared:((viewport:Bounds)=>Bounds|undefined)|undefined;
@@ -94,7 +122,7 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
       });
     }finally{previewing=false;}
   }
-  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event,details?:Pick<ViewportRequest,'zoom'|'pan'>):void {
+  function publish(owned:NavigationOwner,reason:ViewportRequest['reason'],viewport:Bounds,frame:ChartFrame,event:Event,details?:Pick<ViewportRequest,'zoom'|'pan'|'pinch'>):void {
     const domain=frame.navigation!.x.domain;
     if(viewport[0]===domain[0]&&viewport[1]===domain[1])return;
     if(event.cancelable)event.preventDefault();
@@ -103,7 +131,7 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function onWheel(e:Event):void {
     const event=e as WheelEvent,owned=owner;
-    if(!owned||publishing||previewing||drag||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
+    if(!owned||publishing||previewing||captureBusy||gesture||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis)return;
     const token=++revision,p=position(owned,{x:event.clientX,y:event.clientY},frame);
     if(!p||!current(owned,frame,token)||!inside(p,frame))return;
@@ -123,68 +151,128 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     publish(owned,'wheel',zoomViewportAt(axis,factor,anchor,nextAnchor),frame,event);
   }
   function onDown(e:Event):void {
-    const event=e as PointerEvent,owned=owner;
-    if(!owned||publishing||previewing||drag||event.defaultPrevented||event.isPrimary===false||event.button!==0||!Number.isInteger(event.pointerId))return;
+    const event=e as PointerEvent,owned=owner,old=gesture;
+    if(!owned||publishing||previewing||captureBusy||event.defaultPrevented||event.button!==0||!Number.isInteger(event.pointerId))return;
+    const touch=event.pointerType==='touch';
+    if(old){
+      // A second touch is deliberately allowed to be nonprimary. Never
+      // mix mouse/pen with touch or acquire a third pointer.
+      if(!pinch||!touch||!old.first.touch||old.second!==undefined||old.first.id===event.pointerId)return;
+    }else if(event.isPrimary===false||(!pan&&!(pinch&&touch)))return;
     const frame=owned.chart.getFrame();if(!frame.navigation)return;
     const token=++revision,client={x:event.clientX,y:event.clientY},p=position(owned,client,frame);
-    if(!p||!current(owned,frame,token)||!inside(p,frame))return;
-    const target=owned.target,id=event.pointerId,candidate={id,last:client};
-    drag=candidate;
+    if(!p||!current(owned,frame,token)||gesture!==old||!inside(p,frame))return;
+    const target=owned.target,id=event.pointerId,contact:Contact={id,touch,last:client,current:client};
+    const candidate:PointerGesture=old?{first:{...old.first,last:old.first.current},second:contact}:{first:contact,second:undefined};
+    gesture=candidate;
     function releaseStale():void {
-      if(drag===candidate)endDrag(target);
-      else if(drag?.id!==id&&target.hasPointerCapture(id))target.releasePointerCapture(id);
+      if(gesture===candidate)endGesture(target);
+      else if(contactFor(gesture,id)===undefined)releaseContacts(target,[contact]);
     }
-    try{target.setPointerCapture(id);}catch(error){
+    captureBusy=true;
+    try{
+      target.setPointerCapture(id);
+      // A host may update/destroy/cancel before acquisition returns.
+      if(gesture!==candidate||!current(owned,frame,token)){releaseStale();return;}
+    }catch(error){
       try{releaseStale();}catch(cleanup){throw new AggregateError([error,cleanup],'Pointer capture and cleanup failed');}
       throw error;
-    }
-    // A custom host may reenter while setting capture. A stale down
-    // event cannot leave capture attached after destruction or an update.
-    if(drag!==candidate||!current(owned,frame,token)){
-      releaseStale();return;
-    }
+    }finally{captureBusy=false;}
     if(event.cancelable)event.preventDefault();
   }
+  function onPinchMove(owned:NavigationOwner,old:PointerGesture,moved:Contact,client:Position,frame:ChartFrame,token:number,event:PointerEvent):void {
+    const axis=frame.navigation!.x,second=old.second!;
+    const valid=()=>current(owned,frame,token)&&gesture===old;
+    function map(clientPoint:Position):Position|undefined {
+      if(!valid())return undefined;
+      const p=position(owned,clientPoint,frame);
+      return p&&valid()?p:undefined;
+    }
+    const a=map(old.first.last);if(!a)return;
+    const b=map(second.last);if(!b)return;
+    const c=map(moved===old.first?client:old.first.current);if(!c)return;
+    const d=map(moved===second?client:second.current);if(!d)return;
+    // Keep observed contacts even when the candidate is cancelled. Their
+    // accepted baselines remain unchanged until successful evaluation.
+    moved.current=client;
+    const before=pinchDistance(a,b),after=pinchDistance(c,d);
+    if(!Number.isFinite(before)||!Number.isFinite(after)||before<MIN_PINCH_DISTANCE||after<MIN_PINCH_DISTANCE){rebase(old);return;}
+    const sourcePosition=midpoint(along(a,frame),along(b,frame)),targetPosition=midpoint(along(c,frame),along(d,frame));
+    const factor=Math.max(Math.exp(-4),Math.min(Math.exp(4),after/before));
+    if(factor===1&&sourcePosition===targetPosition){rebase(old);return;}
+    const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
+    const start=horizontal?plot.y:plot.x,span=horizontal?plot.height:plot.width,nextRange:Bounds=[start,start+span];
+    const preview=owned.previewPinchRange,prepare=owned.preparePinchRange;
+    const solve=(predict:(viewport:Bounds)=>Bounds|undefined)=>solveViewportPinch(axis,factor,{sourcePosition,targetPosition,nextRange,previewRange:predict});
+    const result=preview!==undefined||prepare!==undefined
+      ?withRangePreview(owned,frame,token,'pinch',()=>gesture===old,preview,prepare,solve)
+      :solve(()=>nextRange);
+    if(result===undefined||!valid())return;
+    rebase(old);
+    publish(owned,'pinch',result.viewport,frame,event,{pinch:result});
+  }
   function onMove(e:Event):void {
-    const event=e as PointerEvent,old=drag,owned=owner;
-    if(!owned||publishing||previewing||!old||event.pointerId!==old.id)return;
-    const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endDrag(owned.target);return;}
-    const token=++revision,client={x:event.clientX,y:event.clientY},before=position(owned,old.last,frame);
-    if(!before||!current(owned,frame,token)||drag!==old)return;
+    const event=e as PointerEvent,old=gesture,owned=owner;
+    if(!owned||publishing||previewing||captureBusy||!old)return;
+    const moved=contactFor(old,event.pointerId);if(!moved)return;
+    const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endGesture(owned.target);return;}
+    const token=++revision,client={x:event.clientX,y:event.clientY};
+    if(old.second){onPinchMove(owned,old,moved,client,frame,token,event);return;}
+    const before=position(owned,moved.last,frame);
+    if(!before||!current(owned,frame,token)||gesture!==old)return;
     const after=position(owned,client,frame);
-    if(!after||!current(owned,frame,token)||drag!==old)return;
+    if(!after||!current(owned,frame,token)||gesture!==old)return;
+    moved.current=client;
+    if(!pan){moved.last=client;return;}
     const sourcePosition=along(before,frame),targetPosition=along(after,frame);
     const delta=(sourcePosition-targetPosition)/(axis.range[1]-axis.range[0]);
     if(!Number.isFinite(delta))return;
     const preview=owned.previewPanRange,prepare=owned.preparePanRange;
     if(preview!==undefined||prepare!==undefined){
-      if(delta===0){old.last=client;return;}
+      if(delta===0){moved.last=client;return;}
       const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
       const start=horizontal?plot.y:plot.x,span=horizontal?plot.height:plot.width;
-      const pan=withRangePreview(owned,frame,token,'pan',()=>drag===old,preview,prepare,predict=>
+      const result=withRangePreview(owned,frame,token,'pan',()=>gesture===old,preview,prepare,predict=>
         solveViewportPan(axis,{sourcePosition,targetPosition,nextRange:[start,start+span],previewRange:predict}));
-      if(pan===undefined||!current(owned,frame,token)||drag!==old)return;
-      old.last=client;
-      publish(owned,'pan',pan.viewport,frame,event,{pan});
+      if(result===undefined||!current(owned,frame,token)||gesture!==old)return;
+      moved.last=client;
+      publish(owned,'pan',result.viewport,frame,event,{pan:result});
       return;
     }
-    old.last=client;
+    moved.last=client;
     publish(owned,'pan',panViewport(axis,delta),frame,event);
   }
-  function onEnd(e:Event):void {if(owner&&drag?.id===(e as PointerEvent).pointerId){revision++;endDrag(owner.target);}}
+  function onUp(e:Event):void {
+    const owned=owner,old=gesture;
+    if(!owned||!old)return;
+    const ended=contactFor(old,(e as PointerEvent).pointerId);if(!ended)return;
+    revision++;
+    if(old.second===undefined||previewing||captureBusy){endGesture(owned.target);return;}
+    const remaining=ended===old.first?old.second:old.first;
+    // Remove the released contact before host cleanup: a synchronous
+    // lostpointercapture for it is now stale. Rebase the survivor.
+    gesture={first:{...remaining,last:remaining.current},second:undefined};
+    try{releaseContacts(owned.target,[ended]);}catch(error){
+      try{endGesture(owned.target);}catch(cleanup){throw new AggregateError([error,cleanup],'Pointer transition cleanup failed');}
+      throw error;
+    }
+  }
+  function onCancel(e:Event):void {
+    if(owner&&contactFor(gesture,(e as PointerEvent).pointerId)!==undefined){revision++;endGesture(owner.target);}
+  }
   function destroy():void {
     const owned=owner;if(!owned)return;owner=undefined;revision++;
-    cleanups.unshift(()=>endDrag(owned.target));cleanupAll(cleanups,'Viewport binding cleanup failed');
+    cleanups.unshift(()=>endGesture(owned.target));cleanupAll(cleanups,'Viewport binding cleanup failed');
   }
   function listen(type:string,listener:EventListener,opts?:AddEventListenerOptions):void {
     const target=owner!.target;
     target.addEventListener(type,listener,opts);cleanups.push(()=>target.removeEventListener(type,listener,opts));
   }
   try{
-    cleanups.push(owner!.chart.on('update',()=>{if(owner){revision++;if(!publishing)endDrag(owner.target);}}));
+    cleanups.push(owner!.chart.on('update',()=>{if(owner){revision++;if(!publishing)endGesture(owner.target);}}));
     cleanups.push(owner!.chart.on('destroy',destroy));
     if(wheel)listen('wheel',onWheel,{passive:false});
-    if(pan){listen('pointerdown',onDown);listen('pointermove',onMove);listen('pointerup',onEnd);listen('pointercancel',onEnd);listen('lostpointercapture',onEnd);}
+    if(pan||pinch){listen('pointerdown',onDown);listen('pointermove',onMove);listen('pointerup',onUp);listen('pointercancel',onCancel);listen('lostpointercapture',onCancel);}
   }catch(error){rethrowSetup(error,destroy);}
   return Object.freeze({destroy});
 }

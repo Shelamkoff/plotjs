@@ -759,3 +759,12 @@ Commit 2d4d88089bfb196648e86a89b4a527b5a17f8f32 passed ordinary workflow 4780679
 # Alpha.84 adaptive grid density
 
 See [adaptive tick density](axis-label-layout-contract.md#adaptive-tick-density-alpha84). New tests cover resize, fixed counts, min/maximum density, physical separation after multi-axis reservations, 160 seeded brute-force subset comparisons, extreme domains, named/transposed axes, series padding, prepared previews, adaptive label metric alignment and atomic rejection. Canvas and retained SVG tests check grid path parity and geometry reuse; Chromium exercises actual resize and shared tick arrays. Candidate Check and Layout quality record actual results.
+
+
+# Integrated alpha.84 adaptive grid density
+
+Commit f45d2e2ace86118fca1ceac4d62db33902b7503a passed ordinary workflow 47809700710 on Node 22/24, 676 tests, strict compilation, installed package (50 runtime exports) and Chromium smoke. Layout quality 47809700574 passed both runtimes. Full extended Firefox/WebKit and dedicated adaptive-angle timing workloads were not repeated.
+
+# Alpha.85 two-touch pinch
+
+See [viewport contracts](viewport-contract.md#two-touch-pinch-navigation-alpha85). Tests cover simultaneous midpoint translation and transformed zoom, all four scale types, changing measured insets in both orientations, 800 seeded affine cases, capture transitions/cancellation, stale prediction and acquisition, third/mixed pointer rejection, prepared ownership and synthetic browser PointerEvents with capture stubbed. Check and Layout quality record actual results.

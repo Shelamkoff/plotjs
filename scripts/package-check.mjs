@@ -18,7 +18,7 @@ function run(args,cwd){
  return result.stdout.trim();
 }
 const expected={
- 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','calendarTimeTicks','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','niceLinearTicks','panViewport','pointAt','prepareViewportLayout','previewChartLayout','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','solveViewportPan','solveViewportZoom','sourceCsv','zoomViewport'],
+ 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','calendarTimeTicks','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','niceLinearTicks','panViewport','pointAt','prepareViewportLayout','previewChartLayout','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','solveViewportPan','solveViewportPinch','solveViewportZoom','sourceCsv','zoomViewport'],
  'plotjs/canvas':['createCanvasTextMeasurer','createChart','createRadialChart','renderCanvas'],
  'plotjs/svg':['createChart','createRadialChart','renderSvg'],
  'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','mountSourceTable','observeChartSize']
@@ -69,7 +69,7 @@ try{
  assert.ok(maps>0&&localLinks>0);
  const runtime=`
 import assert from 'node:assert/strict';
-import {LinearScale,RingBuffer,createChartEngine,buildRadialScene,createHitIndex,niceLinearTicks,calendarTimeTicks,previewChartLayout,prepareViewportLayout,solveViewportZoom,solveViewportPan} from 'plotjs';
+import {LinearScale,RingBuffer,createChartEngine,buildRadialScene,createHitIndex,niceLinearTicks,calendarTimeTicks,previewChartLayout,prepareViewportLayout,solveViewportZoom,solveViewportPan,solveViewportPinch} from 'plotjs';
 const expected=${JSON.stringify(expected)};
 for(const [path,names] of Object.entries(expected)){
  const api=await import(path);
@@ -87,6 +87,8 @@ assert.deepEqual(solveViewportZoom(axis,2,{position,nextRange:axis.range,preview
 const panAxis={...axis,domain:[25,75]};
 const pan=solveViewportPan(panAxis,{sourcePosition:position,targetPosition:position+(axis.range[1]-axis.range[0])/4,nextRange:axis.range,previewRange:()=>axis.range});
 assert.deepEqual(pan.viewport,[12.5,62.5]);assert.ok(pan.converged);
+const pinch=solveViewportPinch(panAxis,2,{sourcePosition:position,targetPosition:position+(axis.range[1]-axis.range[0])/4,nextRange:axis.range,previewRange:()=>axis.range});
+assert.deepEqual(pinch.viewport,[31.25,56.25]);assert.ok(pinch.converged);
 const ring=new RingBuffer(2);ring.appendMany([{x:0,y:1},{x:1,y:2},{x:2,y:3}]);
 const data=ring.snapshot();assert.equal(data.at(0).x,1);
 const chart=createChartEngine({width:400,height:300,hitTesting:true,series:[{id:'a',kind:'scatter',data}]},{render(){},destroy(){}});
@@ -120,7 +122,7 @@ const resized:DomBinding=observeChartSize(radialInteractive,root,()=>{});
 import {recordPathTransition} from 'plotjs/dist/path-transition.js';
 `);
  await writeFile(join(consumer,'headless.ts'),`
-import {ColumnarData,LinearScale,RingBuffer,createChartEngine,createFrameUpdater,niceLinearTicks,calendarTimeTicks,previewChartLayout,prepareViewportLayout,solveViewportZoom,solveViewportPan} from 'plotjs';
+import {ColumnarData,LinearScale,RingBuffer,createChartEngine,createFrameUpdater,niceLinearTicks,calendarTimeTicks,previewChartLayout,prepareViewportLayout,solveViewportZoom,solveViewportPan,solveViewportPinch} from 'plotjs';
 import type {ChartSpec,FrameScheduler,Renderer,Scene} from 'plotjs';
 const ring=new RingBuffer(4);ring.append({x:1,y:2});
 const data:ColumnarData=ring.snapshot();
@@ -136,6 +138,7 @@ const layout=previewChartLayout(spec);
 prepareViewportLayout(spec).preview([0,1]);
 solveViewportZoom(layout.navigation.x,2,{position:100,nextRange:layout.navigation.x.range,previewRange:()=>layout.navigation.x.range});
 solveViewportPan(layout.navigation.x,{sourcePosition:100,targetPosition:120,nextRange:layout.navigation.x.range,previewRange:()=>layout.navigation.x.range});
+solveViewportPinch(layout.navigation.x,2,{sourcePosition:100,targetPosition:120,nextRange:layout.navigation.x.range,previewRange:()=>layout.navigation.x.range});
 `);
  const flags=['--noEmit','--strict','--noUncheckedIndexedAccess','--exactOptionalPropertyTypes','--verbatimModuleSyntax','--target','ES2022'];
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM','types.test.ts'],consumer);
