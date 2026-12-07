@@ -313,6 +313,33 @@ const mutants=[
     "tests": [
       "hit-geometry-precision.test.mjs"
     ]
+  },
+  {
+    "id": "sector-ray-side",
+    "path": "src/hit.ts",
+    "before": "if(v===0)return Math.sign(u)*compareCoordinate(y,cy);",
+    "after": "if(v===0)return 0;",
+    "tests": [
+      "sector-hit-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "sector-edge-clamp",
+    "path": "src/affine-fallback.ts",
+    "before": "if(subtract(dot,multiply(norm,lo)).n<=0n)edge=lo;",
+    "after": "if(subtract(dot,multiply(norm,lo)).n<=0n)edge={n:0n,e:0};",
+    "tests": [
+      "sector-hit-precision.test.mjs"
+    ]
+  },
+  {
+    "id": "sector-edge-recovery",
+    "path": "src/hit.ts",
+    "before": "return exactSectorEdgeGap(x,y,g.x,g.y,u,v,g.innerRadius,g.outerRadius);",
+    "after": "return Math.hypot(dx,dy);",
+    "tests": [
+      "sector-hit-precision.test.mjs"
+    ]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

@@ -834,3 +834,12 @@ See [datum-picking precision](interaction-contract.md#exceptional-primitive-dist
 
 
 The initial alpha.92 candidate passed the independent primitive arithmetic oracles but exposed three stale or platform-specific test expectations: an old circle-overflow rounded value, a rectangle reference using the rounded far edge as the exact endpoint, and an annular fixture assuming one particular V8 hypot rounding. The follow-up test commit uses an independently rounded overflow reference, a separate exact integer-lattice rectangle oracle and a host-independent annular residual check. No implementation relaxation is made to pass these tests.
+
+
+# Integrated alpha.92 primitive distance precision
+
+Commit f7fa51a4a06eae1aa43703d9716653639904c752 passed Check 47851263775 (738 tests), Extended quality 47851263719 (30 jobs and 34 targeted mutants). The independent exceptional-distance oracle checked 12,014 radial cases and 9,000 rectangle gaps bitwise on both runtimes. Layout quality did not trigger.
+
+# Alpha.93 sector angular and radial-edge precision
+
+See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93). New regressions cover rounded atan2 boundary displacement, wrap seams and major intervals, finite distance after overflowing center subtraction, finite radial segment endpoints, exact observed ray predicates and segment rounding, narrow sweeps and generated radial scene/index parity. The Fraction/Decimal oracle independently verifies exact determinant signs and finite-segment rounding on selected binary64 operands; three targeted mutations test angular classification, segment clamping and exceptional recovery. CI records actual results.

@@ -1,5 +1,5 @@
 import {pointAt,columnarSummary} from './data.js';
-import {exactRadialGap,exactRectGap} from './affine-fallback.js';
+import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap} from './affine-fallback.js';
 import {arrayHits,HitList} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import type {ColumnarData,DataRun} from './data.js';
@@ -59,7 +59,63 @@ function bounds(g:HitGeometry):Box {
   return [g.x-r,g.y-r,g.x+r,g.y+r];
 }
 const TAU=2*Math.PI,MIN_NORMAL=2**-1022,NEAR_BOUNDARY=2**-26;
-function normalizedAngle(a:number):number {const r=a%TAU;return r<0?r+TAU:r;}
+type Direction=readonly [number,number];
+/** The angle domain already uses the binary64 TAU period. Canonical
+ * cardinal rays keep its seams and shared half-circle edges closed;
+ * all other directions use the observed reduced-angle sin/cos. */
+function sectorRay(angle:number):Direction {
+  const a=angle%TAU;
+  if(a===0)return [1,0];
+  if(a===Math.PI/2)return [0,1];
+  if(a===Math.PI)return [-1,0];
+  if(a===3*Math.PI/2)return [0,-1];
+  return [Math.cos(a),Math.sin(a)];
+}
+function compareCoordinate(a:number,b:number):-1|0|1{return a<b?-1:a>b?1:0;}
+function raySide(x:number,y:number,cx:number,cy:number,ray:Direction,dx=x-cx,dy=y-cy):number {
+  const [u,v]=ray;
+  // Cardinal directions need no products, angle normalization or
+  // subtraction, even when the displacement itself overflows.
+  if(v===0)return Math.sign(u)*compareCoordinate(y,cy);
+  if(u===0)return -Math.sign(v)*compareCoordinate(x,cx);
+  const left=u*dy,right=v*dx,cross=left-right,bound=Math.abs(left)+Math.abs(right);
+  // Conservative error filter: finite normal product sum and ample
+  // separation relative to rounding of the differences and products.
+  if(Number.isFinite(bound)&&bound>=MIN_NORMAL&&Math.abs(cross)>bound*2**-40)return Math.sign(cross);
+  return exactRaySide(x,y,cx,cy,u,v);
+}
+function onForwardRay(x:number,y:number,cx:number,cy:number,ray:Direction):boolean {
+  const [u,v]=ray;
+  return u!==0?compareCoordinate(x,cx)*Math.sign(u)>=0:compareCoordinate(y,cy)*Math.sign(v)>=0;
+}
+function sectorContainsAngle(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>,start:Direction,end:Direction,dx:number,dy:number):boolean {
+  const first=raySide(x,y,g.x,g.y,start,dx,dy);
+  const last=raySide(x,y,g.x,g.y,end,dx,dy);
+  if(start[0]===end[0]&&start[1]===end[1]){
+    // Rounded endpoints can coincide for a nearly full revolution.
+    // A collapsed minor interval is one forward ray, not two antipodal rays.
+    return g.sweep>Math.PI||(first===0&&onForwardRay(x,y,g.x,g.y,start));
+  }
+  // Near a half-circle, the rounded end angle may move to either
+  // side of the antipodal ray. Use the actual observed directions.
+  // Very small or almost complete sweeps keep their minor/major intent.
+  const major=g.sweep<=Math.PI/2?false:g.sweep>=3*Math.PI/2?true:
+    raySide(end[0],end[1],0,0,start)<0;
+  return major?first>=0||last<=0:first>=0&&last<=0;
+}
+function sectorEdgeDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>,ray:Direction,dx:number,dy:number):number {
+  const [u,v]=ray,scale=Math.max(Math.abs(dx),Math.abs(dy),g.outerRadius);
+  if(Number.isFinite(scale)&&scale>=MIN_NORMAL){
+    const sx=dx/scale,sy=dy/scale,norm=u*u+v*v;
+    const t=Math.max(g.innerRadius/scale,Math.min(g.outerRadius/scale,(sx*u+sy*v)/norm));
+    const gap=Math.hypot(sx-t*u,sy-t*v),d=gap*scale;
+    // Near a segment, subtraction of projected components can erase
+    // a strictly positive gap. Recover also from scaled underflow and
+    // overflowing displacements/outputs.
+    if(gap>NEAR_BOUNDARY&&Number.isFinite(d)&&d>=MIN_NORMAL)return d;
+  }
+  return exactSectorEdgeGap(x,y,g.x,g.y,u,v,g.innerRadius,g.outerRadius);
+}
 /** FastTwoSum residual of a finite rounded sum. Used only when a
  * rounded shape boundary is indistinguishable from a query/clip edge. */
 function sumResidual(a:number,b:number,sum:number):number {
@@ -99,19 +155,12 @@ function rectGap(position:number,origin:number,extent:number):number {
 function sectorDistance(x:number,y:number,g:Extract<HitGeometry,{kind:'sector'}>):number {
   const dx=x-g.x,dy=y-g.y,d=Math.hypot(dx,dy);
   if(d===0)return g.innerRadius;
-  const angle=normalizedAngle(Math.atan2(dy,dx)-normalizedAngle(g.startAngle));
-  if(g.sweep===TAU||angle<=g.sweep){
+  const start=g.sweep===TAU?undefined:sectorRay(g.startAngle),end=start===undefined?undefined:sectorRay(g.startAngle+g.sweep);
+  if(start===undefined||sectorContainsAngle(x,y,g,start,end!,dx,dy)){
     const outer=radialGap(x,y,g.x,g.y,g.outerRadius,d,false);
     return outer>0||g.innerRadius===0?outer:radialGap(x,y,g.x,g.y,g.innerRadius,d,true);
   }
-  // Closest point on either finite radial edge (including its two endpoints).
-  function edge(a:number):number {
-    const u=Math.cos(a),v=Math.sin(a),scale=Math.max(Math.abs(dx),Math.abs(dy),g.outerRadius);
-    const sx=dx/scale,sy=dy/scale;
-    const t=Math.max(g.innerRadius/scale,Math.min(g.outerRadius/scale,sx*u+sy*v));
-    return Math.hypot(sx-t*u,sy-t*v)*scale;
-  }
-  return Math.min(edge(g.startAngle),edge(g.startAngle+g.sweep));
+  return Math.min(sectorEdgeDistance(x,y,g,start,dx,dy),sectorEdgeDistance(x,y,g,end!,dx,dy));
 }
 function distance(x:number,y:number,g:HitGeometry):number {
   switch(g.kind){

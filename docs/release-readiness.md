@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.92, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.93, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -118,6 +118,10 @@ Logarithmic exterior projection starts from the adjacent visible edge and recove
 
 Exceptional disk and radial-band distance recovery distinguishes exact containment from a rounded zero and verifies final positive radial-gap rounding. Rectangle far-edge and bounding-box contact recover exact coordinate/extent arithmetic. All hit index paths share the predicates; angular edge and renderer precision remain approximate. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).
 
+## Alpha.93 changes
+
+Sector picking uses robust ray-side admission and finite-segment distance recovery, including overflow and subnormal gaps. Exact predicates and square-root rounding apply to observed finite direction operands; no exact transcendental or raster claim. See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93).
+
 ## Latest fully extended candidate
 
-Alpha.91 (568c4999f711c300256950c41f2fd104b83f87a7) passed the full 29-job extended matrix, 730 ordinary tests on Node 22/24 and Layout quality. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.92 (f7fa51a4a06eae1aa43703d9716653639904c752) passed the full 30-job extended matrix and 738 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

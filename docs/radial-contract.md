@@ -12,3 +12,6 @@ Verification: strict build and existing regressions, deterministic step coordina
 
 
 Alpha.92 improves radial band hit distance (after angular admission) and clipped bounding-box equality using the [datum-picking precision contract](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92). Sector angle and exterior radial-edge calculations retain their preceding trigonometric approximation; no change to sector generation or rendering.
+
+
+Alpha.93 replaces angular picking's rounded atan2 subtraction with oriented reduced-angle ray predicates and a bounded exact fallback for finite radial-edge distance. Cardinal directions share the binary64 TAU seam. Noncardinal sin/cos remain approximate, and native arc rendering and source sector generation are unchanged. See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93).

@@ -117,3 +117,6 @@ Alpha.91 precision audit: relative-edge exterior log projection, exact affine re
 
 
 Alpha.92 geometry audit: exact side and verified binary64 radial-gap rounding near disk/annulus boundaries, exact small rectangle far-edge gaps, and rejection of rounded-only bounding-box contact in all spatial index variants. Preserve existing primitive picking, clipping and ordinary arithmetic semantics away from exceptional conditions. See [datum-picking precision](interaction-contract.md#exceptional-primitive-distance-and-clipping-precision-alpha92).
+
+
+Alpha.93 geometry audit: robust oriented sector ray predicates, canonical cardinal seams, finite radial segment projection and exact exceptional squared-distance rounding. The existing radial-band distance, source ordering, renderers and hit-grid contracts remain in place. Noncardinal trigonometric approximation remains. See [sector picking precision](interaction-contract.md#sector-angular-and-radial-edge-precision-alpha93).

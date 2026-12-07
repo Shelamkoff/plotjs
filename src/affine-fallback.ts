@@ -139,6 +139,23 @@ function binaryExponent(value:Dyadic):number {
   if(value.n===0n)return -Infinity;
   return (value.n<0n?-value.n:value.n).toString(2).length-1+value.e;
 }
+/** Correctly round a positive distance with an exact rounding predicate.
+ * The estimate usually lands within a few ULPs. At most 63 binary
+ * comparisons are needed if the estimate is less accurate. */
+function roundPositiveDistance(estimate:number,roundsAtMost:(bits:bigint)=>boolean):number {
+  let bits=positiveBits(estimate);
+  for(let i=0;i<4;i++){
+    if(!roundsAtMost(bits)){bits++;continue;}
+    if(bits!==0n&&roundsAtMost(bits-1n)){bits--;continue;}
+    return Math.max(Number.MIN_VALUE,positiveFloat(bits));
+  }
+  let lo=0n,hi=POSITIVE_INFINITY_BITS;
+  while(lo<hi){
+    const mid=(lo+hi)>>1n;
+    if(roundsAtMost(mid))hi=mid;else lo=mid+1n;
+  }
+  return Math.max(Number.MIN_VALUE,positiveFloat(lo));
+}
 /** Distance outside a closed disk, or inside an open radial hole.
  * Determine the side exactly from squared dyadic operands. Estimate
  * the positive gap by rationalization, then verify its rounding using
@@ -166,19 +183,52 @@ export function exactRadialGap(x:number,y:number,cx:number,cy:number,radius:numb
     const cmp=inner?subtract(edgeSquared,squared).n:subtract(squared,edgeSquared).n;
     return cmp<0n||(cmp===0n&&(bits&1n)===0n);
   }
-  let bits=positiveBits(estimate);
-  // The estimate is normally within a few ULPs. Verify both rounding
-  // boundaries; if necessary, use a bounded binary search in the
-  // positive binary64 encoding, never an unbounded correction loop.
-  for(let i=0;i<4;i++){
-    if(!roundsAtMost(bits)){bits++;continue;}
-    if(bits!==0n&&roundsAtMost(bits-1n)){bits--;continue;}
-    return Math.max(Number.MIN_VALUE,positiveFloat(bits));
+  return roundPositiveDistance(estimate,roundsAtMost);
+}
+
+
+/** Exact side of a ray using the finite observed direction components
+ * and original point/center coordinates, before subtracting or scaling
+ * coordinates into rounded binary64 displacements. */
+export function exactRaySide(x:number,y:number,cx:number,cy:number,u:number,v:number):-1|0|1 {
+  const dx=subtract(decode(x),decode(cx)),dy=subtract(decode(y),decode(cy));
+  const cross=subtract(multiply(decode(u),dy),multiply(decode(v),dx)).n;
+  return cross<0n?-1:cross>0n?1:0;
+}
+/** Square root of an exact nonnegative rational distance squared.
+ * Round once, preserving strictly positive gaps below the subnormal
+ * rounding threshold. The denominator is positive and nonzero. */
+function roundedDistanceRoot(numerator:Dyadic,denominator:Dyadic):number {
+  if(numerator.n===0n)return 0;
+  const exponent=Math.floor((binaryExponent(numerator)-binaryExponent(denominator))/2);
+  const unit=Math.sqrt(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e-2*exponent));
+  const estimate=exponent>1023?Infinity:exponent< -1075?0:exponent>=-1022?
+    unit*2**exponent:(unit*2**(exponent+54))*2**-54;
+  return roundPositiveDistance(estimate,bits=>{
+    if(bits===POSITIVE_INFINITY_BITS)return true;
+    const sum=add(positiveDyadic(bits),positiveDyadic(bits+1n));
+    const midpoint={n:sum.n,e:sum.e-1};
+    const comparison=subtract(numerator,multiply(denominator,multiply(midpoint,midpoint))).n;
+    return comparison<0n||(comparison===0n&&(bits&1n)===0n);
+  });
+}
+/** Exact distance to the finite radial segment whose endpoints are
+ * radius*direction relative to the center. Trigonometric components
+ * are observed binary64 values, not arbitrary-precision sin/cos.
+ * Use dot/norm to select the endpoint or interior projection without
+ * rounding the parameter, endpoint or squared distance. */
+export function exactSectorEdgeGap(x:number,y:number,cx:number,cy:number,u:number,v:number,inner:number,outer:number):number {
+  const dx=subtract(decode(x),decode(cx)),dy=subtract(decode(y),decode(cy)),du=decode(u),dv=decode(v);
+  const norm=add(multiply(du,du),multiply(dv,dv));
+  const dot=add(multiply(dx,du),multiply(dy,dv));
+  const lo=decode(inner),hi=decode(outer);
+  let edge:Dyadic;
+  if(subtract(dot,multiply(norm,lo)).n<=0n)edge=lo;
+  else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=hi;
+  else{
+    const cross=subtract(multiply(du,dy),multiply(dv,dx));
+    return roundedDistanceRoot(multiply(cross,cross),norm);
   }
-  let lo=0n,hi=POSITIVE_INFINITY_BITS;
-  while(lo<hi){
-    const mid=(lo+hi)>>1n;
-    if(roundsAtMost(mid))hi=mid;else lo=mid+1n;
-  }
-  return Math.max(Number.MIN_VALUE,positiveFloat(lo));
+  const ex=subtract(dx,multiply(edge,du)),ey=subtract(dy,multiply(edge,dv));
+  return roundedDistanceRoot(add(multiply(ex,ex),multiply(ey,ey)),{n:1n,e:0});
 }

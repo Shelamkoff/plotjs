@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ["kahan-correction overflow zero-lane","ordered-shared ordered-touch ordered-zero","directory-minimum directory-skip directory-refresh","ring-epoch fifo-tail fifo-extent","stack-projection-lineage stack-exact-lineage","layout-density-gap layout-rotated-height layout-hidden-band","layout-pinch-midpoint layout-pinch-cancel layout-pinch-capture","log-local-recovery log-virtual-anchor","scale-affine-underflow scale-time-rounding scale-offscreen-underflow","log-forward-tail log-inverse-tail log-subnormal-rounding","log-exterior-origin log-residual-rounding log-shared-reconstruction","hit-disk-boundary hit-rect-boundary hit-rounded-clip"]
+        group: ["kahan-correction overflow zero-lane","ordered-shared ordered-touch ordered-zero","directory-minimum directory-skip directory-refresh","ring-epoch fifo-tail fifo-extent","stack-projection-lineage stack-exact-lineage","layout-density-gap layout-rotated-height layout-hidden-band","layout-pinch-midpoint layout-pinch-cancel layout-pinch-capture","log-local-recovery log-virtual-anchor","scale-affine-underflow scale-time-rounding scale-offscreen-underflow","log-forward-tail log-inverse-tail log-subnormal-rounding","log-exterior-origin log-residual-rounding log-shared-reconstruction","hit-disk-boundary hit-rect-boundary hit-rounded-clip","sector-ray-side sector-edge-clamp sector-edge-recovery"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,6 +58,7 @@ jobs:
       - run: python3 scripts/log-scale-oracle.py
       - run: python3 scripts/log-extrapolation-oracle.py
       - run: python3 scripts/hit-geometry-oracle.py
+      - run: python3 scripts/sector-hit-oracle.py
       - run: node benchmarks/scale-projection.mjs
       - run: node benchmarks/log-scale-projection.mjs
       - name: Independent full source CSV roundtrip
