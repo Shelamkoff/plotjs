@@ -750,3 +750,12 @@ Commit 0b65121d51eaff5420c3ed33f1263a4f64a0b900 passed ordinary workflow 4780503
 # Alpha.83 adaptive angle and width
 
 See [adaptive label policy](axis-label-layout-contract.md#adaptive-angles-and-width-budgets-alpha83). Tests cover resize-driven angle selection, independent explicit-angle scoring, reference slots and fixed margins, joint shortening/rotation, transposed and named axes, all scale families, prepared parity, callback counts and failure atomicity. Chromium exercises real text bounds and renderer parity. Check and Layout quality record actual results.
+
+
+# Integrated alpha.83 adaptive angle and width
+
+Commit 2d4d88089bfb196648e86a89b4a527b5a17f8f32 passed ordinary workflow 47806797407 on Node 22/24, 667 tests, strict compilation, installed package (50 runtime exports) and Chromium smoke. Layout quality 47806797387 passed both runtimes. Full extended Firefox/WebKit and dedicated adaptive-angle timing workloads were not repeated.
+
+# Alpha.84 adaptive grid density
+
+See [adaptive tick density](axis-label-layout-contract.md#adaptive-tick-density-alpha84). New tests cover resize, fixed counts, min/maximum density, physical separation after multi-axis reservations, 160 seeded brute-force subset comparisons, extreme domains, named/transposed axes, series padding, prepared previews, adaptive label metric alignment and atomic rejection. Canvas and retained SVG tests check grid path parity and geometry reuse; Chromium exercises actual resize and shared tick arrays. Candidate Check and Layout quality record actual results.

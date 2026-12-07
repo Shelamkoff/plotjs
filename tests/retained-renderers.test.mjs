@@ -391,3 +391,16 @@ test('retained SVG invalidates text when only shortened form changes and preserv
  assert.notEqual(role(svg,'axes'),axes);assert.equal(role(svg,'plot'),plot);assert.equal(plot.firstChild,mark);assert.deepEqual(tree(svg),fullTree(first));
  const last=role(svg,'axes');chart.update(first);assert.equal(role(svg,'axes'),last);chart.destroy();
 });
+
+test('adaptive grid changes invalidate only SVG axes when final projection is unchanged',()=>{
+ const {svg}=svgFixture(),first=config([stable],{xAxis:{domain:[0,100],ticks:'auto',tickSpacing:40}});
+ const chart=createSvgChart(svg,first,{incremental:true}),plot=role(svg,'plot'),mark=plot.firstChild,axes=role(svg,'axes');
+ const before=role(svg,'grid').attrs.get('d');
+ const next={...first,xAxis:{...first.xAxis,tickSpacing:100}};
+ chart.update(next);
+ const s=chart.getScene(),after=role(svg,'grid').attrs.get('d');
+ assert.notEqual(after,before);assert.notEqual(role(svg,'axes'),axes);assert.equal(role(svg,'plot'),plot);assert.equal(plot.firstChild,mark);
+ assert.equal((after.match(/M/g)||[]).length,s.xTicks.length+s.yTicks.length);
+ assert.deepEqual(tree(svg),fullTree(next));
+ const last=role(svg,'axes');chart.update(next);assert.equal(role(svg,'axes'),last);chart.destroy();
+});

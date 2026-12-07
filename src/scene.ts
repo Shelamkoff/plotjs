@@ -25,7 +25,7 @@ import type {AxisLabelLayoutOptions,AxisLabelMetrics,AxisLabelPlacement,Measured
 
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export interface PlotRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-interface AxisLabels { readonly ticks?: number; readonly tickMode?: 'even'|'nice'|'calendar'; readonly format?: (value: number) => string; /** Clockwise screen degrees in [-90,90] or adaptive selection; nonzero/auto requires axisLabelLayout. */ readonly labelRotation?:number|'auto'; /** Numeric unrotated width cap or adaptive reference slot. Requires axisLabelLayout. */ readonly labelMaxWidth?:number|'auto' }
+interface AxisLabels { /** Numeric candidate count or adaptive pixel density. */ readonly ticks?: number|'auto'; /** Minimum center spacing in logical pixels; only with ticks: 'auto', default 64. */ readonly tickSpacing?:number; readonly tickMode?: 'even'|'nice'|'calendar'; readonly format?: (value: number) => string; /** Clockwise screen degrees in [-90,90] or adaptive selection; nonzero/auto requires axisLabelLayout. */ readonly labelRotation?:number|'auto'; /** Numeric unrotated width cap or adaptive reference slot. Requires axisLabelLayout. */ readonly labelMaxWidth?:number|'auto' }
 export interface AxisSpec extends AxisLabels { readonly scale?: 'linear'|'log'|'time'; readonly domain?: Bounds; readonly viewport?: Bounds }
 export interface CategoryAxisSpec extends AxisLabels { readonly scale: 'category'; readonly categories: readonly string[]; readonly domain?: never; readonly viewport?: Bounds }
 export type XAxisSpec = AxisSpec | CategoryAxisSpec;
@@ -106,8 +106,28 @@ function tickMode(spec:AxisLabels,kind:AxisKind):'even'|'nice'|'calendar' {
   if(mode==='calendar'&&kind!=='time')throw new TypeError('Calendar ticks require a time axis');
   return mode;
 }
-interface AxisDraft {readonly scale:NumericScale;readonly ticks:readonly Tick[];readonly view:AxisView;readonly rotation:number|'auto';readonly maxLabelWidth:number|'auto'|undefined}
-function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):AxisDraft {
+interface TickDensity {
+  readonly count:number;
+  readonly spacing:number|undefined;
+}
+/** Use a fixed reference span before automatic label reservations.
+ * A final physical pass enforces the requested spacing. */
+function resolveTickDensity(spec:AxisLabels,range:Bounds):TickDensity {
+  const {ticks,tickSpacing}=spec;
+  if(ticks!=='auto'){
+    if(tickSpacing!==undefined)throw new TypeError('Axis tickSpacing requires ticks: auto');
+    const count=ticks??5;
+    validateTickCount(count);
+    return {count,spacing:undefined};
+  }
+  const spacing=tickSpacing===undefined?64:tickSpacing;
+  if(!Number.isFinite(spacing)||spacing<=0)throw new RangeError('Axis tick spacing must be finite and positive');
+  const span=Math.abs(range[1]-range[0]);
+  if(!Number.isFinite(span)||span<=0)throw new RangeError('Unrepresentable reference tick range');
+  return {count:Math.max(2,Math.min(1000,Math.floor(span/spacing)+1)),spacing};
+}
+interface AxisDraft {readonly scale:NumericScale;readonly ticks:readonly Tick[];readonly view:AxisView;readonly rotation:number|'auto';readonly maxLabelWidth:number|'auto'|undefined;readonly tickSpacing:number|undefined}
+function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds,referenceRange=range):AxisDraft {
   const kind=spec.scale??'linear';
   if(kind!=='linear'&&kind!=='log'&&kind!=='time')throw new TypeError('Unknown numeric scale');
   const mode=tickMode(spec,kind),rotation=resolveLabelRotation(spec.labelRotation),maxLabelWidth=resolveLabelMaxWidth(spec.labelMaxWidth);
@@ -131,28 +151,28 @@ function continuousAxis(spec:AxisSpec,source:Iterable<number>,range:Bounds):Axis
     }
   }
   const {scale,view}=resolveAxisView(kind,domain,range,spec.viewport);
-  const count=spec.ticks??5;
+  const {count,spacing:tickSpacing}=resolveTickDensity(spec,referenceRange);
   const tickValues=mode==='nice'?niceLinearTicks(scale.domain,count):mode==='calendar'?calendarTimeTicks(scale.domain,count):scale.ticks(count);
   const ticks=axisTicks(scale,spec,tickValues,kind==='time'?v=>new Date(v).toISOString():defaultFormat);
-  return {scale,ticks,view,rotation,maxLabelWidth};
+  return {scale,ticks,view,rotation,maxLabelWidth,tickSpacing};
 }
 interface CategoryDraft extends AxisDraft {readonly categories:readonly string[]}
-function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds):CategoryDraft {
+function categoryAxis(spec:CategoryAxisSpec,source:Iterable<number>,range:Bounds,referenceRange=range):CategoryDraft {
   tickMode(spec,'category');
   if(spec.domain!==undefined)throw new TypeError('Category axes do not support explicit domains');
   if(!Array.isArray(spec.categories)||spec.categories.length===0)throw new TypeError('Categories must be a nonempty array');
   const labels=Array.from(spec.categories,nonempty);
   if(new Set(labels).size!==labels.length)throw new TypeError('Duplicate category label');
   for(const value of source)if(!Number.isInteger(value)||value<0||value>=labels.length)throw new RangeError('Unknown category index');
-  return {...categoryDraft(spec,labels,range,spec.viewport),categories:labels};
+  return {...categoryDraft(spec,labels,range,spec.viewport,referenceRange),categories:labels};
 }
-function categoryDraft(spec:AxisLabels,labels:readonly string[],range:Bounds,viewport:Bounds|undefined):AxisDraft {
-  const count=spec.ticks??5,rotation=resolveLabelRotation(spec.labelRotation),maxLabelWidth=resolveLabelMaxWidth(spec.labelMaxWidth);validateTickCount(count);
+function categoryDraft(spec:AxisLabels,labels:readonly string[],range:Bounds,viewport:Bounds|undefined,referenceRange=range):AxisDraft {
+  const {count,spacing:tickSpacing}=resolveTickDensity(spec,referenceRange),rotation=resolveLabelRotation(spec.labelRotation),maxLabelWidth=resolveLabelMaxWidth(spec.labelMaxWidth);
   const {scale,view}=resolveAxisView('category',[-0.5,labels.length-0.5],range,viewport);
   const first=Math.max(0,Math.ceil(scale.domain[0])),last=Math.min(labels.length-1,Math.floor(scale.domain[1]));
   const n=Math.min(count,Math.max(0,last-first+1)),indices:number[]=[];
   for(let i=0;i<n;i++)indices.push(n===1?first:first+Math.round(i*(last-first)/(n-1)));
-  return {scale,view,ticks:axisTicks(scale,spec,indices,v=>labels[v]!),rotation,maxLabelWidth};
+  return {scale,view,ticks:axisTicks(scale,spec,indices,v=>labels[v]!),rotation,maxLabelWidth,tickSpacing};
 }
 /** Transpose owned logical geometry into physical screen coordinates. */
 function transpose(mark: Mark): void {
@@ -204,7 +224,28 @@ function projectAxis(draft:AxisDraft,range:Bounds):AxisDraft {
   const scale=numericScale(draft.view.kind,draft.view.domain,range);
   const view=Object.freeze({...draft.view,domain:scale.domain,range:scale.range});
   const ticks=Object.freeze(draft.ticks.map(tick=>Object.freeze({...tick,position:scale.map(tick.value)})));
-  return {scale,view,ticks,rotation:draft.rotation,maxLabelWidth:draft.maxLabelWidth};
+  return {scale,view,ticks,rotation:draft.rotation,maxLabelWidth:draft.maxLabelWidth,tickSpacing:draft.tickSpacing};
+}
+/** A descending physical range still has monotonically ordered positions
+ * in logical value order. Earliest feasible position in that order is an
+ * optimal unweighted separated subset. Preserve original metric indices. */
+function pruneTickDensity(draft:AxisDraft,metrics:readonly MeasuredAxisLabel[]|undefined):{draft:AxisDraft;metrics:readonly MeasuredAxisLabel[]|undefined}|undefined {
+  const {ticks,tickSpacing}=draft;
+  if(tickSpacing===undefined||ticks.length<2)return undefined;
+  let kept:number[]|undefined,last=ticks[0]!.position;
+  for(let i=1;i<ticks.length;i++){
+    const position=ticks[i]!.position;
+    if(Math.abs(position-last)>=tickSpacing){last=position;kept?.push(i);}
+    else if(kept===undefined)kept=Array.from({length:i},(_,index)=>index);
+  }
+  if(kept===undefined)return undefined;
+  return {draft:{...draft,ticks:Object.freeze(kept.map(i=>ticks[i]!))},
+    metrics:metrics===undefined?undefined:kept.map(i=>metrics[i]!)};
+}
+/** Unit-range axis drafts still select their count using real reference
+ * pixels. The fixed path already has its real padded range. */
+function densityRange(spec:AxisLabels,range:Bounds,reference:PlotRect,alongX:boolean,padding:number,reverse:boolean,name:'X'|'Y',autoInsets:boolean):Bounds {
+  return autoInsets&&spec.ticks==='auto'?axisRange(reference,alongX,padding,reverse,name):range;
 }
 /** Layout-only candidate, with the same final physical ranges as a scene
  * built from the same deterministic configuration and registry. */
@@ -277,7 +318,8 @@ function adaptAxis(draft:AxisDraft,theme:Theme,labels:ResolvedLabelLayout,refere
       const plot=labels.autoInsets?layout({width:reference.width,height:reference.height,
         insets:reserveAxisInsets(reference.insets,side,offset,theme.tickGap,metrics)}):reference.plot;
       const candidate=labels.autoInsets?projectAxis(draft,axisRange(plot,horizontal,padding,reverse,name)):projected;
-      ticks=arrangeAxisLabels(candidate.ticks,horizontal,theme.font,labels,metrics);
+      const filtered=pruneTickDensity(candidate,metrics);
+      ticks=arrangeAxisLabels((filtered?.draft??candidate).ticks,horizontal,theme.font,labels,filtered?filtered.metrics:metrics);
     }catch(error){
       if(!(error instanceof RangeError))throw error;
       continue;
@@ -308,6 +350,8 @@ function placeValueAxis(plan:AxisPlacement,draft:AxisDraft,plot:PlotRect,width:n
   const primary=plan.id==='primary',side=axisSide(plan,horizontal);
   const position=primary?(horizontal?plot.y+plot.height:plot.x):(horizontal?plot.y-plan.offset:plot.x+plot.width+plan.offset);
   if(!Number.isFinite(position)||position<0||position>(horizontal?height:width)||(!primary&&!Number.isFinite(position+(horizontal?-theme.tickGap:theme.tickGap))))throw new RangeError('Value axis outside chart bounds');
+  const filtered=pruneTickDensity(draft,metrics);
+  if(filtered){draft=filtered.draft;metrics=filtered.metrics;}
   return Object.freeze({id:plan.id,side,position,scale:draft.scale,ticks:positionedAxisTicks(draft,side,position,theme,labelLayout,metrics,cornerFilter)});
 }
 function checkAxisOrder(position:number,previous:number|undefined,horizontal:boolean):void {
@@ -319,6 +363,7 @@ function mergeInsets(a:Insets,b:Insets):Insets {
 function captureAxisLabels(spec:AxisLabels,draft:AxisDraft):AxisLabels {
   const {ticks,tickMode,format}=spec;
   return { ...(ticks===undefined?{}:{ticks}), ...(tickMode===undefined?{}:{tickMode}), ...(format===undefined?{}:{format}),
+    ...(draft.tickSpacing===undefined?{}:{tickSpacing:draft.tickSpacing}),
     ...(draft.rotation===0?{}:{labelRotation:draft.rotation}), ...(draft.maxLabelWidth===undefined?{}:{labelMaxWidth:draft.maxLabelWidth}) };
 }
 function capturePreparedX(spec:XAxisSpec,draft:AxisDraft):PreparedX {
@@ -341,18 +386,21 @@ function previewPreparedLayout(state:PreparedLayoutState,viewport:Bounds):ChartL
   const auto=labels?.autoInsets?labels:undefined;
   let plot=layout({width,height,insets:fixedInsets});
   const range=auto?[0,1] as const:axisRange(plot,!horizontal,0,false,'X');
+  const referenceRange=densityRange(x.options,range,reference.plot,!horizontal,0,false,'X',auto!==undefined);
   let draft=x.kind==='category'
-    ?categoryDraft(x.options,x.categories!,range,viewport)
-    :continuousAxis({...x.options,scale:x.kind,domain:x.fullDomain,viewport},[],range);
+    ?categoryDraft(x.options,x.categories!,range,viewport,referenceRange)
+    :continuousAxis({...x.options,scale:x.kind,domain:x.fullDomain,viewport},[],range,referenceRange);
   const adapted=adaptAxis(draft,theme,labels,reference,horizontal?'left':'bottom',0,0,true);
   if(adapted)draft=adapted.draft;
-  const metrics=adapted?.metrics??(auto?measureDraft(draft,theme.font,auto):undefined);
+  let metrics=adapted?.metrics??(auto?measureDraft(draft,theme.font,auto):undefined);
   if(auto){
     const insets=reserveAxisInsets(fixedInsets,horizontal?'left':'bottom',0,theme.tickGap,metrics!);
     plot=layout({width,height,insets});
     draft=projectAxis(draft,axisRange(plot,!horizontal,0,false,'X'));
   }
   if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
+  const filtered=pruneTickDensity(draft,metrics);
+  if(filtered){draft=filtered.draft;metrics=filtered.metrics;}
   const ticks=positionLogicalXTicks(draft,plot,horizontal,theme,labels,metrics);
   const corner=auto?.avoidCornerCollisions?createCornerFilter(ticks,metrics!,horizontal?'left':'bottom',horizontal?plot.x:plot.y+plot.height,theme.tickGap,auto.minGap):undefined;
   let previousPosition:number|undefined;
@@ -422,11 +470,16 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   if(spec.xAxis?.viewport!==undefined)xPadding=0;
   const xRange=autoLayout?[0,1] as const:axisRange(plot,!horizontal,xPadding,false,'X');
   const xAxis=spec.xAxis??{};
-  let xDraft:AxisDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange);
+  const xReferenceRange=densityRange(xAxis,xRange,reference.plot,!horizontal,xPadding,false,'X',autoLayout!==undefined);
+  let xDraft:AxisDraft=xAxis.scale==='category'?categoryAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange,xReferenceRange):continuousAxis(xAxis,values(visibleSeries,'x',xAxis.scale??'linear'),xRange,xReferenceRange);
   const preparedX=preparing?capturePreparedX(xAxis,xDraft):undefined;
   const adaptedX=adaptAxis(xDraft,theme,labelLayout,reference,horizontal?'left':'bottom',0,xPadding,true);
   if(adaptedX)xDraft=adaptedX.draft;
-  const xMetrics=adaptedX?.metrics??(autoLayout?measureDraft(xDraft,theme.font,autoLayout):undefined);
+  let xMetrics=adaptedX?.metrics??(autoLayout?measureDraft(xDraft,theme.font,autoLayout):undefined);
+  if(!autoLayout){
+    const filtered=pruneTickDensity(xDraft,xMetrics);
+    if(filtered){xDraft=filtered.draft;xMetrics=filtered.metrics;}
+  }
   let xTicks=autoLayout?xDraft.ticks:positionLogicalXTicks(xDraft,plot,horizontal,theme,labelLayout,xMetrics);
   const xInsets=autoLayout?reserveAxisInsets(insets,horizontal?'left':'bottom',0,theme.tickGap,xMetrics!):insets;
   // Keep the value-axis reservations independent of candidate X labels.
@@ -446,7 +499,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     if(plan.spec.viewport!==undefined)plan.padding=0;
     function* yValues():Iterable<number> {yield* values(plan.series,'y',plan.spec.scale??'linear');yield* plan.extraValues;}
     const range=autoLayout?[0,1] as const:axisRange(plot,horizontal,plan.padding,!horizontal,'Y');
-    let draft=continuousAxis(plan.spec,yValues(),range);
+    const referenceRange=densityRange(plan.spec,range,reference.plot,horizontal,plan.padding,!horizontal,'Y',autoLayout!==undefined);
+    let draft=continuousAxis(plan.spec,yValues(),range,referenceRange);
     const adapted=adaptAxis(draft,theme,labelLayout,reference,axisSide(plan,horizontal),plan.offset,plan.padding,false);
     if(adapted)draft=adapted.draft;
     if(autoLayout){
@@ -478,6 +532,8 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     plot=layout({width:spec.width,height:spec.height,insets:mergeInsets(insets,xInsets)});
     if(!Number.isFinite(plot.y+plot.height+theme.tickGap))throw new RangeError('Unrepresentable axis label position');
     xDraft=projectAxis(xDraft,axisRange(plot,!horizontal,xPadding,false,'X'));
+    const filtered=pruneTickDensity(xDraft,xMetrics);
+    if(filtered){xDraft=filtered.draft;xMetrics=filtered.metrics;}
     xTicks=positionLogicalXTicks(xDraft,plot,horizontal,theme,labelLayout,xMetrics);
     if(autoLayout.avoidCornerCollisions)cornerFilter=createCornerFilter(xTicks,xMetrics!,horizontal?'left':'bottom',horizontal?plot.x:plot.y+plot.height,theme.tickGap,autoLayout.minGap);
     for(const {plan,draft,metrics} of pending!)addAxis(plan,projectAxis(draft,axisRange(plot,horizontal,plan.padding,!horizontal,'Y')),metrics);

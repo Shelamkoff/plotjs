@@ -275,3 +275,14 @@ test('Canvas draws shortened text in legacy and rotated modes without modifying 
  const hidden=buildScene(spec({xAxis:{format:()=> 'long',labelMaxWidth:0},axisLabelLayout:{measure:label=>({width:10*label.length,height:16})}})),f=fixture();
  renderCanvas(f.canvas,hidden);assert.ok(!f.calls.some(c=>c[0]==='fillText'&&c[1]==='long'));
 });
+
+test('adaptive grid draws only retained primary ticks; hidden labels do not change grid lines',()=>{
+ const config=spec({xAxis:{ticks:'auto',tickSpacing:55},yAxis:{ticks:'auto',tickSpacing:60},yAxes:[{id:'extra',ticks:'auto',tickSpacing:30}],axisLabelLayout:{measure:()=>({width:200,height:100}),minGap:6}});
+ const s=buildScene(config),f=fixture();renderCanvas(f.canvas,s);
+ const start=f.calls.findIndex(c=>c[0]==='strokeStyle'&&c[1]===s.theme.grid),end=f.calls.findIndex((c,i)=>i>start&&c[0]==='stroke');
+ const grid=f.calls.slice(start,end);
+ assert.equal(grid.filter(c=>c[0]==='moveTo').length,s.xTicks.length+s.yTicks.length);
+ assert.equal(grid.filter(c=>c[0]==='lineTo').length,s.xTicks.length+s.yTicks.length);
+ assert.deepEqual(grid.filter(c=>c[0]==='moveTo').map(c=>c.slice(1)),[...s.xTicks.map(t=>[t.position,s.plot.y]),...s.yTicks.map(t=>[s.plot.x,t.position])]);
+ assert.ok([...s.xTicks,...s.yTicks].some(t=>t.labelVisible===false));
+});

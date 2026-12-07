@@ -77,6 +77,14 @@ try {
  check(adaptiveScene.xTicks.length===9&&adaptiveScene.xTicks.some(t=>t.labelVisible!==false&&t.labelPlacement!==undefined),'Automatic measured angle');
  chart.update({...adaptiveSpec,width:2500});
  check(chart.getScene().xTicks.every(t=>t.labelPlacement===undefined&&t.displayLabel===undefined&&t.labelVisible!==false),'Wide chart restores unrotated full labels');
+ const adaptiveGridSpec={...adaptiveSpec,width:720,height:480,
+  xAxis:{domain:[0,2],ticks:'auto',tickSpacing:55,tickMode:'nice',format:v=>'Long category label '+v,labelMaxWidth:'auto',labelRotation:'auto'},
+  yAxis:{domain:[0,2],ticks:'auto',tickSpacing:60,format:v=>'Y'+v}};
+ chart.update(adaptiveGridSpec);const adaptiveGridScene=chart.getScene();
+ function gridSpacing(ticks,gap){return ticks.every((t,i)=>i===0||Math.abs(t.position-ticks[i-1].position)>=gap);}
+ check(gridSpacing(adaptiveGridScene.xTicks,55)&&gridSpacing(adaptiveGridScene.yTicks,60),'Adaptive grid minimum spacing');
+ chart.update({...adaptiveGridSpec,width:1200});
+ check(chart.getScene().xTicks.length>adaptiveGridScene.xTicks.length,'Grid density responds to resize');
  chart.destroy();chart.destroy();let destroyed=false;try{chart.update(config);}catch{destroyed=true;}check(destroyed,'Destroyed chart accepted update');
  check(buildScene(config).marks.length===3,'Gap rendering failed');
  const svg=document.querySelector('#svg');
@@ -170,6 +178,10 @@ try {
    check(p.x>=-.25&&p.y>=-.25&&p.x<=adaptiveSpec.width+.25&&p.y<=adaptiveSpec.height+.25,'Adaptive SVG label bounds');
   }
  }
+ multiSvg.update(adaptiveGridSpec);
+ const adaptiveGridSvg=multiSvg.getScene();
+ check(JSON.stringify(adaptiveGridSvg.plot)===JSON.stringify(adaptiveGridScene.plot)&&JSON.stringify(adaptiveGridSvg.xTicks)===JSON.stringify(adaptiveGridScene.xTicks)&&JSON.stringify(adaptiveGridSvg.yTicks)===JSON.stringify(adaptiveGridScene.yTicks),'Adaptive grid renderer parity');
+ check((svg.querySelector('[data-plotjs-role="grid"]').getAttribute('d').match(/M/g)||[]).length===adaptiveGridSvg.xTicks.length+adaptiveGridSvg.yTicks.length,'One grid path segment per retained primary tick');
  multiSvg.destroy();
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);

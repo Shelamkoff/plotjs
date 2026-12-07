@@ -315,3 +315,10 @@ buildScene(adaptiveLabelSpec);
 buildScene({...cart,xAxis:{labelRotation:'automatic'}});
 // @ts-expect-error only auto or numeric width cap is supported
 buildScene({...cart,yAxis:{labelMaxWidth:'fit'}});
+
+const automaticGridSpec={...cart,xAxis:{ticks:'auto' as const,tickSpacing:60,tickMode:'nice' as const},yAxes:[{id:'grid',ticks:'auto' as const,tickSpacing:80}],axisLabelLayout:automaticInsetOptions};
+buildScene(automaticGridSpec);prepareViewportLayout(automaticGridSpec);
+// @ts-expect-error tick count must be numeric or auto
+buildScene({...cart,xAxis:{ticks:'adaptive'}});
+// @ts-expect-error tickSpacing is numeric
+buildScene({...cart,xAxis:{ticks:'auto',tickSpacing:'60'}});
