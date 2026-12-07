@@ -894,3 +894,5 @@ Commit 575e3f70620b3f541e5ae543c5489b4e5f1adb33 passed Check 47921448245 (775 te
 # Alpha.100 conservative annular miss rejection
 
 See [datum-picking contracts](interaction-contract.md#conservative-annular-miss-rejection-alpha100). Regression tests compare the new radial guard with the complete scan at finite tolerance boundaries, near half-unit rounded subtraction, exponent extremes, near-tangent and seeded normal-scale queries, and update failure/hidden/major terminal cases. Instrument zero geometry reads for proved misses and full fallback at extreme scales. Three targeted mutations remove rejection, remove its safety margin or remove the scale gate. The paired benchmark compiles actual alpha.99 and verifies identical outputs before measuring separate far-miss and accepted workloads. CI records actual results.
+
+The initial implementation passed 780 ordinary tests on both Node 22/24 and all three new targeted mutants. Paired miss workloads demonstrated constant-time rejection; short interior samples showed variable overhead, motivating the equivalent early nominal-gap gate before computing the scale. Final run evidence is tracked separately.

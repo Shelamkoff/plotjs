@@ -201,9 +201,12 @@ function nearUnitRay([u,v]:Direction):boolean {
  * variation plus ordinary scaled coordinate and hypot rounding.
  * Near the tolerance boundary, or at extreme scales, do not prune. */
 function radialBandMiss(g:SectorGeometry,dx:number,dy:number,d:number,tolerance:number):boolean {
+  // A nominal in-band or within-tolerance query cannot be rejected.
+  // Avoid the scale calculation on this ordinary hot path.
+  const gap=d<g.innerRadius?g.innerRadius-d:d-g.outerRadius;
+  if(!(gap>tolerance))return false;
   const scale=Math.max(Math.abs(dx),Math.abs(dy),g.outerRadius);
   if(!(scale>=2**-970&&scale<=2**970&&Number.isFinite(d)))return false;
-  const gap=Math.max(g.innerRadius-d,d-g.outerRadius);
   return gap-tolerance>scale*2**-20;
 }
 function sameSectorRing(g:HitGeometry,first:SectorGeometry):g is SectorGeometry {
