@@ -952,3 +952,5 @@ Commit 99adbf29befc27e5af2c10f0571102e5d19e1d67 passed Check 47946385586 (803 te
 # Alpha.107 exact closing radial boundaries
 
 See [radial contracts](radial-contract.md#exact-closing-radial-boundaries-alpha107). A concrete [1, 2^-53] fixture formerly gave the first sector the full-turn sentinel although the exact first endpoint at zero origin is one encoding below TAU. Regressions compare exceptional tail boundaries with independent integer-lattice rounding, verify direct absolute rounding, hidden/zero accumulation, handoff and lifecycle. Python Fraction independently constructs the absolute boundaries and encoded sweeps for dominant-plus-small-tail cases. Targeted mutations disable exact-tail admission, discard the raw prefix, or restore intermediate offset rounding. CI records actual results.
+
+The initial targeted baseline passed all exact-tail rounding regressions but exposed an incorrect lifecycle test expectation at the positive-axis closing seam. The later recovered slice owns that closed boundary; the test now separately asserts seam precedence and interior ownership. Production source is unchanged in the correction.

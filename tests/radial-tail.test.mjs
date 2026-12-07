@@ -116,6 +116,7 @@ test('tail recovery keeps committed and standalone radial geometry consistent',(
    for(const [x,y,t] of [[250,200,0],[300,200,6],[200,250,0],[200,200,10]])assert.deepEqual(chart.hitTest(x,y,t),index.hitTest(x,y,t));
   }
   assert.deepEqual(chart.getScene(),old);
-  assert.equal(oldIndex.hitTest(300,200,0)?.source.datum.id,'0');
+  assert.equal(oldIndex.hitTest(300,200,0)?.source.datum.id,'1','the closing seam belongs to the later sector');
+  assert.equal(oldIndex.hitTest(200,300,0)?.source.datum.id,'0','the large sector still owns its interior');
  }finally{chart.destroy();}
 });
