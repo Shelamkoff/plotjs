@@ -878,3 +878,11 @@ Alpha.96 commit 3aa94aad556ec505f70d6a46ed8bc1daf24949cd passed Check 4789250241
 # Alpha.98 certified radial angular index
 
 See [datum-picking contracts](interaction-contract.md#certified-radial-angular-lookup-alpha98). Regression tests compare the new radial index and public/engine queries against forced complete scans, certify exact ordering across the half-turn and closing seam, check later ties and atan2-hidden displacements, instrument logarithmic geometry reads, reject altered geometry, and cover lifecycle/validation. Targeted mutations check shared-ray tie ordering, seam precedence, certificate continuity and nonzero fallback. The extended matrix records paired unchanged-grid versus radial construction and query timings on 512, 8192 and 32768 sectors. Actual results are recorded by CI.
+
+# Integrated alpha.98 certified radial angular index
+
+Commit d350f1f4f29d1f950e7360bc7e0dfa9dc69f806a passed Check 47909551875 (769 tests, Node 22/24) and Extended quality 47909551767 (35 jobs). At 32768 sectors the paired interior time ratios versus the general grid were 0.001162 (Node 22) and 0.001202 (Node 24), with exact query parity. Nonzero-distance fallback ratios were 1.048 and 1.057 respectively. Master advanced without force after the completed matrix.
+
+# Alpha.99 shared-edge radial nearest sweep
+
+See [datum-picking contracts](interaction-contract.md#shared-edge-radial-nearest-sweep-alpha99). New regressions compare complete-scan results at exact tolerance neighbors, remote near-center ties, extreme scales, major terminals and hidden rows; count the shared-edge computations and verify committed/standalone lifecycle parity. Targeted mutations check later ties, shared distance reuse, stale edge invalidation and radial-band admission. The extended matrix records the paired benchmark against compiled alpha.98. CI records actual results.

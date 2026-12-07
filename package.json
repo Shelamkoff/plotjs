@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.98",
+  "version": "0.1.0-alpha.99",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -42,6 +42,7 @@
     "benchmark:hit": "npm run build && node benchmarks/hit.mjs",
     "benchmark:hit-precision": "npm run build && node benchmarks/hit-precision.mjs",
     "benchmark:radial-hit": "npm run build && node benchmarks/radial-hit.mjs",
+    "benchmark:radial-nearest": "npm run build && node benchmarks/radial-nearest.mjs",
     "benchmark:data": "npm run build && node benchmarks/data-update.mjs",
     "benchmark:columnar": "npm run build && node benchmarks/columnar.mjs",
     "benchmark:sampling": "npm run build && node benchmarks/sampling.mjs",

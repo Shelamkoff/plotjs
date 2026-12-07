@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.98, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.99, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -142,6 +142,10 @@ Recover representable leading radial angles before normalization underflow by ac
 
 A certified, allocation-light radial angular index provides logarithmic zero-distance hit and zero-tolerance miss queries and constant-time center queries. Unproved geometry retains the general grid; nonzero-distance queries retain the exact scan. See [datum-picking contracts](interaction-contract.md#certified-radial-angular-lookup-alpha98).
 
+## Alpha.99 changes
+
+Reuse shared radial boundary calculations during the certified nonzero-distance reverse sweep. Retain the existing distance and draw-order semantics, constant auxiliary query storage and the linear worst case; no angular-neighbor-only approximation. See [datum-picking contracts](interaction-contract.md#shared-edge-radial-nearest-sweep-alpha99).
+
 ## Latest fully extended candidate
 
-Alpha.97 (b1a6a10951bdf159054018cabdb9ca203199a101) passed the full 34-job extended matrix and 764 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.98 (d350f1f4f29d1f950e7360bc7e0dfa9dc69f806a) passed the full 35-job extended matrix and 769 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

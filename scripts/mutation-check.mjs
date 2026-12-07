@@ -407,8 +407,8 @@ const mutants=[
   {
     "id": "radial-index-seam",
     "path": "src/hit.ts",
-    "before": "if(sectorDistance(x,y,last)===0)return result(n-1,0);",
-    "after": "if(sectorDistance(x,y,last)<0)return result(n-1,0);",
+    "before": "if(lastDistance===0)return result(n-1,0);",
+    "after": "if(lastDistance<0)return result(n-1,0);",
     "tests": ["radial-index.test.mjs"]
   },
   {
@@ -421,9 +421,37 @@ const mutants=[
   {
     "id": "radial-index-fallback",
     "path": "src/hit.ts",
-    "before": "return tolerance===0?undefined:scan.hitTest(x,y,tolerance);",
+    "before": "return tolerance===0?undefined:scanRadialEdges(targets,first,last,x,y,dx,dy,tolerance,firstDistance,lastDistance);",
     "after": "return undefined;",
     "tests": ["radial-index.test.mjs"]
+  },
+  {
+    "id": "radial-nearest-tie",
+    "path": "src/hit.ts",
+    "before": "if(value<nearest||(value===nearest&&winner<0)){nearest=value;winner=i;}",
+    "after": "if(value<=nearest){nearest=value;winner=i;}",
+    "tests": ["radial-nearest.test.mjs"]
+  },
+  {
+    "id": "radial-nearest-edge-reuse",
+    "path": "src/hit.ts",
+    "before": "const right=rightDistance??sectorEdgeDistance(x,y,first,rightRay,dx,dy);",
+    "after": "const right=sectorEdgeDistance(x,y,first,rightRay,dx,dy)+(rightDistance===undefined?0:0);",
+    "tests": ["radial-nearest.test.mjs"]
+  },
+  {
+    "id": "radial-nearest-edge-invalidation",
+    "path": "src/hit.ts",
+    "before": "rightRay=leftRay;rightSide=leftSide;rightDistance=leftDistance;",
+    "after": "rightRay=leftRay;rightSide=leftSide;rightDistance=leftDistance??rightDistance;",
+    "tests": ["radial-nearest.test.mjs"]
+  },
+  {
+    "id": "radial-nearest-band-admission",
+    "path": "src/hit.ts",
+    "before": "if(leftSide>=0&&rightSide<=0){",
+    "after": "if(leftSide<0&&rightSide>0){",
+    "tests": ["radial-nearest.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
