@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.97, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.98, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -138,6 +138,10 @@ Encode radial sector boundaries sequentially using the existing start+sweep repr
 
 Recover representable leading radial angles before normalization underflow by accumulating exceptionally small raw prefixes exactly, then seed the ordinary compensated path once. Exactness is defined on the observed normalized denominator; native raster limits and encoded closure constraints remain. See [radial contracts](radial-contract.md#subnormal-leading-radial-weights-alpha97).
 
+## Alpha.98 changes
+
+A certified, allocation-light radial angular index provides logarithmic zero-distance hit and zero-tolerance miss queries and constant-time center queries. Unproved geometry retains the general grid; nonzero-distance queries retain the exact scan. See [datum-picking contracts](interaction-contract.md#certified-radial-angular-lookup-alpha98).
+
 ## Latest fully extended candidate
 
-Alpha.93 (2babfbca3e75eef77589de5b6264c63e91bed227) passed the full 31-job extended matrix and 745 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.97 (b1a6a10951bdf159054018cabdb9ca203199a101) passed the full 34-job extended matrix and 764 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

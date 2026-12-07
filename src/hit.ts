@@ -172,10 +172,85 @@ function distance(x:number,y:number,g:HitGeometry):number {
 }
 export function insidePlot(x:number,y:number,p:PlotRect):boolean{return x>=p.x&&y>=p.y&&x<=p.x+p.width&&y<=p.y+p.height;}
 
-/** A bounded uniform grid. Index construction and queries never call user code. */
+type SectorGeometry=Extract<HitGeometry,{kind:'sector'}>;
+/** A half-turn relative to the chosen origin ray, using the original
+ * coordinates. The opposite ray starts the second half; the origin
+ * itself starts the first. No rounded atan2 angle participates. */
+function relativeRayHalf(x:number,y:number,cx:number,cy:number,origin:Direction,dx=x-cx,dy=y-cy):0|1 {
+  const side=raySide(x,y,cx,cy,origin,dx,dy);
+  return side>0||(side===0&&onForwardRay(x,y,cx,cy,origin))?0:1;
+}
+function sameSectorRing(g:HitGeometry,first:SectorGeometry):g is SectorGeometry {
+  return g.kind==='sector'&&Object.is(g.x,first.x)&&Object.is(g.y,first.y)&&
+    Object.is(g.innerRadius,first.innerRadius)&&Object.is(g.outerRadius,first.outerRadius)&&
+    g.startAngle>=0&&g.startAngle<2*TAU&&g.sweep>0&&g.sweep<=TAU&&g.startAngle+g.sweep>g.startAngle;
+}
+/** Certify a single, strictly ordered run of minor sectors. Its two
+ * terminal neighbors are checked separately at query time so a rounded
+ * closing seam, large terminal sector or a collapsed ray cannot hide a
+ * later zero-distance tie. No per-sector index buffers are retained. */
+export function indexRadialTargets(targets:HitRange,plot:PlotRect):HitIndex|undefined {
+  const n=targets.length;
+  if(n<64)return undefined;
+  const first=targets.geometryAt(0);
+  if(first.kind!=='sector'||!sameSectorRing(first,first)||!Number.isFinite(first.x)||!Number.isFinite(first.y)||
+    !(first.innerRadius>=0&&first.outerRadius>first.innerRadius&&Number.isFinite(first.outerRadius)))return undefined;
+  const box=bounds(first);
+  if(!box.every(Number.isFinite)||outsideBox(first,box,plot,plot.x+plot.width,plot.y+plot.height))return undefined;
+  const last=targets.geometryAt(n-1);
+  if(!sameSectorRing(last,first))return undefined;
+  let boundary=first.startAngle+first.sweep;
+  const origin=sectorRay(boundary);
+  let previousRay=origin,previousHalf:0|1=0;
+  for(let i=1;i<n-1;i++){
+    const g=targets.geometryAt(i);
+    if(!sameSectorRing(g,first)||g.startAngle!==boundary||g.sweep>Math.PI/2)return undefined;
+    boundary=g.startAngle+g.sweep;
+    const end=sectorRay(boundary),half=relativeRayHalf(end[0],end[1],0,0,origin);
+    // A positive exact cross sign proves a strictly minor observed
+    // interval. The nondecreasing half-turn prevents a full wrap.
+    if(half<previousHalf||raySide(end[0],end[1],0,0,previousRay)<=0)return undefined;
+    previousRay=end;previousHalf=half;
+  }
+  if(last.startAngle!==boundary)return undefined;
+  return certifiedRadialIndex(targets,plot,first,last,origin);
+}
+function certifiedRadialIndex(targets:HitRange,plot:PlotRect,first:SectorGeometry,last:SectorGeometry,origin:Direction):HitIndex {
+  const n=targets.length,cx=first.x,cy=first.y,scan=scanIndex(targets,plot);
+  const result=(i:number,d:number):HitResult=>Object.freeze({...targets.at(i),distance:d});
+  return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
+    validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
+    const dx=x-cx,dy=y-cy;
+    if(dx===0&&dy===0)return last.innerRadius<=tolerance?result(n-1,last.innerRadius):undefined;
+    // The latest terminal target takes precedence, including at the seam.
+    if(sectorDistance(x,y,last)===0)return result(n-1,0);
+    const queryHalf=relativeRayHalf(x,y,cx,cy,origin,dx,dy);
+    // Upper bound of the interior start rays in the certified order.
+    // Equality advances to the later closed interval at a shared edge.
+    let lo=1,hi=n-1;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2),g=targets.geometryAt(mid) as SectorGeometry;
+      const ray=sectorRay(g.startAngle),half=relativeRayHalf(ray[0],ray[1],0,0,origin);
+      const order=queryHalf===half?raySide(x,y,cx,cy,ray,dx,dy):queryHalf-half;
+      if(order>=0)lo=mid+1;else hi=mid;
+    }
+    const candidate=Math.max(1,lo-1);
+    // A strictly minor, ordered interval admits both forward boundary
+    // rays. Outside it, the existing segment kernels cannot report
+    // zero unless the query lies on one of those admitted rays.
+    // Thus no other interior interval can beat this zero-distance hit.
+    if(distance(x,y,targets.geometryAt(candidate))===0)return result(candidate,0);
+    if(sectorDistance(x,y,first)===0)return result(0,0);
+    // Nonzero distances can tie after rounding even at remote angles.
+    // Retain the established exact reverse scan for every such query.
+    return tolerance===0?undefined:scan.hitTest(x,y,tolerance);
+  }});
+}
+/** A certified radial index or the ordinary bounded uniform grid. */
 export function createHitIndex(scene:RenderScene):HitIndex {
   if(scene.hitTargets===undefined)throw new Error('Hit testing is disabled');
-  return indexTargets(arrayHits(scene.hitTargets),scene.plot);
+  const targets=arrayHits(scene.hitTargets);
+  return (scene.coordinateSystem==='radial'?indexRadialTargets(targets,scene.plot):undefined)??indexTargets(targets,scene.plot);
 }
 function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{bins:(number[]|undefined)[];spill:number[]} {
   const right=plot.x+plot.width,bottom=plot.y+plot.height;

@@ -396,6 +396,34 @@ const mutants=[
     "before": "offset=(running.add(normalized)/total)*TAU;",
     "after": "offset=(running.add(weight)/total)*TAU;",
     "tests": ["radial-prefix.test.mjs"]
+  },
+  {
+    "id": "radial-index-upper-bound",
+    "path": "src/hit.ts",
+    "before": "if(order>=0)lo=mid+1;else hi=mid;",
+    "after": "if(order>0)lo=mid+1;else hi=mid;",
+    "tests": ["radial-index.test.mjs"]
+  },
+  {
+    "id": "radial-index-seam",
+    "path": "src/hit.ts",
+    "before": "if(sectorDistance(x,y,last)===0)return result(n-1,0);",
+    "after": "if(sectorDistance(x,y,last)<0)return result(n-1,0);",
+    "tests": ["radial-index.test.mjs"]
+  },
+  {
+    "id": "radial-index-continuity",
+    "path": "src/hit.ts",
+    "before": "if(!sameSectorRing(g,first)||g.startAngle!==boundary||g.sweep>Math.PI/2)return undefined;",
+    "after": "if(!sameSectorRing(g,first)||g.sweep>Math.PI/2)return undefined;",
+    "tests": ["radial-index.test.mjs"]
+  },
+  {
+    "id": "radial-index-fallback",
+    "path": "src/hit.ts",
+    "before": "return tolerance===0?undefined:scan.hitTest(x,y,tolerance);",
+    "after": "return undefined;",
+    "tests": ["radial-index.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

@@ -870,3 +870,11 @@ Commit d2c6da9626f97d08aba0c142b06ce98febcc2d2e passed Check 47890225931 (753 te
 # Alpha.97 subnormal leading radial weights
 
 See [radial contracts](radial-contract.md#subnormal-leading-radial-weights-alpha97). New regressions use an independent integer subnormal-lattice oracle with exact integer dominant totals, leading normalization underflow, cumulative invisible weights, hidden and zero rows, nonzero subnormal origins, normal-range handoff and ordinary scene/engine parity. Targeted mutations reintroduce the intermediate normalized rounding and drop the recovered prefix at handoff. CI records actual results.
+
+# Integrated alpha.96 shared radial boundaries and alpha.97 leading weights
+
+Alpha.96 commit 3aa94aad556ec505f70d6a46ed8bc1daf24949cd passed Check 47892502410 (759 tests) and Extended quality 47892502292 (33 jobs). Alpha.97 commit b1a6a10951bdf159054018cabdb9ca203199a101 passed Check 47894339838 (764 tests on Node 22/24) and Extended quality 47894339834 (34 jobs). Master advanced without a force update after both complete matrices passed.
+
+# Alpha.98 certified radial angular index
+
+See [datum-picking contracts](interaction-contract.md#certified-radial-angular-lookup-alpha98). Regression tests compare the new radial index and public/engine queries against forced complete scans, certify exact ordering across the half-turn and closing seam, check later ties and atan2-hidden displacements, instrument logarithmic geometry reads, reject altered geometry, and cover lifecycle/validation. Targeted mutations check shared-ray tie ordering, seam precedence, certificate continuity and nonzero fallback. The extended matrix records paired unchanged-grid versus radial construction and query timings on 512, 8192 and 32768 sectors. Actual results are recorded by CI.
