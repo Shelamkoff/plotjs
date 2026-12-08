@@ -6,12 +6,12 @@ const m=Number.MIN_VALUE,tau=2*Math.PI;
 function cfg(values,extra={}){
   return {kind:'donut',width:400,height:400,startAngle:0,hitTesting:true,data:values.map((value,i)=>({id:String(i),value})),...extra};
 }
-// Independent subnormal-lattice oracle. All selected source prefixes
-// are integer multiples of m. The observed denominator is an exact
-// integer (equal dominant weights); TAU is an exact 53-bit significand.
-const turnUnits=BigInt(tau*2**50),turnDenominator=1n<<50n;
-function latticeOffset(units,denominator){
-  const numerator=BigInt(units)*turnUnits,divisor=BigInt(denominator)*turnDenominator;
+// Independent subnormal-lattice oracle. Include all tiny raw weights
+// in the exact denominator and the origin before ties-to-even rounding.
+const turnUnits=BigInt(tau*2**50),turnDenominator=1n<<50n,weightUnit=1n<<1074n;
+function latticeOffset(units,dominant,smallTotal=units,originUnits=0){
+  const divisor=(BigInt(dominant)*weightUnit+BigInt(smallTotal))*turnDenominator;
+  const numerator=BigInt(originUnits)*divisor+BigInt(units)*turnUnits*weightUnit;
   let q=numerator/divisor;
   const rem=2n*(numerator%divisor);
   if(rem>divisor||(rem===divisor&&(q&1n)!==0n))q++;
@@ -38,7 +38,7 @@ test('many individually invisible weights accumulate on the exact angular lattic
   const s=buildRadialScene(cfg(values));
   let previous=0;
   for(let i=0;i<32;i++){
-    const expected=latticeOffset(i+1,32),slice=s.slices[i];
+    const expected=latticeOffset(i+1,32,32),slice=s.slices[i];
     assert.equal(slice.startAngle,previous);
     assert.equal(slice.sweep,expected-previous);
     previous=expected;
@@ -47,7 +47,7 @@ test('many individually invisible weights accumulate on the exact angular lattic
   assert.equal(s.slices[32].startAngle,previous);
   assert.equal(s.marks.length,7);
 });
-test('exact leading prefix handles the normalized total, hidden rows and nonzero angular origin',()=>{
+test('exact leading prefix handles the raw total, hidden rows and nonzero angular origin',()=>{
   let state=0x5ca1b1e;
   const next=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state;};
   for(let trial=0;trial<240;trial++){
@@ -57,10 +57,11 @@ test('exact leading prefix handles the normalized total, hidden rows and nonzero
     const hidden=new Set(hiddenIds);
     const values=[...units.map(u=>u*m),...Array(dominant).fill(max)];
     const s=buildRadialScene(cfg(values,{startAngle:origin,hiddenIds}));
+    const smallTotal=units.reduce((sum,u,i)=>sum+(hidden.has(String(i))?0:u),0);
     let accumulated=0,previous=origin;
     for(let i=0;i<units.length;i++){
       if(!hidden.has(String(i)))accumulated+=units[i];
-      const expected=origin+latticeOffset(accumulated,max*dominant);
+      const expected=latticeOffset(accumulated,max*dominant,smallTotal,origin/m);
       assert.equal(s.slices[i].startAngle,previous);
       assert.equal(s.slices[i].sweep,expected-previous);
       previous=expected;
@@ -71,13 +72,15 @@ test('exact leading prefix handles the normalized total, hidden rows and nonzero
   }
 });
 test('leaving the exact leading range seeds the ordinary accumulator with the whole prefix',()=>{
-  const a=2**-972;
-  const s=buildRadialScene(cfg([a,a,2*a,2*a,1]));
-  for(const [i,prefix] of [a,2*a,4*a,6*a].entries()){
-    const slice=s.slices[i];
-    assert.equal(slice.startAngle+slice.sweep,prefix*tau);
+  const a=2**-42,values=[a,a,2*a,4*a,2*a,1],total=1+10*a;
+  const s=buildRadialScene(cfg(values));
+  // The fourth row crosses the normalized 2^-40 gate; the fifth is
+  // an ordinary nonfinal row and must include the complete prefix.
+  for(const [i,weight] of [8*a,10*a].entries()){
+    const slice=s.slices[i+3];
+    assert.equal(slice.startAngle+slice.sweep,(weight/total)*tau);
   }
-  assert.equal(s.slices[4].startAngle,6*a*tau);
+  assert.equal(s.slices[5].startAngle,(10*a/total)*tau);
 });
 test('ordinary radial weights and provenance remain stable across hidden updates',()=>{
   const s=cfg([1,1,1,1],{kind:'pie'});
@@ -94,4 +97,39 @@ test('ordinary radial weights and provenance remain stable across hidden updates
     }
     assert.deepEqual(c.getScene(),original);
   }finally{c.destroy();}
+});
+
+test('raw leading denominator resolves a tie that the normalized total incorrectly rounds upward',()=>{
+  const dominant=2*tau,values=[3*m,dominant];
+  assert.equal(3*m/dominant,0);
+  for(const origin of [0,m,2*m,3*m]){
+    const scene=buildRadialScene(cfg(values,{startAngle:origin}));
+    assert.equal(scene.slices[0].sweep,m);
+    assert.equal(scene.slices[1].startAngle,origin+m);
+    assert.equal(scene.hitTargets[0].source.datumIndex,0);
+  }
+  const exact=buildRadialScene(cfg([m,dominant],{startAngle:m}));
+  assert.equal(exact.slices[0].sweep,0);
+  assert.equal(exact.slices[1].sweep,tau);
+});
+test('absolute leading endpoint rounds once instead of adding an already rounded offset',()=>{
+  const value=2**-1022,origin=3*m,dominant=2;
+  const scene=buildRadialScene(cfg([value,dominant],{startAngle:origin}));
+  const offset=(value/dominant)*tau;
+  assert.equal(offset+origin,6.990275687580921e-308);
+  assert.equal(scene.slices[1].startAngle,6.99027568758092e-308);
+  assert.equal(scene.slices[0].startAngle+scene.slices[0].sweep,scene.slices[1].startAngle);
+  assert.ok(scene.slices[1].startAngle<offset+origin);
+});
+test('small normal leading intervals use raw weights and retain hidden/zero source order',()=>{
+  // The former 2^-970 gate did not cover ordinary tiny fractions.
+  // These weights fit wholly inside the new exact leading range.
+  const values=[2**-53,0,2**-54,2**-55,1],hiddenIds=['2'];
+  const scene=buildRadialScene(cfg(values,{hiddenIds,startAngle:0}));
+  const dominant=1+2**-53+2**-55;
+  assert.equal(scene.slices[1].sweep,0);assert.equal(scene.slices[2].sweep,0);
+  assert.equal(scene.slices[0].startAngle,0);
+  assert.ok(scene.slices[3].sweep>0);
+  assert.deepEqual(scene.hitTargets.map(t=>t.source.datumIndex),[0,3,4]);
+  assert.ok(Math.abs(scene.slices[4].startAngle-(2**-53+2**-55)*tau/dominant)<2**-100);
 });

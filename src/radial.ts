@@ -86,12 +86,11 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
   const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
-  // Keep the ordinary compensated path unchanged for ordinary leading
-  // weights. For extremely small leading fractions, accumulate the raw
-  // source weights exactly, before either normalization or angular rounding.
-  // Leave a normal-range margin: subnormal discarded weights cannot
-  // accumulate to an ULP there even at the maximum JS array length.
-  const tinyPrefixLimit=total*2**-970;
+  // Treat very small leading fractions symmetrically with the exact
+  // closing tail. Ordinary leading weights skip the extra raw-total pass.
+  // The normalized threshold only selects the exceptional path; its
+  // denominator and absolute boundaries use the original raw weights.
+  const tinyPrefixLimit=total*2**-40;
   let leading=true,prefix:ReturnType<typeof createExactRadialPrefix>|undefined;
   const closingAngle=startAngle+TAU,tailLimit=TAU*(1-2**-40);
   let tail:ReturnType<typeof createExactRadialTail>|undefined;
@@ -101,11 +100,11 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     if(d.visible&&d.value>0){
       if(tail===undefined){
         const weight=d.value/max;
-        let offset:number;
+        let offset:number,exactTarget:number|undefined;
         if(leading&&(prefix!==undefined||weight<tinyPrefixLimit)){
-          prefix??=createExactRadialPrefix(max,total,TAU);
-          const [normalized,angle]=prefix(d.value);
-          if(normalized<tinyPrefixLimit)offset=angle;
+          prefix??=createExactRadialPrefix(data,max,startAngle,TAU);
+          const [normalized,angle,absolute]=prefix(d.value);
+          if(normalized<tinyPrefixLimit){offset=angle;exactTarget=absolute;}
           else{
             // Seed the ordinary accumulator with the complete recovered
             // prefix exactly once, rather than replaying rounded weights.
@@ -117,7 +116,11 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
           offset=(running.add(weight)/total)*TAU;
         }
         end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,offset));
-        target=startAngle+end;advance=end>previous;final=end===TAU;
+        target=Math.max(planned,startAngle+end);advance=end>previous;final=end===TAU;
+        if(exactTarget!==undefined&&index!==lastPositive){
+          target=Math.max(planned,Math.min(closingAngle,exactTarget));
+          advance=target>planned;final=target===closingAngle;
+        }
         // A rounded compensated denominator may swallow a small final
         // weight. Enter a permanent exact tail before the last positive
         // row; ordinary completed turns never need this extra pass.

@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.107, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.108, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -178,6 +178,10 @@ Fit the outer radial radius to exact plot clearances at the represented center, 
 
 Recover representable closing radial intervals from exact raw weights and round absolute boundaries directly on the exceptional tail path. Retain the ordinary compensated prefix and encoded-boundary policies. See [radial contracts](radial-contract.md#exact-closing-radial-boundaries-alpha107).
 
+## Alpha.108 changes
+
+Use the exact raw denominator and directly rounded absolute angle for exceptional leading fractions, expanding the gate to small normal prefixes while preserving the compensated handoff. Share exact weight partitioning with the closing tail. See [radial contracts](radial-contract.md#raw-total-exact-leading-radial-boundaries-alpha108).
+
 ## Latest fully extended candidate
 
-Alpha.106 (99adbf29befc27e5af2c10f0571102e5d19e1d67) passed the full 43-job extended matrix and 803 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.107 (0bc237f662311cb6dc54a916f51f4b6ad97664d9) passed the full 44-job extended matrix and 808 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

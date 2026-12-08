@@ -386,8 +386,8 @@ const mutants=[
   {
     "id": "radial-prefix-double-rounding",
     "path": "src/radial.ts",
-    "before": "if(normalized<tinyPrefixLimit)offset=angle;",
-    "after": "if(normalized<tinyPrefixLimit)offset=angle===0?0:(normalized/total)*TAU;",
+    "before": "if(normalized<tinyPrefixLimit){offset=angle;exactTarget=absolute;}",
+    "after": "if(normalized<tinyPrefixLimit){offset=angle===0?0:(normalized/total)*TAU;exactTarget=startAngle+offset+(absolute===0?0:0);}",
     "tests": ["radial-prefix.test.mjs"]
   },
   {
@@ -596,8 +596,8 @@ const mutants=[
   {
     "id": "radial-tail-raw-prefix",
     "path": "src/affine-fallback.ts",
-    "before": "const total=add(prefix,suffix),base=multiply(decode(origin),total),angle=decode(turn);",
-    "after": "const total=add(prefix,suffix),base=multiply(decode(origin),total),angle=decode(turn);prefix=ZERO;",
+    "before": "const total=add(prefix,parts[1]),base=multiply(decode(origin),total),angle=decode(turn);",
+    "after": "const total=add(prefix,parts[1]),base=multiply(decode(origin),total),angle=decode(turn);prefix=ZERO;",
     "tests": ["radial-tail.test.mjs"]
   },
   {
@@ -606,6 +606,20 @@ const mutants=[
     "before": "return roundQuotient(numerator.n,total.n,numerator.e-total.e);",
     "after": "return origin+roundQuotient(multiply(angle,prefix).n,total.n,multiply(angle,prefix).e-total.e)+(numerator.n===0n?0:0);",
     "tests": ["radial-tail.test.mjs"]
+  },
+  {
+    "id": "radial-leading-raw-total",
+    "path": "src/affine-fallback.ts",
+    "before": "denominator=radialWeightParts(data,0)[1],angle=decode(turn)",
+    "after": "denominator=radialWeightParts(data.map(row=>({value:row.value,visible:row.visible&&row.value===max})),0)[1],angle=decode(turn)",
+    "tests": ["radial-prefix.test.mjs"]
+  },
+  {
+    "id": "radial-leading-absolute-rounding",
+    "path": "src/affine-fallback.ts",
+    "before": "origin===0?offset:roundQuotient(absolute.n,denominator.n,absolute.e-denominator.e)",
+    "after": "origin+offset+(absolute.n===0n?0:0)",
+    "tests": ["radial-prefix.test.mjs"]
   }
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');

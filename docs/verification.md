@@ -954,3 +954,11 @@ Commit 99adbf29befc27e5af2c10f0571102e5d19e1d67 passed Check 47946385586 (803 te
 See [radial contracts](radial-contract.md#exact-closing-radial-boundaries-alpha107). A concrete [1, 2^-53] fixture formerly gave the first sector the full-turn sentinel although the exact first endpoint at zero origin is one encoding below TAU. Regressions compare exceptional tail boundaries with independent integer-lattice rounding, verify direct absolute rounding, hidden/zero accumulation, handoff and lifecycle. Python Fraction independently constructs the absolute boundaries and encoded sweeps for dominant-plus-small-tail cases. Targeted mutations disable exact-tail admission, discard the raw prefix, or restore intermediate offset rounding. CI records actual results.
 
 The initial targeted baseline passed all exact-tail rounding regressions but exposed an incorrect lifecycle test expectation at the positive-axis closing seam. The later recovered slice owns that closed boundary; the test now separately asserts seam precedence and interior ownership. Production source is unchanged in the correction.
+
+# Integrated alpha.107 exact closing radial boundaries
+
+Commit 0bc237f662311cb6dc54a916f51f4b6ad97664d9 passed Check 47948690218 (808 tests on Node 22/24) and Extended quality 47948690174 (44 jobs). Both independent oracle jobs verified the exact-tail reference, and all three targeted mutations were killed. Master advanced without force.
+
+# Alpha.108 exact raw-total leading boundaries
+
+See [radial contracts](radial-contract.md#raw-total-exact-leading-radial-boundaries-alpha108). Reproduced an upward subnormal tie caused by the old observed normalized denominator and a separate origin addition error near the normal/subnormal transition. The new leading kernel shares exact raw-weight partitioning with the tail and rounds the absolute endpoint directly. Updated independent lattice tests include the entire raw denominator and origin, and the handoff test crosses the expanded threshold before an ordinary nonfinal row. Three additional regressions cover denominator ties, absolute rounding and normal small fractions. Python Fraction checks independent leading fixtures with the dominant weight last. Targeted mutations check the raw denominator, absolute rounding, and the existing normalized-replay/handoff defects. CI records actual results.
