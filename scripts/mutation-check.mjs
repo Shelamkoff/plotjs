@@ -1273,6 +1273,27 @@ const mutants=[
     "tests": ["retained-renderers.test.mjs"]
   },
   {
+    "id": "canvas-reset-required",
+    "path": "src/canvas.ts",
+    "before": "else if(typeof ctx.reset==='function') ctx.reset();",
+    "after": "else if(typeof ctx.reset==='function') {}",
+    "tests": ["canvas.test.mjs"]
+  },
+  {
+    "id": "canvas-width-reset-required",
+    "path": "src/canvas.ts",
+    "before": "else canvas.width=width; // reset all state, including existing clipping",
+    "after": "else void width; // omit backing reset",
+    "tests": ["canvas.test.mjs"]
+  },
+  {
+    "id": "canvas-redundant-clear",
+    "path": "src/canvas.ts",
+    "before": "    ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);",
+    "after": "    ctx.clearRect(0,0,scene.width,scene.height);ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);",
+    "tests": ["canvas.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

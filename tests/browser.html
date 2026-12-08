@@ -6,6 +6,23 @@ import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,ma
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
+ // A transparent frame must erase every prior backing pixel, including
+ // when the previous context has a restrictive clip and nondefault state.
+ // Exercise both reset() and the width-assignment fallback, as well as a
+ // resize, at fractional backing ratios and on opaque contexts.
+ for(const ratio of [.75,1.25,2])for(const alpha of [true,false])for(const mode of ['resize','reset','width-fallback']){
+  const target=document.createElement('canvas'),fresh=document.createElement('canvas');
+  const scene=buildScene({width:301,height:173,series:[],theme:{background:'rgba(30,60,90,.25)',foreground:'rgba(0,0,0,0)',gridWidth:0,axisWidth:0}});
+  target.width=Math.round(scene.width*ratio)+(mode==='resize'?1:0);target.height=Math.round(scene.height*ratio);
+  const ctx=target.getContext('2d',{alpha}),reference=fresh.getContext('2d',{alpha});
+  ctx.fillStyle='rgba(255,0,0,1)';ctx.fillRect(0,0,target.width,target.height);
+  ctx.beginPath();ctx.rect(0,0,1,1);ctx.clip();ctx.translate(13,17);ctx.globalAlpha=.3;ctx.globalCompositeOperation='xor';
+  if(mode==='width-fallback')Object.defineProperty(ctx,'reset',{configurable:true,value:undefined});
+  try{renderCanvas(target,scene,ratio);renderCanvas(fresh,scene,ratio);}
+  finally{if(mode==='width-fallback')delete ctx.reset;}
+  const a=ctx.getImageData(0,0,target.width,target.height).data,b=reference.getImageData(0,0,fresh.width,fresh.height).data;
+  check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Canvas full bitmap reset parity '+mode+' '+ratio+' '+alpha);
+ }
  const config={width:400,height:240,theme:darkTheme,series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:null},{x:2,y:2}]},{id:'b',kind:'scatter',data:[{x:1,y:1}],style:{fill:'#ff0000',radius:6}}]};
  const chart=createChart(canvas,config,{pixelRatio:2});
  check(canvas.width===800 && canvas.height===480,'DPR sizing');

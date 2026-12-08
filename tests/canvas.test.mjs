@@ -330,3 +330,22 @@ test('Canvas explicit radial connections use canonical cardinal and wrapped rays
  // Native angles and ordinary forward/reverse arc counts stay unchanged.
  assert.equal(calls.filter(c=>c[0]==='arc').length,8);
 });
+
+test('Canvas clears the backing bitmap through exactly one reset strategy, without a redundant transformed clear',()=>{
+ const s=buildScene(spec({theme:{background:'rgba(30,60,90,.25)'}}));
+ for(const mode of ['resize','reset','width-fallback']){
+  const {canvas,calls}=fixture(),ctx=canvas.getContext('2d');
+  let width=mode==='resize'?300:s.width,height=mode==='resize'?150:s.height;
+  Object.defineProperties(canvas,{
+   width:{get(){return width;},set(v){width=v;calls.push(['width-reset',v]);}},
+   height:{get(){return height;},set(v){height=v;calls.push(['height-reset',v]);}}
+  });
+  if(mode==='width-fallback')Object.defineProperty(ctx,'reset',{value:undefined});
+  renderCanvas(canvas,s);
+  const resets=calls.filter(c=>['reset','width-reset','height-reset'].includes(c[0])).map(c=>c[0]);
+  assert.deepEqual(resets,mode==='resize'?['width-reset','height-reset']:mode==='reset'?['reset']:['width-reset']);
+  assert.ok(calls.findIndex(c=>c[0]==='setTransform')>calls.findIndex(c=>c[0]===resets.at(-1)));
+  assert.equal(calls.filter(c=>c[0]==='clearRect').length,0);
+  assert.ok(calls.some(c=>c[0]==='fillRect'&&c[1]===0&&c[2]===0&&c[3]===s.width&&c[4]===s.height));
+ }
+});

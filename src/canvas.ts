@@ -343,7 +343,8 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
   try {
     ctx.setTransform(sx,0,0,sy,0,0);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.setLineDash([]);ctx.lineCap='butt';ctx.lineJoin='round';
-    ctx.clearRect(0,0,scene.width,scene.height);
+    // Resizing, reset(), and the width-reset fallback all clear the
+    // entire backing bitmap. A transformed clearRect here is redundant.
     ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);
     if(scene.coordinateSystem==='cartesian')axes(ctx,scene);
     ctx.save();

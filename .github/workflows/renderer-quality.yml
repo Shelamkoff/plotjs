@@ -8,6 +8,8 @@ on:
       - 'src/canvas.ts'
       - 'src/canvas-disk-path.ts'
       - 'tests/retained-renderers.test.mjs'
+      - 'tests/canvas.test.mjs'
+      - 'tests/browser.html'
       - 'benchmarks/browser-load.html'
       - 'scripts/browser-load.mjs'
       - 'scripts/mutation-check.mjs'
@@ -42,7 +44,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- svg-fixed-arc-radius svg-variable-arc-radius svg-disk-chunk-offset canvas-growth-admission canvas-growth-clone canvas-growth-tail
+      - run: npm run test:mutation -- svg-fixed-arc-radius svg-variable-arc-radius svg-disk-chunk-offset canvas-growth-admission canvas-growth-clone canvas-growth-tail canvas-reset-required canvas-width-reset-required canvas-redundant-clear
   native-svg:
     runs-on: ubuntu-latest
     timeout-minutes: 10
