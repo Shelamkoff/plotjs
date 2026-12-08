@@ -85,8 +85,12 @@ test('detached seeds expire correctly with fragmented rows, gap-only updates and
  r.appendMany(Array.from({length:20},(_,i)=>make(n*2+i)));f.update(spec());assert.ok(f.cached.seed);
  const idx=f.index();assert.equal(f.cached.stream.base,10);inspect(f.cached.stream,f.built.scene.plot);compare(idx,f.built.scene);
  const growth=new RingBuffer(n+1000);growth.appendMany(Array.from({length:n},(_,i)=>({...row(i),size:30})));
- const g=fixture(cfg(growth.snapshot(),'bubble'));g.index();growth.append({x:50,y:null,size:30});g.update(cfg(growth.snapshot(),'bubble'));assert.ok(g.cached.seed);
- g.index();assert.equal(g.cached.stream.base,0);inspect(g.cached.stream,g.built.scene.plot);
+ const g=fixture(cfg(growth.snapshot(),'bubble'));g.index();const prior=g.cached.stream;
+ growth.append({x:50,y:null,size:30});g.update(cfg(growth.snapshot(),'bubble'));assert.ok(g.cached.seed);
+ g.index();assert.equal(g.cached.stream.base,0);
+ assert.equal(g.cached.stream.bins,prior.bins);assert.equal(g.cached.stream.spill,prior.spill);
+ assert.equal(g.cached.stream.directory,prior.directory);assert.equal(g.cached.stream.duplicates,prior.duplicates);
+ assert.notEqual(g.cached.stream.targets,prior.targets);inspect(g.cached.stream,g.built.scene.plot);
  growth.append({x:50,y:50,size:30});g.update(cfg(growth.snapshot(),'bubble'));g.index();inspect(g.cached.stream,g.built.scene.plot);compare(g.index(),g.built.scene);
 });
 test('small grids preserve live seeds; detached seeds invalidate on incompatible changes',()=>{

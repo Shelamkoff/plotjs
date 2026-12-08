@@ -937,6 +937,27 @@ const mutants=[
     "tests": ["compact-hits.test.mjs"]
   },
   {
+    "id": "stream-share-cell-table",
+    "path": "src/hit.ts",
+    "before": "bins=writableBins??old.bins;",
+    "after": "bins=writableBins??old.bins.slice();",
+    "tests": ["stream-scatter-grid.test.mjs"]
+  },
+  {
+    "id": "stream-share-duplicates",
+    "path": "src/hit.ts",
+    "before": "if(removed===0&&retained===targets.length&&!firstChanged&&!lastChanged)duplicateRuns=old.duplicates;",
+    "after": "if(removed===0&&retained===targets.length&&!firstChanged&&!lastChanged&&Boolean(0))duplicateRuns=old.duplicates;",
+    "tests": ["stream-scatter-grid.test.mjs"]
+  },
+  {
+    "id": "stream-cell-edit",
+    "path": "src/hit.ts",
+    "before": "(writableBins??=old.bins.slice())[id]=bucket;",
+    "after": "(writableBins??=old.bins.slice())[id]=previous;",
+    "tests": ["stream-scatter-grid.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

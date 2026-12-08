@@ -33,7 +33,7 @@ test('scatter FIFO grid updates only touched uint32 buckets and keeps prior indi
  inspect(old);const saved=old.bins.map(b=>b?.slice());
  ring.appendMany([row(5000),row(5001),row(5002),row(5003)]);f.update(config(ring.snapshot()));
  assert.equal(f.grid,old);const next=f.index(),grid=f.grid;
- assert.equal(grid.base,4);assert.notEqual(grid,old);inspect(grid);
+ assert.equal(grid.base,4);assert.notEqual(grid,old);assert.notEqual(grid.bins,old.bins);inspect(grid);
  assert.ok(grid.bins.some((b,i)=>b&&b===old.bins[i]));assert.ok(grid.bins.filter((b,i)=>b!==old.bins[i]).length<grid.bins.length/2);
  for(let i=0;i<grid.bins.length;i++)if(grid.bins[i]&&old.bins[i]&&grid.bins[i]!==old.bins[i])assert.notEqual(grid.bins[i].buffer,old.bins[i].buffer);
  assert.deepEqual(old.bins,saved);compare(first,previous);compare(next,f.built.scene);
@@ -43,6 +43,7 @@ test('scatter gap-only transitions keep all buckets but rebase row indices, incl
  const f=fixture(config(ring.snapshot())),first=f.index(),old=f.grid,previous=f.built.scene;
  for(let j=0;j<3;j++){ring.append({x:j,y:null});f.update(config(ring.snapshot()));assert.equal(f.grid,old);}
  const next=f.index(),grid=f.grid;assert.equal(grid.base,0);assert.equal(grid.spill,old.spill);
+ assert.equal(grid.bins,old.bins);assert.equal(grid.duplicates,old.duplicates);assert.notEqual(grid.targets,old.targets);
  for(let i=0;i<grid.bins.length;i++)assert.equal(grid.bins[i],old.bins[i]);
  const prior=previous.hitTargets[0],current=f.built.scene.hitTargets[0];
  assert.equal(prior.source.pointIndex,4);assert.equal(current.source.pointIndex,1);assert.deepEqual(current.source.point,prior.source.point);
@@ -116,4 +117,31 @@ test('fragmented native scatter FIFO grid obtains overlap ranks directly from ma
  assert.equal(selects,0,'grid overlap must not perform bitmap select');
  assert.equal(f.grid.base,1);assert.notEqual(f.grid,old);
  inspect(f.grid);compare(initial,previous);compare(next,f.built.scene);
+});
+
+test('spill-only FIFO edits retain the immutable cell table but refresh the spill and duplicate ordinals',()=>{
+ const n=4096,ring=make(n,Array.from({length:n},(_,i)=>({x:50,y:50,size:i})));
+ const spec=()=>config(ring.snapshot(),{}, {style:{radius:1000}}),f=fixture(spec()),first=f.index(),old=f.grid,previous=f.built.scene;
+ assert.equal(old.spill.length,n);
+ ring.append({x:50,y:50,size:n});f.update(spec());
+ const index=f.index(),grid=f.grid;
+ assert.equal(grid.bins,old.bins);assert.notEqual(grid.spill,old.spill);
+ assert.notEqual(grid.duplicates,old.duplicates);assert.deepEqual(grid.duplicates.ranges,[1,n+1]);
+ assert.equal(old.spill[0],0);assert.equal(grid.spill[0],1);
+ const g=previous.hitTargets[0].geometry;
+ assert.equal(first.hitTest(g.x,g.y,0).source.point.size,n-1);
+ assert.equal(index.hitTest(g.x,g.y,0).source.point.size,n);
+ compare(first,previous);compare(index,f.built.scene);inspect(grid);
+});
+test('fully clipped FIFO edits share cell and spill storage but preserve new ordinal metadata',()=>{
+ const n=512,ring=make(n,Array.from({length:n},(_,i)=>({x:i<32||i>=n-32?0:50,y:50,size:i})));
+ const spec=()=>config(ring.snapshot(),{xAxis:{domain:[0,100],viewport:[30,70]}}),f=fixture(spec()),first=f.index(),old=f.grid,previous=f.built.scene;
+ assert.equal(old.duplicates.ranges.length,6);
+ ring.append({x:0,y:50,size:n});f.update(spec());
+ const index=f.index(),grid=f.grid;
+ assert.equal(grid.base,1);assert.equal(grid.bins,old.bins);assert.equal(grid.spill,old.spill);
+ assert.equal(grid.memberships,old.memberships);assert.notEqual(grid.duplicates,old.duplicates);
+ assert.deepEqual(grid.duplicates.ranges,[32,n-32,n-32,n+1]);
+ assert.deepEqual(old.duplicates.ranges,[0,32,32,n-32,n-32,n]);
+ compare(first,previous);compare(index,f.built.scene);inspect(grid);
 });

@@ -734,7 +734,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     }else old=undefined;
   }else old=undefined;
   if(!old)return coldStream(kind,source,targets,plot,ideal,ideal,limit);
-  let bins:(Uint32Array|undefined)[],spill:Uint32Array,duplicates:DuplicateRunBuilder,directory:Uint32Array|undefined;
+  let bins:readonly (Uint32Array|undefined)[],spill:Uint32Array,duplicateRuns:DuplicateRuns,directory:Uint32Array|undefined;
   let memberships=old.memberships;
   {
     const edits=new Map<number,BucketEdit>(),right=plot.x+plot.width,bottom=plot.y+plot.height;
@@ -787,31 +787,42 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
       for(const change of edit.boundary??[])memberships+=change.add?1:-1;
     }
     if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
-    duplicates=resumeDuplicateRuns(old.duplicates,base,retained,firstChanged,lastChanged,targets.geometryAt(retained-1));
-    let tailMemberships=0;
-    for(let i=retained;i<targets.length;i++){
-      const g=targets.geometryAt(i),ordinal=base+i,k=code(g),added=membershipCount(k);
-      memberships+=added;tailMemberships+=added;
-      if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
-      // Large JS tail lists are more expensive than direct typed cold
-      // construction. Rebuild before retaining more than this scratch cap.
-      if(tailMemberships>MAX_STREAM_TAIL_MEMBERSHIPS)return coldStream(kind,source,targets,plot,ideal,n,limit);
-      duplicates.add(ordinal,g);
-      visitCoverage(k,n,id=>{(editFor(id).tail??=[]).push(ordinal);});
+    // A gap-only edit can rebase logical source rows without changing
+    // any hit ordinal or shape. Share duplicate metadata only under
+    // that stronger proof, not merely when cell coverage is unchanged.
+    if(removed===0&&retained===targets.length&&!firstChanged&&!lastChanged)duplicateRuns=old.duplicates;
+    else{
+      const duplicates=resumeDuplicateRuns(old.duplicates,base,retained,firstChanged,lastChanged,targets.geometryAt(retained-1));
+      let tailMemberships=0;
+      for(let i=retained;i<targets.length;i++){
+        const g=targets.geometryAt(i),ordinal=base+i,k=code(g),added=membershipCount(k);
+        memberships+=added;tailMemberships+=added;
+        if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
+        // Large JS tail lists are more expensive than direct typed cold
+        // construction. Rebuild before retaining more than this scratch cap.
+        if(tailMemberships>MAX_STREAM_TAIL_MEMBERSHIPS)return coldStream(kind,source,targets,plot,ideal,n,limit);
+        duplicates.add(ordinal,g);
+        visitCoverage(k,n,id=>{(editFor(id).tail??=[]).push(ordinal);});
+      }
+      duplicateRuns=duplicates.finish(base+targets.length);
     }
-    bins=old.bins.slice();spill=old.spill;
+    // Copy the immutable cell table only on a real cell edit.
+    // Spill-only and fully clipped transitions can share the entire table.
+    let writableBins:(Uint32Array|undefined)[]|undefined;
+    spill=old.spill;
     const dirty=targets.length>=DETACH_STREAM_MIN?new Set<number>():undefined;
     for(const [id,edit] of edits){
-      const previous=id===-1?spill:bins[id],bucket=replaceBucket(previous,base,edit);
+      const previous=id===-1?spill:old.bins[id],bucket=replaceBucket(previous,base,edit);
       if(id===-1)spill=bucket??new Uint32Array(0);
-      else{
-        bins[id]=bucket;
-        if(bucket!==previous)dirty?.add(Math.floor(id/DIRECTORY_BLOCK));
+      else if(bucket!==previous){
+        (writableBins??=old.bins.slice())[id]=bucket;
+        dirty?.add(Math.floor(id/DIRECTORY_BLOCK));
       }
     }
+    bins=writableBins??old.bins;
     if(dirty)directory=refreshBucketDirectory(old.directory,bins,dirty);
   }
-  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,bins,spill,duplicates:duplicates.finish(base+targets.length),...(directory?{directory}:{})};
+  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,bins,spill,duplicates:duplicateRuns,...(directory?{directory}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.
