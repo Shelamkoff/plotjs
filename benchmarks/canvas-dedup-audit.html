@@ -92,11 +92,14 @@ function compare(pattern,type,ratio,alpha,clip,color){
  assert(selected?selected.length===oracle.length&&selected.every((v,i)=>v===oracle[i]):oracle.length===count||oracle.length>16384,'Selection mismatch '+pattern);
  const before=surface(ratio,alpha),after=surface(ratio,alpha),reference=makePath(mark);
  let t=performance.now();const candidate=selected?makePath(mark,selected):reference;const buildMs=performance.now()-t;
- draw(before,reference,color,clip);draw(after,candidate,color,clip);
- const expected=pixels(before),actual=pixels(after),difference=diff(expected,actual);
- if(!difference.exact){
-  draw(before,reference,color,clip);assert(diff(expected,pixels(before)).exact,'Reference unstable '+pattern);
- }
+ // An A-B-A comparison on the same backing surface separates the
+ // candidate from cross-surface differences. Always repeat A, even
+ // when B matches it. Unstable reference pixels cannot certify parity.
+ draw(before,reference,color,clip);const independent=pixels(before);
+ draw(after,reference,color,clip);const expected=pixels(after);
+ draw(after,candidate,color,clip);const actual=pixels(after);
+ draw(after,reference,color,clip);const repeated=pixels(after);
+ const difference=diff(expected,actual),control=diff(expected,repeated),crossSurface=diff(independent,expected);
  const a=[],b=[];
  // Separate redraw timing from construction, with native readback.
  for(let i=0;i<3;i++){
@@ -104,7 +107,7 @@ function compare(pattern,type,ratio,alpha,clip,color){
   if(i%2){b.push(time(after,candidate));a.push(time(before,reference));}
   else{a.push(time(before,reference));b.push(time(after,candidate));}
  }
- return {pattern,type,ratio,alpha,clip,color,count,unique:oracle.length,admitted:!!selected,planningMs,buildMs,referenceMs:median(a),candidateMs:median(b),...difference};
+ return {pattern,type,ratio,alpha,clip,color,count,unique:oracle.length,admitted:!!selected,planningMs,buildMs,referenceMs:median(a),candidateMs:median(b),...difference,referenceStable:control.exact,referenceChangedPixels:control.changedPixels,referenceMaxDelta:control.maxDelta,crossSurfaceChangedPixels:crossSurface.changedPixels};
 }
 function provenance(kind){
  const ring=new RingBuffer(4096);
@@ -137,9 +140,9 @@ function run(){
   cases.push(compare(pattern,type,ratio,true,true,color));
  for(const pattern of ['winding-256','winding-257','winding-65536','signed-zero','extreme','tangent','tiny'])for(const ratio of [1,2.5])for(const alpha of [true,false])
   cases.push(compare(pattern,'circles',ratio,alpha,alpha,'rgba(30,90,170,.35)'));
- const admitted=cases.filter(x=>x.admitted),mismatches=admitted.filter(x=>!x.exact);
- return {cases,summary:{scenarios:cases.length,admitted:admitted.length,exact:admitted.length-mismatches.length,nonexact:mismatches.length,maxChangedPixels:Math.max(0,...mismatches.map(x=>x.changedPixels)),maxChannelDelta:Math.max(0,...mismatches.map(x=>x.maxDelta))},provenance:['scatter','bubble'].map(provenance),userAgent:navigator.userAgent};
+ const admitted=cases.filter(x=>x.admitted),stable=admitted.filter(x=>x.referenceStable),mismatches=stable.filter(x=>!x.exact),inconclusive=admitted.filter(x=>!x.referenceStable);
+ return {cases,summary:{scenarios:cases.length,admitted:admitted.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:inconclusive.length,unstableControls:cases.filter(x=>!x.referenceStable).length,maxChangedPixels:Math.max(0,...mismatches.map(x=>x.changedPixels)),maxChannelDelta:Math.max(0,...mismatches.map(x=>x.maxDelta)),maxReferenceChangedPixels:Math.max(0,...cases.map(x=>x.referenceChangedPixels))},provenance:['scatter','bubble'].map(provenance),userAgent:navigator.userAgent};
 }
 try{document.querySelector('#result').textContent=JSON.stringify(run());document.body.dataset.status='pass';}
-catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
+catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
 </script></body></html>

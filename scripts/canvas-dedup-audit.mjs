@@ -29,9 +29,12 @@ try{
  assert.deepEqual(errors,[]);assert.equal(result.status,'pass',result.text);
  const data=JSON.parse(result.text);
  assert.equal(data.cases.length,60);
+ assert.equal(data.summary.exact+data.summary.nonexact+data.summary.inconclusive,data.summary.admitted);
+ assert.ok(data.cases.every(x=>typeof x.referenceStable==='boolean'));
  assert.ok(data.provenance.every(x=>x.exact&&x.checks===4));
  for(const row of data.cases)console.log('PLOTJS_DEDUP_CASE '+JSON.stringify(row));
  console.log('PLOTJS_DEDUP_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),...data.summary,provenance:data.provenance}));
- // Nonexact cases are diagnostic results, not ignored correctness failures:
- // the alternative is not in production and must not be enabled on this evidence.
+ // Nonexact and reference-unstable cases are explicit diagnostic
+ // results: the candidate remains experimental. Neither category
+ // can establish compliance with the exact-rendering contract.
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}
