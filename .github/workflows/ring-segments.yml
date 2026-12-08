@@ -9,6 +9,7 @@ on:
       - 'src/ring-segments.ts'
       - 'tests/ring-segments.test.mjs'
       - 'benchmarks/ring-segments.mjs'
+      - 'scripts/ring-segment-release-probe.mjs'
       - 'scripts/mutation-check.mjs'
 permissions:
   contents: read
@@ -41,3 +42,18 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix
+  ownership:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node --expose-gc scripts/ring-segment-release-probe.mjs
