@@ -279,3 +279,33 @@ test('mixed-anchor centroid promotion preserves the exact sum and anchor product
   }
  }
 });
+
+test('LTTB centroid promotes each axis independently without converting integral rows',()=>{
+ const rows=Array.from({length:4096},(_,i)=>[1+i%7,i%2?.5:.75]);
+ const original=globalThis.BigInt;
+ for(const data of [rows,rows.map(([x,y])=>[y,x])]){
+  let conversions=0;
+  globalThis.BigInt=new Proxy(original,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
+  let rank;
+  try{rank=createExactTriangleRank(.5,-.5,data);}
+  finally{globalThis.BigInt=original;}
+  assert.ok(conversions<=16,'mixed centroid construction should not convert individual integral rows');
+  const a=lattice(.5),b=lattice(-.5),dx=data.reduce((s,p)=>s+lattice(p[0])-a,0n),dy=data.reduce((s,p)=>s+lattice(p[1])-b,0n);
+  let best=-1n;
+  for(const [x,y] of [[0,0],[1,2],[-3,4],[Number.MIN_VALUE,0],[0,Number.MAX_VALUE],[0,-Number.MAX_VALUE]]){
+   const cross=(lattice(x)-a)*dy-(lattice(y)-b)*dx,score=cross<0n?-cross:cross;
+   assert.equal(rank(x,y),score>best);
+   if(score>best)best=score;
+  }
+ }
+});
+test('LTTB independently promotes an unsafe partial sum after the opposite axis became dyadic',()=>{
+ const M=Number.MAX_SAFE_INTEGER;
+ for(const swap of [false,true]){
+  const orient=([x,y])=>swap?[y,x]:[x,y];
+  const rank=createExactTriangleRank(0,0,[[M,.5],[2,.5],[-M,0]].map(orient));
+  // Exact displacement (2,1) or its transpose. Rounding M+2 first
+  // would incorrectly select the second candidate.
+  assert.deepEqual([[0,1],[3,1],[4,1],[5,1]].map(p=>rank(...orient(p))),[true,false,false,true]);
+ }
+});

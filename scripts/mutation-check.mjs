@@ -645,8 +645,8 @@ const mutants=[
   {
     "id": "lttb-centroid-anchor",
     "path": "src/affine-fallback.ts",
-    "before": "dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));",
-    "after": "dx=add(sumX,multiply(n,anchorX)),dy=add(sumY,multiply(n,anchorY));",
+    "before": "dx=subtract(sumX??triangleCoordinate(sx),multiply(n,anchorX)),dy=subtract(sumY??triangleCoordinate(sy),multiply(n,anchorY));",
+    "after": "dx=add(sumX??triangleCoordinate(sx),multiply(n,anchorX)),dy=add(sumY??triangleCoordinate(sy),multiply(n,anchorY));",
     "tests": ["sampling.test.mjs"]
   },
   {
@@ -659,15 +659,15 @@ const mutants=[
   {
     "id": "lttb-integer-admission",
     "path": "src/affine-fallback.ts",
-    "before": "let integer=true,sx=0,sy=0;",
-    "after": "let integer=false,sx=0,sy=0;",
+    "before": "let integer=true,sx=0,sy=0,count=0;\n  let sumX:Dyadic|undefined,sumY:Dyadic|undefined;",
+    "after": "let integer=false,sx=0,sy=0,count=0;\n  let sumX:Dyadic|undefined=ZERO,sumY:Dyadic|undefined=ZERO;",
     "tests": ["sampling.test.mjs"]
   },
   {
     "id": "lttb-centroid-anchor-independent",
     "path": "src/affine-fallback.ts",
-    "before": "let integer=true,sx=0,sy=0;",
-    "after": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;",
+    "before": "let integer=true,sx=0,sy=0,count=0;\n  let sumX:Dyadic|undefined,sumY:Dyadic|undefined;",
+    "after": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0,count=0;\n  let sumX:Dyadic|undefined=integer?undefined:ZERO,sumY:Dyadic|undefined=integer?undefined:ZERO;",
     "tests": ["sampling.test.mjs"]
   },
   {
@@ -689,6 +689,34 @@ const mutants=[
     "path": "src/affine-fallback.ts",
     "before": "Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(nx)&&Number.isSafeInteger(ny)",
     "after": "Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isInteger(nx)&&Number.isInteger(ny)",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-x-independent",
+    "path": "src/affine-fallback.ts",
+    "before": "if(Number.isSafeInteger(x)&&Number.isSafeInteger(nx))sx=nx;",
+    "after": "if(sumY===undefined&&Number.isSafeInteger(x)&&Number.isSafeInteger(nx))sx=nx;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-y-independent",
+    "path": "src/affine-fallback.ts",
+    "before": "if(Number.isSafeInteger(y)&&Number.isSafeInteger(ny))sy=ny;",
+    "after": "if(sumX===undefined&&Number.isSafeInteger(y)&&Number.isSafeInteger(ny))sy=ny;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-x-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "Number.isSafeInteger(x)&&Number.isSafeInteger(nx))sx=nx",
+    "after": "Number.isSafeInteger(x)&&Number.isInteger(nx))sx=nx",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-y-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "Number.isSafeInteger(y)&&Number.isSafeInteger(ny))sy=ny",
+    "after": "Number.isSafeInteger(y)&&Number.isInteger(ny))sy=ny",
     "tests": ["sampling.test.mjs"]
   },
   {

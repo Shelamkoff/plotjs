@@ -176,10 +176,11 @@ function integerTriangleRank(ax:number,ay:number,dx:number,dy:number):(x:number,
  * sums and determinants stay on Number only while every intermediate
  * is a safe integer; otherwise promote without losing exact state. */
 export function createExactTriangleRank(ax:number,ay:number,points:Iterable<readonly [number,number]>):(x:number,y:number)=>boolean {
-  // The raw centroid sums do not depend on the anchor. Keep their
-  // certified integer lane even when the anchor needs dyadic arithmetic.
-  let integer=true,sx=0,sy=0;
-  let sumX=ZERO,sumY=ZERO,count=0;
+  // Each raw centroid sum is independent of the anchor and other axis.
+  // Undefined denotes a certified safe-integer partial sum; promote
+  // only the affected axis, once, before losing any exact information.
+  let integer=true,sx=0,sy=0,count=0;
+  let sumX:Dyadic|undefined,sumY:Dyadic|undefined;
   for(const [x,y] of points){
     count++;
     if(integer){
@@ -187,20 +188,26 @@ export function createExactTriangleRank(ax:number,ay:number,points:Iterable<read
       if(Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(nx)&&Number.isSafeInteger(ny)){
         sx=nx;sy=ny;continue;
       }
-      // Promote the exact preceding partial sums, not the failed
-      // rounded addition. Continue with the current original row.
-      integer=false;sumX=triangleCoordinate(sx);sumY=triangleCoordinate(sy);
+      integer=false;
     }
-    sumX=add(sumX,triangleCoordinate(x));sumY=add(sumY,triangleCoordinate(y));
+    if(sumX===undefined){
+      const nx=sx+x;
+      if(Number.isSafeInteger(x)&&Number.isSafeInteger(nx))sx=nx;
+      else sumX=add(triangleCoordinate(sx),triangleCoordinate(x));
+    }else sumX=add(sumX,triangleCoordinate(x));
+    if(sumY===undefined){
+      const ny=sy+y;
+      if(Number.isSafeInteger(y)&&Number.isSafeInteger(ny))sy=ny;
+      else sumY=add(triangleCoordinate(sy),triangleCoordinate(y));
+    }else sumY=add(sumY,triangleCoordinate(y));
   }
   if(integer){
     if(Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)){
       const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
       if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
     }
-    sumX=triangleCoordinate(sx);sumY=triangleCoordinate(sy);
   }
-  const anchorX=triangleCoordinate(ax),anchorY=triangleCoordinate(ay),n=triangleCoordinate(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
+  const anchorX=triangleCoordinate(ax),anchorY=triangleCoordinate(ay),n=triangleCoordinate(count),dx=subtract(sumX??triangleCoordinate(sx),multiply(n,anchorX)),dy=subtract(sumY??triangleCoordinate(sy),multiply(n,anchorY));
   return dyadicTriangleRank(anchorX,anchorY,dx,dy);
 }
 
