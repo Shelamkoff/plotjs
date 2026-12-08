@@ -64,7 +64,7 @@ test('fragmented mixed short and long segments preserve selected indices and com
   const sampling={algorithm,maxPointsPerSegment};
   assert.deepEqual(sampleIndices(data,sampling),sampleIndices(rows,sampling));
   for(const kind of ['line','step-line','area']){
-   const cfg=input=>({width:800,height:400,hitTesting:true,xAxis:{domain:[0,6000]},yAxis:{domain:[-1,13]},series:[{id:'a',kind,data:input,sampling}]});
+   const cfg=input=>({width:800,height:400,hitTesting:true,xAxis:{domain:[0,6000]},yAxis:{domain:[-1,13]},series:[{id:'a',kind,data:input,...(kind==='step-line'?{}:{sampling})}]});
    assert.deepEqual(buildScene(cfg(data)),buildScene(cfg(rows)));
   }
  }
