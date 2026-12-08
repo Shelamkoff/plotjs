@@ -41,16 +41,8 @@ function verify(snapshot,end){
   assert.deepEqual(actual,expected);
  }
 }
-let ring,retained,current,end=capacity;
 const physical=[],columns=[],snapshots=[],ringRef=[];
 const memory=()=>{const p=process.memoryUsage();return {arrayBuffers:p.arrayBuffers,heapUsed:p.heapUsed,rss:p.rss};};
-ring=track(physical,()=>new RingBuffer(capacity,{snapshotStorage:'segmented'}));
-ringRef.push(new WeakRef(ring));
-assert.equal(physical.length,3);
-ring.appendMany(batch(0,capacity));
-retained=track(columns,()=>ring.snapshot());
-current=retained;snapshots.push(new WeakRef(retained));verify(current,end);
-assert.equal(columns.length,blockCount*3);
 async function checkpoint(stage,expected){
  await collect();
  const row={stage,physical:inspect(physical),columns:inspect(columns),liveSnapshots:live(snapshots),liveRings:live(ringRef),...memory()};
@@ -59,30 +51,44 @@ async function checkpoint(stage,expected){
  return row;
 }
 const one={arrays:blockCount*3,buffers:blockCount*3,bytes:capacity*24};
-await checkpoint('first',{physical:{arrays:3,buffers:3,bytes:capacity*24},columns:one,liveSnapshots:1,liveRings:1});
-let allocated=0;
-for(let t=0;t<240;t++){
- const n=t%31===0?1100:100;
- ring.appendMany(batch(end,n));end+=n;
- const before=columns.length;
- const next=track(columns,()=>ring.snapshot());
- for(let i=before;i<columns.length;i++)allocated+=columns[i].bytes;
- assert.deepEqual(snapshotOverlap(current,next),{offset:n,count:capacity-n});
- current=next;snapshots.push(new WeakRef(next));
- if(t%30===29)verify(current,end);
+async function exercise(){
+ let ring,retained,current,end=capacity;
+ ring=track(physical,()=>new RingBuffer(capacity,{snapshotStorage:'segmented'}));
+ ringRef.push(new WeakRef(ring));
+ assert.equal(physical.length,3);
+ ring.appendMany(batch(0,capacity));
+ retained=track(columns,()=>ring.snapshot());
+ current=retained;snapshots.push(new WeakRef(retained));verify(current,end);
+ assert.equal(columns.length,blockCount*3);
+ await checkpoint('first',{physical:{arrays:3,buffers:3,bytes:capacity*24},columns:one,liveSnapshots:1,liveRings:1});
+ let allocated=0;
+ for(let t=0;t<240;t++){
+  const n=t%31===0?1100:100;
+  ring.appendMany(batch(end,n));end+=n;
+  const before=columns.length;
+  const next=track(columns,()=>ring.snapshot());
+  for(let i=before;i<columns.length;i++)allocated+=columns[i].bytes;
+  assert.deepEqual(snapshotOverlap(current,next),{offset:n,count:capacity-n});
+  current=next;snapshots.push(new WeakRef(next));
+  if(t%30===29)verify(current,end);
+ }
+ await checkpoint('retained-first-and-current',{liveSnapshots:2,liveRings:1});
+ verify(retained,capacity);retained=undefined;
+ await checkpoint('current-only',{columns:one,liveSnapshots:1,liveRings:1});
+ const copiedBytes=allocated,contiguousBytes=240*capacity*24;
+ assert.ok(copiedBytes<contiguousBytes/100,'Expected at least 100x fewer copied column bytes');
+ // Clear while the last snapshot remains alive. The cache must not
+ // mutate or retain an extra generation of immutable data.
+ ring.clear();
+ assert.equal(ring.snapshot().length,0);
+ await checkpoint('cleared',{columns:one,liveSnapshots:1,liveRings:1});
+ ring=undefined;
+ await checkpoint('snapshot-outlives-ring',{physical:{arrays:0,buffers:0,bytes:0},columns:one,liveSnapshots:1,liveRings:0});
+ verify(current,end);current=undefined;
+ // End the entire async activation that used the snapshots before the
+ // last collection: V8 may keep await-spanning temporary registers live.
+ return {copiedBytes,contiguousBytes};
 }
-await checkpoint('retained-first-and-current',{liveSnapshots:2,liveRings:1});
-verify(retained,capacity);retained=undefined;
-await checkpoint('current-only',{columns:one,liveSnapshots:1,liveRings:1});
-const copiedBytes=allocated,contiguousBytes=240*capacity*24;
-assert.ok(copiedBytes<contiguousBytes/100,'Expected at least 100x fewer copied column bytes');
-// Clear while the last snapshot remains alive. The cache must not
-// mutate or retain an extra generation of immutable data.
-ring.clear();
-assert.equal(ring.snapshot().length,0);
-await checkpoint('cleared',{columns:one,liveSnapshots:1,liveRings:1});
-ring=undefined;
-await checkpoint('snapshot-outlives-ring',{physical:{arrays:0,buffers:0,bytes:0},columns:one,liveSnapshots:1,liveRings:0});
-verify(current,end);current=undefined;
+const {copiedBytes,contiguousBytes}=await exercise();
 await checkpoint('released',{physical:{arrays:0,buffers:0,bytes:0},columns:{arrays:0,buffers:0,bytes:0},liveSnapshots:0,liveRings:0});
 console.log('PLOTJS_SEGMENT_RELEASE_SUMMARY '+JSON.stringify({node:process.version,capacity,blockCount,updates:240,copiedBytes,contiguousBytes,ratio:copiedBytes/contiguousBytes,exact:true}));
