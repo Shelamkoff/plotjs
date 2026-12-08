@@ -1294,6 +1294,41 @@ const mutants=[
     "tests": ["canvas.test.mjs"]
   },
   {
+    "id": "raster-frame-order",
+    "path": "src/canvas-raster.ts",
+    "before": "for(const mark of scene.marks)key.push(mark);",
+    "after": "for(const mark of [...scene.marks].sort((a,b)=>a.color.localeCompare(b.color)))key.push(mark);",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-frame-token",
+    "path": "src/canvas-raster.ts",
+    "before": "view.Path2D,target.width,target.height,revision,",
+    "after": "view.Path2D,target.width,target.height,0,",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-frame-font-membership",
+    "path": "src/canvas-raster.ts",
+    "before": "key.push(face,face.status,face.family,face.style,face.weight,face.stretch,\n          face.unicodeRange,face.display,face.featureSettings,face.ascentOverride,face.descentOverride,face.lineGapOverride);",
+    "after": "void face;",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-frame-undefined",
+    "path": "src/canvas-raster.ts",
+    "before": "const token=this.#revision!();",
+    "after": "const token=this.#revision!()??0;",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-frame-admission",
+    "path": "src/canvas-raster.ts",
+    "before": "||scene.marks.some(mark=>!pathReuse(mark))",
+    "after": "||scene.marks.some(mark=>!pathReuse(mark)&&Boolean(0))",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

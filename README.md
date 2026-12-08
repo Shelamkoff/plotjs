@@ -500,7 +500,22 @@ const vector = createSvgChart(svg, spec, { incremental: true });
 
 The SVG adapter can preserve unchanged mark nodes, axes, background, and plot container. It prepares changed nodes off-DOM and updates only the necessary blocks in source draw order, including multi-rectangle marks. No wrapper groups or global IDs are added. The adapter still owns its descendants exclusively: do not modify the generated DOM or mix standalone `renderSvg` calls with an active chart. Scoped CSS remains supported; retained nodes may continue CSS transitions instead of restarting them on every update.
 
-The Canvas adapter optionally retains native `Path2D` objects for large non-rectangle marks when their committed geometry identity is unchanged. Every frame still clears and draws the complete scene, validates paints, applies the current transform and clipping, and composites marks in order. Rectangles are still painted independently. There are no raster layers, bitmap caches, or partial-pixel redraw guarantees. If the owner document's `Path2D` constructor is absent, use immediate commands. Retain at most 2,000,000 coordinate scalars' worth of paths per committed frame (minimum 64 scalars per mark); the browser-native memory footprint is implementation dependent. Changing geometry may require constructing paths again. Both options are off by default and available on radial factories; radial geometry is not currently reused across updates. Standalone render functions retain full-render behavior. See [retained renderer contracts](docs/retained-renderers-contract.md).
+The Canvas adapter optionally retains native `Path2D` objects for large non-rectangle marks when their committed geometry identity is unchanged. By default every frame still clears and draws the complete scene, validates paints, applies the current transform and clipping, and composites marks in order. Rectangles are still painted independently. There are no separate raster layers or bitmap allocations. If the owner document's `Path2D` constructor is absent, use immediate commands. Retain at most 2,000,000 coordinate scalars' worth of paths per committed frame (minimum 64 scalars per mark); the browser-native memory footprint is implementation dependent. Changing geometry may require constructing paths again. Both options are off by default and available on radial factories; radial geometry is not currently reused across updates. Standalone render functions retain full-render behavior. See [retained renderer contracts](docs/retained-renderers-contract.md).
+
+Cartesian Canvas also supports opt-in same-target frame reuse:
+
+```ts
+let rasterRevision = 0;
+const chart = createCanvasChart(canvas, spec, {
+  cachePaths: true,
+  rasterRevision: () => rasterRevision,
+});
+// After an external visual dependency changes:
+rasterRevision++;
+chart.update(spec);
+```
+
+The callback returns a finite number, string, or `undefined` (force a full draw without caching). Matching immutable geometry, axes, paints and host state may retain the existing pixels; the model and update event still commit. Change the revision for external changes not fully observable by Canvas, including system/custom fonts and host rendering state. Do not mutate the owned canvas. An unchanged token is an application assertion of stable external dependencies, not an automatic detection guarantee. Unknown environments, small/unproven marks and rectangle/radial geometry use the ordinary draw. See [the raster reuse contract](docs/retained-renderers-contract.md#opt-in-same-target-canvas-raster-reuse).
 
 
 ## Bounded streaming ingestion

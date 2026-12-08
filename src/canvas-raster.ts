@@ -1,0 +1,135 @@
+import type {RenderScene} from './radial.js';
+import type {Tick} from './scene.js';
+import type {AxisView} from './viewport.js';
+import {pathReuse} from './path-transition.js';
+
+/** The application must change this token when external raster
+ * dependencies change. Undefined requests a full draw without reuse. */
+export type RasterRevision=()=>string|number|undefined;
+type Key=readonly unknown[];
+type Certificate={readonly frame:Key;readonly environment:Key};
+type CapturePaints=(ctx:CanvasRenderingContext2D,scene:RenderScene,key:unknown[])=>void;
+const MAX_MARKS=4096,MAX_FACES=128,MAX_KEY_VALUES=65536;
+const FONT_EVENTS=['loading','loadingdone','loadingerror'] as const;
+
+/** A bounded, renderer-only key. Proven mark identity includes immutable
+ * coordinates, primitive type and paint; it does not depend on hit data. */
+export function rasterFrameKey(scene:RenderScene,ratio:number):Key|undefined {
+  if(scene.coordinateSystem!=='cartesian'||scene.marks.length>MAX_MARKS||scene.marks.some(mark=>!pathReuse(mark)))return undefined;
+  const {x,y,width,height}=scene.plot,t=scene.theme;
+  const key:unknown[]=[ratio,scene.width,scene.height,scene.orientation,x,y,width,height,
+    t.background,t.foreground,t.grid,t.axis,t.font,t.gridWidth,t.axisWidth,t.tickGap];
+  function view(v:AxisView):void {key.push(v.domain[0],v.domain[1],v.fullDomain[0],v.fullDomain[1]);}
+  view(scene.navigation.x);
+  key.push(scene.navigation.yAxes.length);
+  for(const a of scene.navigation.yAxes){if(key.length>MAX_KEY_VALUES)return undefined;view(a);}
+  function ticks(values:readonly Tick[]):boolean {
+    key.push(values.length);
+    for(const v of values){
+      if(key.length>MAX_KEY_VALUES)return false;
+      const p=v.labelPlacement;
+      key.push(v.position,v.displayLabel??v.label,v.labelVisible!==false,p!==undefined);
+      if(p)key.push(p.x,p.y,p.rotation);
+    }
+    return true;
+  }
+  if(!ticks(scene.xTicks)||!ticks(scene.yTicks))return undefined;
+  key.push(scene.valueAxes.length);
+  for(let i=1;i<scene.valueAxes.length;i++){
+    const a=scene.valueAxes[i]!;
+    key.push(a.side,a.position);
+    if(!ticks(a.ticks))return undefined;
+  }
+  key.push(scene.marks.length);
+  for(const mark of scene.marks)key.push(mark);
+  return key.length<=MAX_KEY_VALUES?key:undefined;
+}
+function equalKey(a:Key|undefined,b:Key|undefined):boolean {
+  return a!==undefined&&b!==undefined&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+}
+/** One certificate for the last successful raster, not a bitmap cache.
+ * Unknown host dependencies disable the optimization, not rendering. */
+export class RasterFrameReuse {
+  #target:HTMLCanvasElement|undefined;
+  #revision:RasterRevision|undefined;
+  #capturePaints:CapturePaints|undefined;
+  readonly #ratio:number;
+  #fonts:FontFaceSet|undefined;
+  #previous:Certificate|undefined;
+  #generation=0;
+  readonly #invalidate=():void=>{this.#previous=undefined;this.#generation++;};
+  constructor(target:HTMLCanvasElement,ratio:number,revision:RasterRevision,capturePaints:CapturePaints){
+    this.#target=target;this.#ratio=ratio;this.#revision=revision;this.#capturePaints=capturePaints;
+    target.addEventListener?.('contextlost',this.#invalidate);
+    target.addEventListener?.('contextrestored',this.#invalidate);
+  }
+  #syncFonts(target:HTMLCanvasElement):void {
+    const next=target.ownerDocument?.fonts;
+    if(next===this.#fonts)return;
+    for(const event of FONT_EVENTS)this.#fonts?.removeEventListener(event,this.#invalidate);
+    this.#fonts=next;
+    for(const event of FONT_EVENTS)next?.addEventListener(event,this.#invalidate);
+    this.#invalidate();
+  }
+  #environment(target:HTMLCanvasElement,scene:RenderScene,revision:string|number):Key|undefined {
+    try{
+      const doc=target.ownerDocument,view=doc?.defaultView,fonts=doc?.fonts,ctx=target.getContext('2d');
+      if(!view||!fonts||fonts!==this.#fonts||fonts.status!=='loaded'||!ctx||ctx.isContextLost?.()||
+        typeof fonts.forEach!=='function'||typeof target.addEventListener!=='function')return undefined;
+      const size=(fonts as FontFaceSet&{readonly size?:number}).size;
+      if(size!==undefined&&size>MAX_FACES)return undefined;
+      const css=view.getComputedStyle(target);
+      const key:unknown[]=[doc,ctx,fonts,view.Path2D,target.width,target.height,revision,
+        css.color,css.colorScheme,css.direction,css.font,css.fontSize,css.fontFamily,
+        css.fontWeight,css.fontStyle,css.fontStretch,css.fontVariant,css.lineHeight,
+        css.fontKerning,css.fontFeatureSettings,css.fontVariationSettings,css.letterSpacing,css.wordSpacing,css.textRendering,
+        target.closest('[lang]')?.getAttribute('lang')??doc.documentElement.lang];
+      // Already-loaded FontFaces can be added without a loading event.
+      // Capture membership and exposed mutable descriptors, with a bound.
+      let count=0;
+      fonts.forEach(face=>{
+        if(++count>MAX_FACES)return;
+        key.push(face,face.status,face.family,face.style,face.weight,face.stretch,
+          face.unicodeRange,face.display,face.featureSettings,face.ascentOverride,face.descentOverride,face.lineGapOverride);
+      });
+      if(count>MAX_FACES)return undefined;
+      this.#capturePaints!(ctx,scene,key);
+      return key.length<=MAX_KEY_VALUES?key:undefined;
+    }catch{
+      // The ordinary draw path still validates paints and reports actual
+      // host failures. A failed optional inspection cannot certify reuse.
+      return undefined;
+    }
+  }
+  render(scene:RenderScene,draw:()=>void):void {
+    const target=this.#target;
+    if(!target)throw new Error('Raster frame reuse destroyed');
+    this.#syncFonts(target);
+    const prior=this.#previous;
+    // Do not preserve a certificate if a callback or draw fails.
+    this.#previous=undefined;
+    const token=this.#revision!();
+    if(token!==undefined&&typeof token!=='string'&&(typeof token!=='number'||!Number.isFinite(token)))throw new TypeError('Invalid raster revision');
+    const key=token===undefined?undefined:rasterFrameKey(scene,this.#ratio),generation=this.#generation;
+    if(key&&token!==undefined&&equalKey(prior?.frame,key)){
+      const environment=this.#environment(target,scene,token);
+      if(generation===this.#generation&&equalKey(prior?.environment,environment)){
+        this.#previous=prior;return;
+      }
+    }
+    draw();
+    if(key&&token!==undefined&&generation===this.#generation){
+      const environment=this.#environment(target,scene,token);
+      if(environment&&generation===this.#generation)this.#previous={frame:key,environment};
+    }
+  }
+  destroy():void {
+    const target=this.#target;
+    if(!target)return;
+    this.#previous=undefined;this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;
+    target.removeEventListener?.('contextlost',this.#invalidate);
+    target.removeEventListener?.('contextrestored',this.#invalidate);
+    for(const event of FONT_EVENTS)this.#fonts?.removeEventListener(event,this.#invalidate);
+    this.#fonts=undefined;
+  }
+}

@@ -11,6 +11,8 @@ import {TAU,sectorPoint} from './radial-angle.js';
 import {pathToken,pathTransition,pathReuse,PATH_REUSE_MIN_COORDINATES} from './path-transition.js';
 import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath,traceDisks} from './canvas-disk-path.js';
 import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
+import {RasterFrameReuse} from './canvas-raster.js';
+import type {RasterRevision} from './canvas-raster.js';
 
 const MAX_AXIS = 8192;
 const MAX_PIXELS = 16_777_216;
@@ -309,7 +311,7 @@ export function createCanvasTextMeasurer(ctx:CanvasRenderingContext2D|OffscreenC
     }finally{ctx.restore();}
   };
 }
-function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
+function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene,resolved?:unknown[]):void {
   const paints=new Set([s.theme.background,s.theme.foreground,s.theme.grid,s.theme.axis]);
   for(const mark of s.marks)paints.add(mark.color);
   ctx.save();
@@ -324,8 +326,10 @@ function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene):void {
         ctx.fillStyle=paint;
         if(ctx.fillStyle===second) throw new TypeError('Invalid or unresolved Canvas paint: '+paint);
       }
+      resolved?.push(ctx.fillStyle);
     }
     setFont(ctx,s.theme.font);
+    resolved?.push(ctx.font);
   } finally {ctx.restore();}
 }
 function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cachePaths:boolean,previous?:PathCache):PathCache|undefined {
@@ -364,18 +368,32 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
   return candidate?.cache;
 }
 export function renderCanvas(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio=1):void {render(canvas,scene,pixelRatio,false);}
-export interface CanvasChartOptions { readonly pixelRatio?:number; readonly registry?:SeriesRegistry; readonly cachePaths?:boolean }
+export interface CanvasChartOptions {
+  readonly pixelRatio?:number;
+  readonly registry?:SeriesRegistry;
+  readonly cachePaths?:boolean;
+  /** Opt-in same-target raster reuse. Change the token for external visual
+   * dependencies (fonts, host state); return undefined to force full draw.
+   * The callback must be synchronous and must not mutate the target. */
+  readonly rasterRevision?:RasterRevision;
+}
 const ownedCanvases=new WeakSet<HTMLCanvasElement>();
-function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|undefined):{render(scene:RenderScene):void;destroy():void} {
+function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|undefined,rasterRevision?:RasterRevision):{render(scene:RenderScene):void;destroy():void} {
   if(cachePaths!==undefined&&typeof cachePaths!=='boolean')throw new TypeError('Invalid cachePaths option');
+  if(rasterRevision!==undefined&&typeof rasterRevision!=='function')throw new TypeError('Invalid rasterRevision option');
   let committed:PathCache|undefined;
+  const raster=rasterRevision===undefined?undefined:new RasterFrameReuse(canvas,ratio,rasterRevision,checkPaints);
+  const draw=(scene:RenderScene):void=>{committed=render(canvas,scene,ratio,cachePaths??false,committed);};
   ownedCanvases.add(canvas);
-  return {render(scene){committed=render(canvas,scene,ratio,cachePaths??false,committed);},destroy(){committed=undefined;ownedCanvases.delete(canvas);}};
+  return {
+    render(scene){if(raster)raster.render(scene,()=>draw(scene));else draw(scene);},
+    destroy(){committed=undefined;try{raster?.destroy();}finally{ownedCanvases.delete(canvas);}}
+  };
 }
 export function createChart(canvas:HTMLCanvasElement,spec:ChartSpec,options:CanvasChartOptions={}):InspectableChart {
   if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
   const registry=options.registry??createRegistry(),ratio=options.pixelRatio??1;
-  return createChartEngine(spec,chartRenderer(canvas,ratio,options.cachePaths),registry);
+  return createChartEngine(spec,chartRenderer(canvas,ratio,options.cachePaths,options.rasterRevision),registry);
 }
 /** A single radial ring, using the same Canvas ownership as Cartesian charts. */
 export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,options:Pick<CanvasChartOptions,'pixelRatio'|'cachePaths'>={}):InspectableChart<RadialChartSpec,RadialScene> {
@@ -383,3 +401,4 @@ export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,
   return createRadialChartEngine(spec,chartRenderer(canvas,options.pixelRatio??1,options.cachePaths));
 }
 export type { Chart, InspectableChart } from './engine.js';
+export type {RasterRevision} from './canvas-raster.js';

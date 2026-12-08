@@ -1,9 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Canvas retained frame raster audit</title></head>
 <body data-status="pending"><pre id="result"></pre><script type="module">
-import {ColumnarData,createChartEngine} from '../dist/index.js';
-import {renderCanvas} from '../dist/canvas.js';
-import {createRasterReuseProbe} from './canvas-frame-reuse.mjs';
+import {ColumnarData} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
 const read=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -17,6 +16,19 @@ function diff(a,b){
  }
  return {changedPixels:pixels,maxDelta,exact:pixels===0};
 }
+// Count actual complete draws, not a private cache flag. Both compared
+// public charts use the same native path selection.
+function trackedChart(target,spec,options,shouldFail=()=>false){
+ const ctx=target.getContext('2d'),transform=ctx.setTransform,fill=ctx.fill;
+ let calls=0,draws=0,reuses=0;
+ ctx.setTransform=function(...args){calls++;return transform.apply(this,args);};
+ ctx.fill=function(...args){const result=fill.apply(this,args);if(shouldFail())throw Error('host draw failure');return result;};
+ const chart=createChart(target,spec,options),update=chart.update,destroy=chart.destroy;
+ draws=1;
+ chart.update=next=>{const before=calls;update(next);if(calls===before)reuses++;else draws++;};
+ chart.destroy=()=>{try{destroy();}finally{delete ctx.setTransform;delete ctx.fill;}};
+ return {chart,get stats(){return {draws,reuses};}};
+}
 function fixture(kind,ratio,alpha){
  const target=document.createElement('canvas'),reference=document.createElement('canvas');
  for(const canvas of [target,reference]){
@@ -27,10 +39,10 @@ function fixture(kind,ratio,alpha){
  const data=rows(0),series={id:'a',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,stroke:'currentColor',fill:'currentColor'}};
  let spec={width:640,height:320,xAxis:{domain:[0,n]},yAxis:{domain:[0,1]},hitTesting:true,theme:{background:'rgba(244,239,231,.85)',font:'1em sans-serif'},series:[series]};
  let revision=0,fail=false,updates=0;
- const probe=createRasterReuseProbe(target,{revision:()=>revision,pixelRatio:ratio,draw(canvas,scene,ratio){renderCanvas(canvas,scene,ratio);if(fail)throw Error('host draw failure');}});
- const chart=createChartEngine(spec,probe);
+ const cachePaths=!alpha,options={pixelRatio:ratio,cachePaths};
+ const probe=trackedChart(target,spec,{...options,rasterRevision:()=>revision},()=>fail),chart=probe.chart;
  chart.on('update',()=>updates++);
- const control=createChartEngine(spec,{render:s=>renderCanvas(reference,s,ratio),destroy(){}});
+ const control=createChart(reference,spec,options);
  const results=[];
  function verify(label,expectedReuse,mutate){
   const before=probe.stats,previous=chart.getFrame(),priorUpdates=updates;
@@ -51,11 +63,11 @@ function fixture(kind,ratio,alpha){
    // cross-surface difference to the cache. Record the original pixels
    // before changing the experimental target, then re-establish its
    // certificate for the next transition.
-   const scene=chart.getScene();
-   renderCanvas(target,scene,ratio);const ownExpected=read(target);
-   renderCanvas(target,scene,ratio);
+   const saved=revision;
+   revision=undefined;chart.update(spec);const ownExpected=read(target);
+   chart.update(spec);
    parity=diff(actual,ownExpected);stable=diff(ownExpected,read(target));
-   probe.invalidate();chart.update(spec);
+   revision=saved;chart.update(spec);
   }
   results.push({label,expectedReuse,...parity,referenceStable:stable.exact,referenceChangedPixels:stable.changedPixels,crossSurfaceChangedPixels:cross.changedPixels});
  }
@@ -84,7 +96,7 @@ function fixture(kind,ratio,alpha){
   const beforeReset=read(target);target.width=target.width;
   const externalResetDetected=!diff(beforeReset,read(target)).exact;
   assert(externalResetDetected,'Expected external reset to clear bitmap');
-  verify('explicit backing invalidation',false,()=>probe.invalidate());
+  verify('explicit backing invalidation',false,()=>{revision++;});
   // A throwing renderer must not leave the old certificate alive.
   const previous=chart.getFrame();
   revision++;fail=true;
@@ -94,8 +106,7 @@ function fixture(kind,ratio,alpha){
   assert(threw&&chart.getFrame()===previous,'Failed renderer committed model');
   verify('failed draw retry',false);
   verify('identical after retry',true);
-  // Isolate retained-frame latency with exactly the same immediate-mode
-  // renderer and model on both sides. No Path2D vs immediate comparison.
+  // Both sides use the same public factory and native path mode.
   const a=[],b=[];
   for(let i=0;i<9;i++){
    const time=(chart,canvas)=>{const t=performance.now();chart.update(spec);canvas.getContext('2d').getImageData(0,0,1,1);return performance.now()-t;};
@@ -103,7 +114,7 @@ function fixture(kind,ratio,alpha){
    if(i%2){y=time(chart,target);x=time(control,reference);}else{x=time(control,reference);y=time(chart,target);}
    if(i>=2){a.push(x);b.push(y);}
   }
-  return {kind,ratio,alpha,count:n,results,stats:probe.stats,baselineMs:stats(a),reusedMs:stats(b),externalResetDetected,immediateModeBoth:true};
+  return {kind,ratio,alpha,count:n,results,stats:probe.stats,baselineMs:stats(a),reusedMs:stats(b),externalResetDetected,cachePaths};
  }finally{chart.destroy();control.destroy();target.remove();reference.remove();}
 }
  
@@ -114,8 +125,8 @@ async function fontFixture(){
  const family='PlotJSRasterFixture';
  const spec={width:400,height:240,xAxis:{domain:[0,128],format:v=>'W '+v},yAxis:{domain:[0,11]},theme:{font:'18px '+family+', serif'},series:[{id:'a',kind:'line',data}]};
  let revision=0,face;
- const probe=createRasterReuseProbe(target,{revision:()=>revision}),chart=createChartEngine(spec,probe);
- const control=createChartEngine(spec,{render:s=>renderCanvas(reference,s),destroy(){}});
+ const probe=trackedChart(target,spec,{rasterRevision:()=>revision}),chart=probe.chart;
+ const control=createChart(reference,spec);
  try{
   const fallback=read(reference);
   const prior=probe.stats;chart.update(spec);assert(probe.stats.reuses===prior.reuses+1,'Expected stable fallback-font reuse');
@@ -132,9 +143,12 @@ async function fontFixture(){
   assert(probe.stats.draws===after.draws+1,'External font revision did not force a redraw');
   const announced=diff(read(target),loaded);
   control.update(spec);const loadedStable=diff(loaded,read(reference));
-  document.fonts.delete(face);revision++;chart.update(spec);control.update(spec);
-  const removed=diff(read(target),read(reference));
-  return {loadedFontChangedPixels:changed.changedPixels,unannounced,announced,removed,loadedReferenceStable:loadedStable.exact,actualFontLoaded:face.status==='loaded'};
+  const beforeRemove=probe.stats;
+  document.fonts.delete(face);chart.update(spec);control.update(spec);
+  const removed=diff(read(target),read(reference)),removedRedraw=probe.stats.draws===beforeRemove.draws+1;
+  assert(!unannounced.reused&&unannounced.exact,'FontFace membership change reused stale raster');
+  assert(announced.exact&&removed.exact&&removedRedraw,'FontFace removal or explicit revision mismatch');
+  return {loadedFontChangedPixels:changed.changedPixels,unannounced,announced,removed,loadedReferenceStable:loadedStable.exact,actualFontLoaded:face.status==='loaded',removedRedraw};
  }finally{
   if(face)document.fonts.delete(face);
   chart.destroy();control.destroy();target.remove();reference.remove();

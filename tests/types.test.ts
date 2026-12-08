@@ -121,6 +121,16 @@ radialScheduled.schedule(radial);
 radialScheduled.schedule(cart);
 
 canvasChart(canvas,cart,{cachePaths:true});
+canvasChart(canvas,cart,{rasterRevision:()=>0});
+canvasChart(canvas,cart,{cachePaths:true,rasterRevision:()=>undefined});
+// @ts-expect-error a raster revision is a synchronous primitive token or undefined
+canvasChart(canvas,cart,{rasterRevision:async()=>0});
+// @ts-expect-error arbitrary objects cannot become retained revision tokens
+canvasChart(canvas,cart,{rasterRevision:()=>({})});
+// @ts-expect-error the opt-in is a callback, not a boolean
+canvasChart(canvas,cart,{rasterRevision:true});
+// @ts-expect-error radial factories do not support raster reuse
+canvasRadial(canvas,radial,{rasterRevision:()=>0});
 canvasRadial(canvas,radial,{cachePaths:true});
 svgChart(svg,cart,{incremental:true});
 svgRadial(svg,radial,{incremental:true});

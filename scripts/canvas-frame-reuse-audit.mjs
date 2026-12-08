@@ -43,7 +43,12 @@ try{
  for(const row of data.cases)console.log('PLOTJS_RASTER_REUSE_CASE '+JSON.stringify(row));
  assert.equal(data.font.actualFontLoaded,true);
  assert.ok(data.font.loadedFontChangedPixels>0);
+ assert.equal(data.font.unannounced.reused,false);
+ assert.equal(data.font.unannounced.exact,true);
+ assert.equal(data.font.removedRedraw,true);
+ assert.equal(data.summary.nonexact,0);
+ assert.equal(data.summary.inconclusive,0);
  console.log('PLOTJS_RASTER_FONT '+JSON.stringify(data.font));
  console.log('PLOTJS_RASTER_REUSE_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),...data.summary}));
- // This is a prototype diagnostic, not a production equivalence claim.
+ // These assertions exercise the opt-in public renderer, not a universal browser equivalence claim.
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}
