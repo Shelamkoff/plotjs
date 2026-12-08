@@ -10,7 +10,7 @@ import { prepareBars, buildComposedBar,buildMaskedStackedBar,buildMaskedGroupedB
 import type { BarLayout } from './bar-layout.js';
 import { collectCartesianHits } from './hit.js';
 import type { HitTarget } from './hit.js';
-import {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
+import {HitList,arrayHits,lineHits,fragmentedLineHits,scatterHits,barHits,BubbleHitRange,MaskedBarHitRange,MaskedScatterHitRange,advanceBarHits,advanceScatterHits,ownedMappedHits} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import { resolveAxisView, projectionScale, numericScale } from './viewport.js';
 import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
@@ -651,6 +651,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         marks.push(copy);
       }
       if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):series.kind==='bar'?barHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area')):
+        extended&&runSource&&lineLike?fragmentedLineHits(runSource,series.id,extended,series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area'):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}

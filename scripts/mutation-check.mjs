@@ -936,6 +936,11 @@ const mutants=[
     "after": "range.rowRank!(row)",
     "tests": ["compact-hits.test.mjs"]
   },
+  {"id":"fragmented-contour-admission","path":"src/stream-geometry.ts","before":"const surviving=offset<=count?oldSummary.visibleCount-countColumnarVisibleRange(source,0,offset):countColumnarVisibleRange(data,0,count);","after":"const surviving=0;","tests":["fragmented-stream-geometry.test.mjs"]},
+  {"id":"fragmented-contour-ordinal-skip","path":"src/stream-geometry.ts","before":"let skip=oldSummary.visibleCount-surviving,oldMarkIndex=old.markStart,matched=0,failed=false;","after":"let skip=0,oldMarkIndex=old.markStart,matched=0,failed=false;","tests":["fragmented-stream-geometry.test.mjs"]},
+  {"id":"fragmented-contour-mark-match","path":"src/stream-geometry.ts","before":"if(failed||matched!==surviving||oldMarkIndex!==old.markEnd)return undefined;","after":"if(failed||matched!==surviving)return undefined;","tests":["fragmented-stream-geometry.test.mjs"]},
+  {"id":"fragmented-contour-hit-stride","path":"src/hit-storage.ts","before":"for(let i=start,j=0;i<end;i++,j+=2*verticesPerStep){","after":"for(let i=start,j=0;i<end;i++,j+=2){","tests":["fragmented-stream-geometry.test.mjs"]},
+  {"id":"fragmented-contour-hit-admission","path":"src/scene.ts","before":"extended&&runSource&&lineLike?fragmentedLineHits","after":"extended&&runSource&&lineLike&&Boolean(0)?fragmentedLineHits","tests":["fragmented-stream-geometry.test.mjs"]},
   {"id":"contour-shape-bit","path":"src/hit-contour.ts","before":"words[word]=words[word]!|bit;","after":"words[word]=words[word]!&~bit;","tests":["fragmented-contour-shapes.test.mjs"]},
   {"id":"contour-shape-shift","path":"src/hit-contour.ts","before":"const low=this.#words[whole+i]??0;","after":"const low=this.#words[i]??0;","tests":["fragmented-contour-shapes.test.mjs"]},
   {"id":"contour-shape-first-boundary","path":"src/hit-contour.ts","before":"if(firstChanged){","after":"if(firstChanged&&Boolean(0)){","tests":["fragmented-contour-shapes.test.mjs"]},

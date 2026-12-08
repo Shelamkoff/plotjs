@@ -14,6 +14,11 @@ on:
       - 'tests/stream-expiry-membership.test.mjs'
       - 'src/hit.ts'
       - 'src/hit-contour.ts'
+      - 'src/stream-geometry.ts'
+      - 'src/hit-storage.ts'
+      - 'src/scene.ts'
+      - 'tests/fragmented-stream-geometry.test.mjs'
+      - 'benchmarks/fragmented-stream-geometry.mjs'
       - 'tests/fragmented-contour-shapes.test.mjs'
       - 'tests/detached-contour-seed.test.mjs'
       - 'benchmarks/hit-fragmented-contour.mjs'
@@ -42,10 +47,11 @@ jobs:
       - run: npm run build
       - run: python3 scripts/hit-geometry-oracle.py
       - run: python3 scripts/sector-hit-oracle.py
-      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs
+      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs tests/fragmented-stream-geometry.test.mjs
       - run: node benchmarks/hit-stream-expiry.mjs
       - run: node benchmarks/hit-stream-tail.mjs
       - run: node benchmarks/hit-fragmented-contour.mjs
+      - run: node benchmarks/fragmented-stream-geometry.mjs
       - run: node benchmarks/hit-audit.mjs
       - run: node benchmarks/hit-dense.mjs
       - run: node benchmarks/hit-dense-shapes.mjs
@@ -81,6 +87,7 @@ jobs:
           - 'stream-expiry-bucket-admission stream-expiry-prefix-reuse stream-expiry-budget-prefix stream-expiry-full-bucket'
           - 'stream-tail-singleton stream-tail-promotion stream-tail-single-copy stream-tail-spill stream-tail-coverage stream-empty-cell-allocation'
           - 'contour-shape-bit contour-shape-shift contour-shape-first-boundary contour-shape-last-boundary contour-shape-detach contour-shape-ordinal'
+          - 'fragmented-contour-admission fragmented-contour-ordinal-skip fragmented-contour-mark-match fragmented-contour-hit-stride fragmented-contour-hit-admission'
           - 'duplicate-resume-prefix-search duplicate-resume-first-threshold duplicate-resume-last-threshold duplicate-resume-first-clip duplicate-resume-last-clip'
           - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
           - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'

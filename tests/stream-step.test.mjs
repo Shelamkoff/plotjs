@@ -93,11 +93,11 @@ test('step incremental midpoint handles finite extreme endpoints while genuine p
   assert.equal(saved.marks[0].type,'dots');c.destroy();
  }
 });
-test('culled, fragmented, reverse and foreign step sources safely fall back; custom names are not trusted',()=>{
+test('fragmented step reuse and culled, reverse and foreign fallback; custom names are not trusted',()=>{
  const n=2048,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>({x:i%100,y:i%2?null:i%100})));
  const initial=ring.snapshot(),r=recorder(),chart=createChartEngine(config(initial),r);
  ring.appendMany([{x:1,y:2},{x:2,y:null}]);let next=config(ring.snapshot());
- assert.equal(countMaps(()=>chart.update(next)),countMaps(()=>buildScene(next)));equivalent(chart,next);
+ assert.ok(countMaps(()=>chart.update(next))<countMaps(()=>buildScene(next))/10);equivalent(chart,next);
  const f=fixture(next);f.index();const old=f.grid;ring.appendMany([{x:3,y:4},{x:4,y:null}]);f.update(config(ring.snapshot()));assert.equal(f.grid,old);compare(f.index(),f.built.scene);
  const foreign=new RingBuffer(4);foreign.appendMany([row(1),row(2)]);
  for(const data of [initial,foreign.snapshot(),new ColumnarData({x:Float64Array.of(1,2),y:Float64Array.of(3,4)}),ring.snapshot()]){

@@ -107,12 +107,12 @@ test('append without eviction preserves retained hit values and unchanged mark i
  assert.deepEqual(r.scene.hitTargets[0],old.hitTargets[0]);assert.deepEqual(r.scene.hitTargets[1],old.hitTargets[1]);assert.equal(r.scene.marks[0],old.marks[0]);
  assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
 });
-test('heavily fragmented snapshots fall back without losing points or gap boundaries',()=>{
+test('heavily fragmented snapshots reuse geometry without losing points or gap boundaries',()=>{
  const ring=new RingBuffer(2048);ring.appendMany(Array.from({length:2048},(_,i)=>({x:i%100,y:i%2?null:i%100})));
  const r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),{hitTesting:true}),r);
  ring.appendMany([{x:1,y:2},{x:2,y:null}]);const next=cfg(ring.snapshot(),{hitTesting:true});
  const full=countMaps(()=>buildScene(next)),incremental=countMaps(()=>chart.update(next));
- assert.equal(incremental,full);assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
+ assert.ok(incremental<full/10);assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
 });
 test('streamed hit queries and geometry agree with fresh builds through 800 fixed-scale updates',()=>{
  let seed=29853;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);

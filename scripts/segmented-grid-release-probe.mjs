@@ -33,7 +33,7 @@ function tracker(){
   assert.equal(actual.length,wanted.size,label+' '+name+' count');
   for(const value of actual)assert.ok(wanted.has(value),label+' unexpected '+name);
  }
- return {add,live,assertOnly,counts:()=>Object.fromEntries(groups.map(name=>[name,live(name).length])),
+ return {add,live,assertOnly,has:(name,value)=>sets[name].seen.has(value),counts:()=>Object.fromEntries(groups.map(name=>[name,live(name).length])),
   tracked:()=>Object.fromEntries(groups.map(name=>[name,sets[name].refs.length]))};
 }
 function gridObjects(value){
@@ -44,9 +44,9 @@ function gridObjects(value){
   ranges:g.targets?[g.targets]:[],masks:g.targets?.mask?[g.targets.mask]:[],tables:[g.bins],buckets,
   buffers:[...buckets,...directories].map(array=>array.buffer),directories,duplicates:[g.duplicates,g.duplicates.ranges],contourShapes:[g.contourShapes??g.shapes].filter(Boolean)};
 }
-function frameObjects(scene){
+function frameObjects(scene,all=false){
  // Sample distinct first and last marks even for highly fragmented lines.
- const marks=scene?[...new Set([scene.marks[0],scene.marks.at(-1)].filter(Boolean))]:[];
+ const marks=scene?[...new Set(all?scene.marks:[scene.marks[0],scene.marks.at(-1)].filter(Boolean))]:[];
  return {frames:scene?[scene]:[],marks,coordinates:marks.map(mark=>mark.coordinates).filter(Boolean)};
 }
 const cases=[
@@ -124,7 +124,8 @@ function start(config){
   // A small live seed may retain one indexed frame's geometry until a
   // query. Detached seeds and warmed frames must retain only current marks.
   if(!unqueried||config.detached){
-   for(const [name,values] of Object.entries(frameObjects(rendered)))track.assertOnly(name,values,label);
+   // Previously sampled boundary marks may now be shared interior marks.
+   for(const [name,values] of Object.entries(frameObjects(rendered,true)))track.assertOnly(name,values.filter(value=>track.has(name,value)),label);
   }
   return {counts:track.counts(),memory:memory(),detached:Boolean(cached.seed)};
  }

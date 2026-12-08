@@ -1,5 +1,5 @@
 import type {ColumnarData} from './data.js';
-import {hasSegmentedRows,visitSegmentedRowIndices} from './data.js';
+import {hasSegmentedRows,visitSegmentedRowIndices,visitRuns} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
@@ -214,6 +214,31 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
     return mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
   }
   return {length,rowAt,rowRank:row=>runRank(runs,ends,row),geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};
+}
+/** Fragmented native contours keep the existing eager hit semantics,
+ * but read original vertices directly from the reused physical marks.
+ * No per-run synthetic Step mapping or borrowed old hit list is needed. */
+export function fragmentedLineHits(data:ColumnarData,seriesId:string,marks:readonly Mark[],verticesPerStep:1|2|3=1,area=false):HitRange {
+  const targets:HitTarget[]=[];
+  let markIndex=0;
+  visitRuns(data,false,(start,end)=>{
+    const count=end-start;
+    if(area&&count>1){
+      const polygon=marks[markIndex++];
+      if(polygon?.type!=='polygon'||polygon.coordinates.length!==count*2+4)throw new Error('Invalid fragmented area polygon');
+    }
+    const mark=marks[markIndex++];
+    if((mark?.type!=='dots'&&mark?.type!=='polyline')||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||
+       ((count===1)!==(mark.type==='dots')))throw new Error('Invalid fragmented contour mark');
+    const coordinates=mark.coordinates;
+    for(let i=start,j=0;i<end;i++,j+=2*verticesPerStep){
+      const x=coordinates[j]!,y=coordinates[j+1]!;
+      const geometry:HitGeometry=mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
+      targets.push(Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex:i,point:Object.freeze(data.at(i)!)}),geometry:Object.freeze(geometry)}));
+    }
+  });
+  if(markIndex!==marks.length)throw new Error('Invalid fragmented contour count');
+  return arrayHits(targets);
 }
 /** Scatter packs all nonmissing rows into one mark. Row spans rebase source
  * indices without allocating or rewriting a per-point mapping on each frame. */

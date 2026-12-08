@@ -120,7 +120,7 @@ test('area incremental projection failures and unsupported optimization modes fa
  const n=2048,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>({x:i,y:i%2?null:i%10})));
  const r=recorder(),c=createChartEngine(config(ring.snapshot()),r);
  ring.appendMany([{x:n,y:2},{x:n+1,y:null}]);let next=config(ring.snapshot());
- assert.equal(countMaps(()=>c.update(next)),countMaps(()=>buildScene(next)));equivalent(c,next);
+ assert.ok(countMaps(()=>c.update(next))<countMaps(()=>buildScene(next))/10);equivalent(c,next);
  const f=fixture(next);f.index();const old=f.grid;ring.appendMany([{x:n+2,y:4},{x:n+3,y:null}]);f.update(config(ring.snapshot()));assert.equal(f.grid,old);compare(f.index(),f.built.scene);
  for(const options of [{sampling:{algorithm:'min-max',maxPointsPerSegment:8}},{viewportCulling:true},{sampling:{algorithm:'lttb',maxPointsPerSegment:8},viewportCulling:true}]){
   next=config(ring.snapshot(),{xAxis:{domain:[0,10000],viewport:[200,1500]}},options);

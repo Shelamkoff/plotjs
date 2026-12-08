@@ -1,4 +1,4 @@
-import {ColumnarData,columnarSummary,countColumnarVisibleRange,visitSegmentedRows,hasSegmentedRows} from './data.js';
+import {ColumnarData,columnarSummary,countColumnarVisibleRange,visitSegmentedRows,hasSegmentedRows,visitRuns} from './data.js';
 import type {DataRun} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
@@ -40,40 +40,20 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
-  const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
-  if(!oldRuns||!runs)return undefined;
+  const oldSummary=columnarSummary(source),summary=columnarSummary(data);
+  const oldRuns=oldSummary.runs,runs=summary.runs;
   const area=areaBaseline!==undefined;
-  const expectedMarkCount=area?oldRuns.reduce((n,run)=>n+(run.end-run.start===1?1:2),0):oldRuns.length;
-  if(old.markEnd-old.markStart!==expectedMarkCount)return undefined;
+  if(oldRuns&&runs){
+    const expectedMarkCount=area?oldRuns.reduce((n,run)=>n+(run.end-run.start===1?1:2),0):oldRuns.length;
+    if(old.markEnd-old.markStart!==expectedMarkCount)return undefined;
+  }
   // Match the native Area builder: map the baseline only for nonempty runs.
-  const projectedBase=areaBaseline!==undefined&&runs.length?context.y.map(areaBaseline):0;
+  const projectedBase=areaBaseline!==undefined&&summary.visibleCount>0?context.y.map(areaBaseline):0;
   const {offset,count}=overlap,marks:RunMark[]=[];
-  let oldRunIndex=0,oldMarkIndex=old.markStart;
-  for(const run of runs){
-    const {start,end}=run,length=end-start,retained=Math.max(0,Math.min(end,count)-start);
-    if(area&&!run.ascending)throw new RangeError('Area requires nondecreasing X order within a segment');
-    let prior:LineMark|undefined,priorFill:Polygon|undefined,from=0;
-    if(retained>0){
-      // Both summaries describe the same immutable rows in the overlapping
-      // interval. Advancing monotonically is linear in the number of runs.
-      const originalStart=start+offset;
-      while(oldRunIndex<oldRuns.length&&oldRuns[oldRunIndex]!.end<=originalStart){
-        const run=oldRuns[oldRunIndex++]!;
-        oldMarkIndex+=area&&run.end-run.start>1?2:1;
-      }
-      const original=oldRuns[oldRunIndex];
-      if(!original||original.start>originalStart||original.end<originalStart+retained)return undefined;
-      const filled=area&&original.end-original.start>1;
-      const mark=previous.marks[oldMarkIndex+(filled?1:0)];
-      if((mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==coordinateLength(original.end-original.start)||
-        ((original.end-original.start===1)!==(mark.type==='dots')))return undefined;
-      if(filled){
-        const fill=previous.marks[oldMarkIndex];
-        if(fill?.type!=='polygon'||fill.coordinates.length!==mark.coordinates.length+4)return undefined;
-        priorFill=fill;
-      }
-      prior=mark;from=originalStart-original.start;
-    }
+  // Both bounded and streamed run matching use the same physical
+  // coordinate construction and transition certificates.
+  function emit(start:number,end:number,retained:number,prior:LineMark|undefined,priorFill:Polygon|undefined,from:number):void {
+    const length=end-start;
     let mark:LineMark;
     if(prior&&from===0&&retained===length&&prior.coordinates.length===coordinateLength(length)){
       if(priorFill)marks.push(priorFill);
@@ -122,6 +102,64 @@ function extendRuns(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,p
       if(prior?.type==='polyline'&&mark.type==='polyline')recordPathTransition(mark,prior,from*stride/2,coordinateLength(retained)/2);
     }
     marks.push(mark);
+  }
+  if(oldRuns&&runs){
+    let oldRunIndex=0,oldMarkIndex=old.markStart;
+    for(const run of runs){
+      const {start,end}=run,retained=Math.max(0,Math.min(end,count)-start);
+      if(area&&!run.ascending)throw new RangeError('Area requires nondecreasing X order within a segment');
+      let prior:LineMark|undefined,priorFill:Polygon|undefined,from=0;
+      if(retained>0){
+        // Both summaries describe the same immutable overlapping rows.
+        const originalStart=start+offset;
+        while(oldRunIndex<oldRuns.length&&oldRuns[oldRunIndex]!.end<=originalStart){
+          const run=oldRuns[oldRunIndex++]!;
+          oldMarkIndex+=area&&run.end-run.start>1?2:1;
+        }
+        const original=oldRuns[oldRunIndex];
+        if(!original||original.start>originalStart||original.end<originalStart+retained)return undefined;
+        const filled=area&&original.end-original.start>1;
+        const mark=previous.marks[oldMarkIndex+(filled?1:0)];
+        if((mark?.type!=='polyline'&&mark?.type!=='dots')||mark.coordinates.length!==coordinateLength(original.end-original.start)||
+          ((original.end-original.start===1)!==(mark.type==='dots')))return undefined;
+        if(filled){
+          const fill=previous.marks[oldMarkIndex];
+          if(fill?.type!=='polygon'||fill.coordinates.length!==mark.coordinates.length+4)return undefined;
+          priorFill=fill;
+        }
+        prior=mark;from=originalStart-original.start;
+      }
+      emit(start,end,retained,prior,priorFill,from);
+    }
+  }else{
+    // Old native marks already encode run lengths. Count only the smaller
+    // expired/retained interval, then consume old marks in visible ordinal
+    // order while streaming current run boundaries. No new run table.
+    const surviving=offset<=count?oldSummary.visibleCount-countColumnarVisibleRange(source,0,offset):countColumnarVisibleRange(data,0,count);
+    if(surviving<=0||surviving>summary.visibleCount)return undefined;
+    let skip=oldSummary.visibleCount-surviving,oldMarkIndex=old.markStart,matched=0,failed=false;
+    function consumeOld():{mark:LineMark;fill:Polygon|undefined;length:number}|undefined {
+      let mark=previous.marks[oldMarkIndex++],fill:Polygon|undefined;
+      if(area&&mark?.type==='polygon'){
+        fill=mark;mark=previous.marks[oldMarkIndex++];
+      }
+      if(oldMarkIndex>old.markEnd||(mark?.type!=='dots'&&mark?.type!=='polyline'))return undefined;
+      const length=1+(mark.coordinates.length-2)/stride;
+      if(!Number.isSafeInteger(length)||length<1||((length===1)!==(mark.type==='dots'))||
+         (area&&(length>1)!==Boolean(fill))||(fill&&fill.coordinates.length!==mark.coordinates.length+4))return undefined;
+      return {mark,fill,length};
+    }
+    visitRuns(data,area,(start,end)=>{
+      if(failed)return;
+      const retained=Math.max(0,Math.min(end,count)-start);
+      if(retained===0){emit(start,end,0,undefined,undefined,0);return;}
+      let original=consumeOld();
+      while(original&&skip>=original.length){skip-=original.length;original=consumeOld();}
+      if(!original||original.length-skip!==retained){failed=true;return;}
+      emit(start,end,retained,original.mark,original.fill,skip);
+      skip=0;matched+=retained;
+    });
+    if(failed||matched!==surviving||oldMarkIndex!==old.markEnd)return undefined;
   }
   return marks;
 }
