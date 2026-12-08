@@ -509,6 +509,24 @@ try {
   }
   chart.destroy();
  }
+ // Growing ring snapshots clone the full native path until eviction.
+ for(const kind of ['scatter','bubble'])for(const orientation of ['vertical','horizontal']){
+  const n=2300,batch=23,ring=new RingBuffer(n+batch*2);
+  const row=i=>({x:i/100,y:i%17===0?null:(i*17%151)/5-15,size:i%11===0?0:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>({width:401,height:241,orientation,xAxis:{domain:[0,30],viewport:[8,14]},yAxis:{domain:[-20,20]},theme:{background:'rgba(255,255,255,.7)'},series:[{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(40,100,180,.23)',radius:5.25}}]});
+  const chart=createChart(canvas,make(),{cachePaths:true,pixelRatio:1.25});
+  try{
+   for(let t=0;t<4;t++){
+    ring.appendMany(Array.from({length:batch},(_,i)=>row(n+t*batch+i)));
+    const next=make();chart.update(next);
+    const plain=document.createElement('canvas'),fresh=createChart(plain,next,{cachePaths:true,pixelRatio:1.25});
+    const a=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,b=plain.getContext('2d').getImageData(0,0,plain.width,plain.height).data;
+    check(a.length===b.length&&a.every((v,i)=>v===b[i]),'Growing and evicting native disk path parity '+kind+' '+orientation+' '+t);
+    fresh.destroy();
+   }
+  }finally{chart.destroy();}
+ }
  // Current path is independent of save/restore, and must not keep the
  // last immediate compound geometry after a successful frame or destroy.
  const releaseSpec={width:400,height:240,xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},series:[{id:'release',kind:'scatter',data:[{x:.5,y:.5}],style:{radius:10,fill:'red'}}]};

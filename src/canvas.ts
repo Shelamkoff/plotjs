@@ -9,7 +9,7 @@ import type { Mark, Dots, Circles, Polyline, Polygon, SeriesRegistry } from './s
 import { positive } from './theme.js';
 import {TAU,sectorPoint} from './radial-angle.js';
 import {pathToken,pathTransition,pathReuse,PATH_REUSE_MIN_COORDINATES} from './path-transition.js';
-import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath} from './canvas-disk-path.js';
+import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prepareDiskPath,traceDisks} from './canvas-disk-path.js';
 import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
 
 const MAX_AXIS = 8192;
@@ -212,6 +212,7 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
   const compatible=previous?.pathConstructor===Constructor&&sameClip(previous.clip,clip)?previous:undefined;
   const paths=new Map<Mark,Path2D|null>(),disks=new Map<DiskMark,DiskCacheEntry>();
   let transient:Map<Mark,Path2D|null>|undefined,sources:Map<object,DiskBlocks>|undefined,remaining=PATH_MAX_COORDINATES;
+  let fullSources:Map<object,{mark:DiskMark;path:Path2D}>|undefined;
   function drawOnce(mark:Mark,path:Path2D|null):void {
     (transient??=new Map()).set(mark,path);
   }
@@ -236,17 +237,37 @@ function preparePaths(canvas:HTMLCanvasElement,scene:RenderScene,previous:PathCa
       if(proof&&proof.retained>=diskMarkCount(mark)/2){
         if(clip&&outsideDisks(mark,clip))path=null;
         else{
-          if(!sources){
-            sources=new Map();
-            for(const [prior,entry] of compatible?.disks??[]){
-              const token=pathToken(prior);if(token)sources.set(token,entry.blocks);
+          // Before eviction begins, a complete previous native path
+          // can supply the entire retained prefix. Clone, never mutate,
+          // then append only the newly projected independent subpaths.
+          if(proof.expired===0&&proof.retained<diskMarkCount(mark)){
+            if(!fullSources){
+              fullSources=new Map();
+              for(const [prior,oldPath] of compatible?.paths??[]){
+                if(!isDiskMark(prior)||oldPath===null)continue;
+                const token=pathToken(prior);
+                if(token)fullSources.set(token,{mark:prior,path:oldPath});
+              }
+            }
+            const old=fullSources.get(proof.previous);
+            if(old&&old.mark.type===mark.type&&diskMarkCount(old.mark)===proof.retained){
+              const candidate=new Constructor(old.path);
+              traceDisks(candidate,mark,proof.retained);
+              path=candidate;
             }
           }
-          // The first streaming transition primes the chunk cache;
-          // static marks still use a single native path.
-          const prepared=prepareDiskPath(Constructor,mark,sources.get(proof.previous),proof);
-          if(prepared){
-            drawOnce(mark,prepared.path);disks.set(mark,{blocks:prepared.blocks,unchanged:false});remaining-=length;continue;
+          if(path===undefined){
+            if(!sources){
+              sources=new Map();
+              for(const [prior,entry] of compatible?.disks??[]){
+                const token=pathToken(prior);if(token)sources.set(token,entry.blocks);
+              }
+            }
+            // Eviction or a missing full prefix primes the chunk cache.
+            const prepared=prepareDiskPath(Constructor,mark,sources.get(proof.previous),proof);
+            if(prepared){
+              drawOnce(mark,prepared.path);disks.set(mark,{blocks:prepared.blocks,unchanged:false});remaining-=length;continue;
+            }
           }
         }
       }

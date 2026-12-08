@@ -63,7 +63,7 @@ test('incremental SVG observes mutable data and formatters on every update',()=>
 function canvasFixture({paths=true}={}){
   const calls=[],built=[];
   class TestPath{
-    constructor(){this.commands=[];built.push(this);}
+    constructor(source){this.commands=source===undefined?[]:source.commands.slice();this.copied=source!==undefined;built.push(this);}
     moveTo(...args){this.commands.push(['moveTo',...args]);}
     lineTo(...args){this.commands.push(['lineTo',...args]);}
     arc(...args){this.commands.push(['arc',...args]);}
@@ -428,4 +428,75 @@ test('retained radial SVG switches local coordinate bases without stale transfor
     // The background is replaced only for the intervening size change.
     assert.notEqual(role(svg,'background'),bg);
   }finally{chart.destroy();}
+});
+
+test('Canvas growing native disk paths copy the entire retained prefix and trace only the new tail',()=>{
+ for(const kind of ['scatter','bubble']){
+  const n=2300,capacity=n+30,ring=new RingBuffer(capacity),row=i=>({x:i%100,y:i%10,size:1+i%30});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>config([{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{fill:'rgba(1,2,3,.4)',radius:3}}]);
+  const f=canvasFixture(),Constructor=f.canvas.ownerDocument.defaultView.Path2D,arc=Constructor.prototype.arc;
+  let arcs=0,adds=0;
+  Constructor.prototype.arc=function(...a){arcs++;arc.apply(this,a);};
+  Constructor.prototype.addPath=function(path){adds++;this.commands.push(...path.commands);};
+  const chart=createCanvasChart(f.canvas,make(),{cachePaths:true});
+  const initial=f.built[0],saved=structuredClone(initial.commands);
+  const verify=()=>{
+   const fresh=canvasFixture();renderCanvas(fresh.canvas,buildScene(make()));
+   assert.deepEqual(paintCalls(f.calls),paintCalls(fresh.calls));
+   assert.equal(f.calls.filter(c=>c[0]==='fill').length,1);
+   assert.deepEqual(initial.commands,saved,'Committed predecessor path must remain immutable');
+  };
+  let end=n;
+  try{
+   for(let t=0;t<3;t++){
+    ring.appendMany(Array.from({length:10},(_,i)=>row(end+i)));end+=10;
+    const before=f.built.length;
+    if(t===1){
+     const prior=f.built.at(-1),commands=structuredClone(prior.commands),frame=chart.getFrame(),fill=f.ctx.fill;
+     f.ctx.fill=function(path){if(path)throw Error('growth draw failed');return fill.call(this,path);};
+     try{assert.throws(()=>chart.update(make()),/growth draw failed/);}
+     finally{f.ctx.fill=fill;}
+     assert.equal(chart.getFrame(),frame);assert.deepEqual(prior.commands,commands);
+     assert.equal(f.built.length,before+1);
+    }
+    const successfulStart=f.built.length;
+    arcs=0;adds=0;f.calls.length=0;chart.update(make());
+    assert.equal(arcs,10);assert.equal(adds,0);assert.equal(f.built.length,successfulStart+1);
+    assert.equal(f.built.at(-1).copied,true);verify();
+    const unchanged=f.built.length;
+    arcs=0;adds=0;chart.update(make());assert.equal(arcs+adds,0);assert.equal(f.built.length,unchanged);
+   }
+   for(let t=0;t<2;t++){
+    ring.appendMany(Array.from({length:10},(_,i)=>row(end+i)));end+=10;
+    const before=f.built.length;
+    arcs=0;adds=0;f.calls.length=0;chart.update(make());
+    assert.ok(adds>0);assert.ok(t===0?arcs===capacity:arcs<1100,'Eviction must leave append-only mode');
+    assert.ok(f.built.slice(before).every(p=>!p.copied));verify();
+   }
+   // A changed projection cannot clone the old native prefix.
+   const before=f.built.length;arcs=0;adds=0;
+   chart.update({...make(),width:700});
+   assert.equal(arcs,capacity);assert.equal(adds,0);
+   assert.ok(f.built.slice(before).every(p=>!p.copied));
+  }finally{chart.destroy();}
+ }
+});
+test('Canvas growth never copies a completely culled predecessor when new disks become visible',()=>{
+ const n=2300,ring=new RingBuffer(n+10);
+ ring.appendMany(Array.from({length:n},()=>({x:1,y:5})));
+ const make=()=>config([{id:'a',kind:'scatter',data:ring.snapshot(),style:{radius:2,fill:'red'}}],{xAxis:{domain:[0,100],viewport:[40,60]}});
+ const f=canvasFixture(),Constructor=f.canvas.ownerDocument.defaultView.Path2D,arc=Constructor.prototype.arc;
+ let arcs=0,adds=0;
+ Constructor.prototype.arc=function(...a){arcs++;arc.apply(this,a);};
+ Constructor.prototype.addPath=function(path){adds++;this.commands.push(...path.commands);};
+ const chart=createCanvasChart(f.canvas,make(),{cachePaths:true});
+ try{
+  assert.equal(arcs,0);
+  ring.append({x:50,y:5});
+  const before=f.built.length;
+  f.calls.length=0;chart.update(make());
+  assert.equal(arcs,n+1);assert.ok(adds>0);assert.ok(f.built.slice(before).every(p=>!p.copied));
+  const fresh=canvasFixture();renderCanvas(fresh.canvas,buildScene(make()));assert.deepEqual(paintCalls(f.calls),paintCalls(fresh.calls));
+ }finally{chart.destroy();}
 });

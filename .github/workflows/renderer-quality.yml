@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/renderer-quality.yml'
       - 'src/svg-path.ts'
+      - 'src/canvas.ts'
+      - 'src/canvas-disk-path.ts'
+      - 'tests/retained-renderers.test.mjs'
+      - 'benchmarks/browser-load.html'
+      - 'scripts/browser-load.mjs'
       - 'tests/svg-path-cache.test.mjs'
       - 'benchmarks/svg-command-serialization.mjs'
 permissions:
@@ -36,7 +41,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- svg-fixed-arc-radius svg-variable-arc-radius svg-disk-chunk-offset
+      - run: npm run test:mutation -- svg-fixed-arc-radius svg-variable-arc-radius svg-disk-chunk-offset canvas-growth-admission canvas-growth-clone canvas-growth-tail
   native-svg:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,3 +58,47 @@ jobs:
       - run: npm run benchmark:browser -- --svg-paths --shard=${{ matrix.shard }}/6
         env:
           PLOTJS_CHROME_NO_SANDBOX: '1'
+  native-growth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1,2,3,4]
+    env:
+      PLOTJS_CHROME_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Compare exact baseline and current native growth workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          prior="$RUNNER_TEMP/plotjs-growth-baseline"
+          mkdir -p "$prior"
+          git archive 57b93e156747f71f5a21ab54ff0d62ad884170b2 | tar -x -C "$prior"
+          ln -s "$PWD/node_modules" "$prior/node_modules"
+          cp scripts/browser-load.mjs "$prior/scripts/browser-load.mjs"
+          cp benchmarks/browser-load.html "$prior/benchmarks/browser-load.html"
+          (cd "$prior" && npm run benchmark:browser -- --growth-disks --shard=${{ matrix.shard }}/4) | tee "$RUNNER_TEMP/growth-before.log"
+          node scripts/browser-load.mjs --growth-disks --shard=${{ matrix.shard }}/4 | tee "$RUNNER_TEMP/growth-after.log"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          def result(name):
+              rows = [json.loads(line) for line in (Path(os.environ['RUNNER_TEMP']) / name).read_text().splitlines() if line.startswith('{')]
+              return next(row for row in rows if row.get('growth'))
+          a, b = result('growth-before.log'), result('growth-after.log')
+          assert a['pixelSha256'] == b['pixelSha256'], (a['pixelSha256'], b['pixelSha256'])
+          assert a['geometryParity'] and b['geometryParity'] and a['outputParity'] and b['outputParity']
+          assert a['finalRows'] == b['finalRows'] and a['finalRows'] > a['count']
+          assert b['operations']['path:arc'] <= b['batch']
+          assert b['operations']['path:addPath'] == 0
+          print('PLOTJS_CANVAS_GROWTH ' + json.dumps(dict(kind=b['kind'],viewport=b['viewport'],count=b['count'],finalRows=b['finalRows'],before=a['updateAndFlushMs'],after=b['updateAndFlushMs'],beforeOps=a['operations'],afterOps=b['operations'],exactPixels=True)))
+          PY
