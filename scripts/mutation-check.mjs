@@ -627,6 +627,34 @@ const mutants=[
     "before": "if(twiceRemainder>divisor||(twiceRemainder===divisor&&(rounded&1n)!==0n))rounded++;",
     "after": "if(twiceRemainder>=divisor)rounded++;",
     "tests": ["radial-tail.test.mjs"]
+  },
+  {
+    "id": "lttb-ambiguous-ranking",
+    "path": "src/sampling.ts",
+    "before": "if(best-second<=margin){",
+    "after": "if(best-second< -margin){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-candidate-admission",
+    "path": "src/sampling.ts",
+    "before": "if(best-area<=margin&&rank(rawX,rawY))",
+    "after": "if(best-area<=0&&rank(rawX,rawY))",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-anchor",
+    "path": "src/affine-fallback.ts",
+    "before": "dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));",
+    "after": "dx=add(sumX,multiply(n,anchorX)),dy=add(sumY,multiply(n,anchorY));",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-earliest-exact-tie",
+    "path": "src/affine-fallback.ts",
+    "before": "if(best===undefined||subtract(score,best).n>0n)",
+    "after": "if(best===undefined||subtract(score,best).n>=0n)",
+    "tests": ["sampling.test.mjs"]
   }
 
 ];

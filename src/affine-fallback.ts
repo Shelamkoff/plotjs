@@ -113,6 +113,28 @@ export function createExactRadialBoundaries(data:readonly RadialWeightRow[],orig
     return quotient(numerator);
   };
 }
+/** Rank original finite binary64 LTTB candidates against an exact
+ * next-bucket centroid. Multiply every signed determinant by the
+ * positive bucket count instead of dividing its coordinate sums.
+ * A lazy caller supplies only an ambiguous bucket; all exact state
+ * is bounded by the binary64 exponent range and source length.
+ * Call candidates in source order; a strict improvement replaces the
+ * incumbent, so exactly equal absolute areas keep the earlier row. */
+export function createExactTriangleRank(ax:number,ay:number,points:Iterable<readonly [number,number]>):(x:number,y:number)=>boolean {
+  const anchorX=decode(ax),anchorY=decode(ay);
+  let sumX=ZERO,sumY=ZERO,count=0;
+  for(const [x,y] of points){
+    sumX=add(sumX,decode(x));sumY=add(sumY,decode(y));count++;
+  }
+  const n=decode(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
+  let best:Dyadic|undefined;
+  return (x:number,y:number)=>{
+    const score=absDyadic(subtract(multiply(subtract(decode(x),anchorX),dy),multiply(dx,subtract(decode(y),anchorY))));
+    if(best===undefined||subtract(score,best).n>0n){best=score;return true;}
+    return false;
+  };
+}
+
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {
   const aa=decode(a),cc=decode(c);
   const denominator=subtract(decode(b),aa);

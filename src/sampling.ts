@@ -1,5 +1,6 @@
 import {ColumnarData,xAt,yAt} from './data.js';
 import type {SeriesData} from './data.js';
+import {createExactTriangleRank} from './affine-fallback.js';
 
 export interface SamplingOptions {
   readonly algorithm:'min-max'|'lttb';
@@ -46,25 +47,55 @@ function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array
     const x=xAt(data,i),y=yAt(data,i)!;
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
   }
-  const nx=normalizer(minX,maxX),ny=normalizer(minY,maxY);
   const buckets=budget-2,inner=end-start-2;
   const boundary=(b:number)=>b>=buckets?end-1:start+1+bucketOffset(b,buckets,inner);
-  const result=new Uint32Array(budget);result[0]=start;
+  const result=new Uint32Array(budget);result[0]=start;result[budget-1]=end-1;
+  // A constant axis gives exact zero triangle area for every candidate.
+  // Avoid normalizing or running an exact tie comparison per source row.
+  if(minX===maxX||minY===maxY){
+    for(let b=0;b<buckets;b++)result[b+1]=boundary(b);
+    return result;
+  }
+  const nx=normalizer(minX,maxX),ny=normalizer(minY,maxY);
   let ax=nx(xAt(data,start)),ay=ny(yAt(data,start)!);
   for(let b=0;b<buckets;b++){
     const from=boundary(b),to=boundary(b+1),nextTo=b===buckets-1?end:boundary(b+2);
+    if(to-from===1){
+      result[b+1]=from;ax=nx(xAt(data,from));ay=ny(yAt(data,from)!);continue;
+    }
+    const count=nextTo-to;
     let cx=0,cy=0;
     for(let i=to;i<nextTo;i++){cx+=nx(xAt(data,i));cy+=ny(yAt(data,i)!);}
-    cx/=nextTo-to;cy/=nextTo-to;
-    let chosen=from,best=-1,bx=0,by=0;
+    cx/=count;cy/=count;
+    let chosen=from,best=-1,second=-1,bx=0,by=0;
     for(let i=from;i<to;i++){
       const x=nx(xAt(data,i)),y=ny(yAt(data,i)!);
       const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
-      if(area>best){chosen=i;best=area;bx=x;by=y;}
+      if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}
+      else if(area>second)second=area;
+    }
+    // Normalized coordinates lie in [0,1]. Allow for rounded
+    // normalization, differences/products, naive next-bucket sums,
+    // division by count, and the final difference of two areas.
+    // The absolute margin is deliberately wider than those error
+    // bounds (count <= 2^32-1). Only separated candidates can be
+    // rejected; no rounded tie is allowed to decide the true winner.
+    const margin=2**-42+count*2**-48;
+    if(best-second<=margin){
+      const previous=result[b]!;
+      function* centroid():IterableIterator<readonly [number,number]> {
+        for(let i=to;i<nextTo;i++)yield [xAt(data,i),yAt(data,i)!];
+      }
+      const rank=createExactTriangleRank(xAt(data,previous),yAt(data,previous)!,centroid());
+      for(let i=from;i<to;i++){
+        const rawX=xAt(data,i),rawY=yAt(data,i)!,x=nx(rawX),y=ny(rawY);
+        const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
+        if(best-area<=margin&&rank(rawX,rawY)){chosen=i;bx=x;by=y;}
+      }
     }
     result[b+1]=chosen;ax=bx;ay=by;
   }
-  result[budget-1]=end-1;return result;
+  return result;
 }
 /** Internal: a validated non-null segment. Undefined means retain every row. */
 export function sampleSegment(data:SeriesData,start:number,end:number,options:SamplingOptions|undefined):Uint32Array|undefined {

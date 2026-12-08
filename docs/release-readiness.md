@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.110, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.111, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -190,6 +190,10 @@ Use one exact raw-weight boundary accumulator throughout a selected skewed radia
 
 Optimize exact radial boundaries using one fixed numerator lattice and cached exact binade rounding scales, retaining alpha.109's complete geometry and bitwise boundary semantics. See [radial contracts](radial-contract.md#fixed-lattice-exact-radial-quotient-alpha110).
 
+## Alpha.111 changes
+
+Control audit of the radial subsystem retained alpha.110 behavior. LTTB uses a conservative normalized-area filter and exact raw-coordinate triangle ranking when candidates cannot be separated, preserving true earliest ties. See [sampling contracts](sampling-contract.md#exact-ambiguous-lttb-ranking-alpha111).
+
 ## Latest fully extended candidate
 
-Alpha.109 (d79c985dd34f4a952eb9635787800eaeaf47b70f) passed the full 44-job extended matrix and 814 ordinary tests on Node 22/24; the primary check passed on retry after a Chrome launch timeout. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.110 (170a8a1376437b9c2f85a4b33a1c8bfc62cb0db7) passed the full 45-job extended matrix and 817 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

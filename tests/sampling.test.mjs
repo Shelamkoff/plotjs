@@ -69,8 +69,8 @@ test('seeded integer oracle verifies LTTB triangles and exact min-max bucket ext
    const chosen=ll[b+1],a=data[ll[b]],k=BigInt(next-to);assert.ok(chosen>=from&&chosen<to);
    let sx=0n,sy=0n;for(let i=to;i<next;i++){sx+=BigInt(data[i].x);sy+=BigInt(data[i].y);}
    const area=i=>abs(BigInt(data[i].x-a.x)*(sy-k*BigInt(a.y))-(sx-k*BigInt(a.x))*BigInt(data[i].y-a.y));
-   let best=0n;for(let i=from;i<to;i++){const value=area(i);if(value>best)best=value;}
-   assert.equal(area(chosen),best);
+   let best=-1n,earliest=from;for(let i=from;i<to;i++){const value=area(i);if(value>best){best=value;earliest=i;}}
+   assert.equal(area(chosen),best);assert.equal(chosen,earliest);
   }
  }
 });
@@ -86,5 +86,77 @@ test('sampling retains ordered original indices through random gaps and column i
     const keep=indices.filter(j=>j>=start&&j<i);assert.ok(selected.has(start));if(missing)assert.deepEqual(keep,[start]);else{assert.ok(selected.has(i-1));assert.ok(keep.length<=4);}
    }
   }
+ }
+});
+
+test('LTTB resolves candidates whose distinct original areas collapse in normalized coordinates',()=>{
+ const M=Number.MAX_VALUE,m=Number.MIN_VALUE,options=opts('lttb',3);
+ const cases=[
+  [{x:0,y:-M},{x:1,y:0},{x:1,y:1},{x:2,y:M}],
+  [{x:-M,y:0},{x:0,y:0},{x:m,y:0},{x:M,y:1}],
+  [{x:0,y:-M},{x:1,y:0},{x:1,y:m},{x:2,y:M}]
+ ];
+ for(const data of cases){
+  const expected=[...exactLttb(data,3)];
+  assert.deepEqual(expected,[0,2,data.length-1]);
+  assert.deepEqual([...sampleIndices(data,options)],expected);
+  const columns=new ColumnarData({x:Float64Array.from(data,p=>p.x),y:Float64Array.from(data,p=>p.y)});
+  assert.deepEqual([...sampleIndices(columns,options)],expected);
+ }
+});
+test('LTTB compares exact unsigned areas and keeps the first true tie',()=>{
+ // Two different candidates on opposite sides of the anchor-centroid
+ // line have equal absolute area. Duplicate and collinear cases also
+ // retain the first source row, not whichever approximation is larger.
+ for(const data of [
+  [{x:0,y:0},{x:1,y:-1},{x:1,y:1},{x:2,y:0}],
+  [{x:0,y:0},{x:1,y:1},{x:2,y:2},{x:3,y:3}],
+  [{x:0,y:0},{x:1,y:1},{x:1,y:1},{x:2,y:0}],
+  [{x:10,y:20},{x:11,y:20},{x:12,y:20},{x:13,y:20}],
+  [{x:10,y:20},{x:10,y:21},{x:10,y:22},{x:10,y:23}]
+ ])assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,1,3]);
+});
+const bits=new DataView(new ArrayBuffer(8)),mask=(1n<<52n)-1n;
+function lattice(value){
+ bits.setFloat64(0,value);
+ const b=bits.getBigUint64(0),e=Number((b>>52n)&2047n),n=(b&mask)|(e===0?0n:1n<<52n);
+ return (b>>63n?-n:n)<<BigInt(e===0?0:e-1);
+}
+function exactLttb(data,budget){
+ if(data.length<=budget)return data.map((_,i)=>i);
+ const points=data.map(p=>({x:lattice(p.x),y:lattice(p.y)})),n=data.length,buckets=budget-2,inner=n-2;
+ const boundary=b=>1+Number(BigInt(b)*BigInt(inner)/BigInt(buckets));
+ const result=[0];
+ for(let b=0;b<buckets;b++){
+  const from=boundary(b),to=boundary(b+1),end=b===buckets-1?n:boundary(b+2),a=points[result.at(-1)];
+  let sx=0n,sy=0n;
+  for(let i=to;i<end;i++){sx+=points[i].x-a.x;sy+=points[i].y-a.y;}
+  let best=-1n,chosen=from;
+  for(let i=from;i<to;i++){
+   const p=points[i],cross=(p.x-a.x)*sy-(p.y-a.y)*sx,score=cross<0n?-cross:cross;
+   if(score>best){best=score;chosen=i;}
+  }
+  result.push(chosen);
+ }
+ return [...result,n-1];
+}
+test('LTTB matches an independent full-exponent integer lattice selection',()=>{
+ let seed=0x111110;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const finite=()=>Math.min(Number.MAX_VALUE,2**(Math.floor(rand()*2098)-1074)*(1+rand()))*(rand()<.5?-1:1);
+ for(let i=0;i<320;i++){
+  const n=5+Math.floor(rand()*32),data=Array.from({length:n},()=>({x:finite(),y:finite()})),budget=3+Math.floor(rand()*(n-3));
+  assert.deepEqual([...sampleIndices(data,opts('lttb',budget))],exactLttb(data,budget),JSON.stringify({data,budget}));
+ }
+});
+test('LTTB retains the same exact picks for row and column scenes, gaps and detached updates',()=>{
+ const data=make([0,2,4,6,8,10,null,null,1,3,5,7,9,11]),options=opts('lttb',3);
+ const expected=[0,1,5,6,8,9,13];
+ assert.deepEqual([...sampleIndices(data,options)],expected);
+ const columns=new ColumnarData({x:Float64Array.from(data,p=>p.x),y:Float64Array.from(data,p=>p.y??NaN)});
+ for(const kind of ['line','area']){
+  const rows=buildScene(spec(data,kind,options)),owned=buildScene(spec(columns,kind,options));
+  assert.deepEqual(rows.marks,owned.marks);
+  assert.deepEqual(rows.hitTargets,owned.hitTargets);
+  assert.deepEqual(rows.hitTargets.map(t=>t.source.pointIndex),expected.filter(i=>data[i].y!==null));
  }
 });
