@@ -767,12 +767,14 @@ function lowerBound(bucket:Uint32Array,value:number,start=0):number {
   return lo;
 }
 interface BoundaryEdit {readonly ordinal:number;readonly add:boolean}
-interface BucketEdit {boundary?:BoundaryEdit[];tail?:number[]}
+interface BucketEdit {expired?:number;boundary?:BoundaryEdit[];tail?:number[]}
 /** Expired IDs form a prefix. At most two retained boundaries may change
  * membership, in ascending ordinal order. New tail IDs are also sorted.
  * Copy surviving spans in bulk, never sort or mutate an old bucket. */
-function replaceBucket(previous:Uint32Array|undefined,base:number,edit:BucketEdit):Uint32Array|undefined {
-  const first=previous?lowerBound(previous,base):0;
+function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Array|undefined {
+  // The budget preflight already counted this exact immutable prefix.
+  // Tail-only edits were not present in the expiry discovery pass.
+  const first=edit.expired??0;
   const boundaries=edit.boundary,tail=edit.tail,tailLength=tail?.length??0;
   if(first===0&&!boundaries?.length&&!tailLength)return previous;
   let length=(previous?.length??0)-first+tailLength;
@@ -836,9 +838,10 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
       if(!edit){edit={};edits.set(id,edit);}
       return edit;
     }
-    if('position' in old){
-      // Exact block minima skip unaffected bucket ranges. Spill has
-      // its own first ordinal and never enters the cell directory.
+    if('position' in old||removed>=Math.max(32,old.bins.length)){
+      // For detached seeds and large live expirations, discover edits
+      // from existing sorted memberships instead of projecting expired
+      // geometry again. Exact block minima skip unaffected ranges.
       if(removed>0){
         visitExpiredBuckets(old.bins,old.directory,base,id=>{editFor(id);});
         if(old.spill.length&&old.spill[0]!<base)editFor(-1);
@@ -876,7 +879,10 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     // for both live and detached streaming seeds.
     for(const [id,edit] of edits){
       const bucket=id===-1?old.spill:old.bins[id];
-      if(bucket)memberships-=lowerBound(bucket,base);
+      if(bucket?.length&&bucket[0]!<base){
+        const expired=bucket[bucket.length-1]!<base?bucket.length:lowerBound(bucket,base);
+        edit.expired=expired;memberships-=expired;
+      }
       for(const change of edit.boundary??[])memberships+=change.add?1:-1;
     }
     if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
@@ -906,7 +912,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     spill=old.spill;
     const dirty=targets.length>=DETACH_STREAM_MIN?new Set<number>():undefined;
     for(const [id,edit] of edits){
-      const previous=id===-1?spill:old.bins[id],bucket=replaceBucket(previous,base,edit);
+      const previous=id===-1?spill:old.bins[id],bucket=replaceBucket(previous,edit);
       if(id===-1)spill=bucket??new Uint32Array(0);
       else if(bucket!==previous){
         (writableBins??=old.bins.slice())[id]=bucket;

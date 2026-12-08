@@ -8,6 +8,8 @@ on:
       - 'benchmarks/hit-dense.mjs'
       - 'benchmarks/hit-dense-shapes.mjs'
       - 'benchmarks/hit-overlap.mjs'
+      - 'benchmarks/hit-stream-expiry.mjs'
+      - 'tests/stream-expiry-membership.test.mjs'
       - 'src/hit.ts'
       - 'tests/grid-overlap-scan.test.mjs'
       - 'scripts/dense-grid-release-probe.mjs'
@@ -33,6 +35,8 @@ jobs:
       - run: npm run build
       - run: python3 scripts/hit-geometry-oracle.py
       - run: python3 scripts/sector-hit-oracle.py
+      - run: node --test tests/stream-expiry-membership.test.mjs
+      - run: node benchmarks/hit-stream-expiry.mjs
       - run: node benchmarks/hit-audit.mjs
       - run: node benchmarks/hit-dense.mjs
       - run: node benchmarks/hit-dense-shapes.mjs
@@ -50,6 +54,7 @@ jobs:
           - 'dense-prefix-clip dense-tail-clip dense-tail-first dense-boundary-admission'
           - 'hit-direct-rank hit-run-rank-boundary hit-run-rank-gap hit-window-rank-offset'
           - 'stream-share-cell-table stream-share-duplicates stream-cell-edit'
+          - 'stream-expiry-bucket-admission stream-expiry-prefix-reuse stream-expiry-budget-prefix stream-expiry-full-bucket'
           - 'duplicate-resume-prefix-search duplicate-resume-first-threshold duplicate-resume-last-threshold duplicate-resume-first-clip duplicate-resume-last-clip'
           - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
           - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'

@@ -936,6 +936,10 @@ const mutants=[
     "after": "range.rowRank!(row)",
     "tests": ["compact-hits.test.mjs"]
   },
+  {"id":"stream-expiry-bucket-admission","path":"src/hit.ts","before":"if('position' in old||removed>=Math.max(32,old.bins.length)){","after":"if('position' in old||removed>=Math.max(32,old.bins.length)&&Boolean(0)){","tests":["stream-expiry-membership.test.mjs"]},
+  {"id":"stream-expiry-prefix-reuse","path":"src/hit.ts","before":"const first=edit.expired??0;","after":"const first=(edit.expired??0)*0;","tests":["stream-expiry-membership.test.mjs"]},
+  {"id":"stream-expiry-budget-prefix","path":"src/hit.ts","before":"edit.expired=expired;memberships-=expired;","after":"edit.expired=expired;memberships-=0;","tests":["stream-expiry-membership.test.mjs"]},
+  {"id":"stream-expiry-full-bucket","path":"src/hit.ts","before":"bucket[bucket.length-1]!<base?bucket.length:lowerBound(bucket,base);","after":"bucket[bucket.length-1]!<base?bucket.length-1:lowerBound(bucket,base);","tests":["stream-expiry-membership.test.mjs"]},
   {
     "id": "stream-share-cell-table",
     "path": "src/hit.ts",
