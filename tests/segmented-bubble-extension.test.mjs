@@ -50,11 +50,11 @@ test('segmented Bubble FIFO count, compact hit selection and projection bypass s
   const indices=rows.flatMap((p,i)=>positive(p,root,radius)?[i]:[]);
   let hits=hitTesting?new BubbleHitRange(source,'a',mark,collectRowSelection(n,indices.length,add=>indices.forEach(add))):undefined;
   if(hits)assert.equal(hits.mask instanceof RowMask,pattern==='dense');
-  for(const batch of [1,31,1030,17,991]){
+  for(const batch of [1,31,1019,17,991]){
    const added=Array.from({length:batch},(_,i)=>row(cursor+i));cursor+=batch;ring.appendMany(added);
    const data=ring.snapshot(),expected=rows.concat(added).slice(-n),saved=mark.coordinates.slice(),old={key:[source],markStart:0,markEnd:1,hitStart:0,hitEnd:hits?.length??0};
    const next=withoutScalar(()=>tryExtendBubble(data,[data],old,{marks:[mark]},context,horizontal,domain,hits,'a'));
-   assert.ok(next);assert.deepEqual(next.mark.coordinates,coords(expected,root,radius,horizontal));
+   assert.ok(next,pattern+' '+horizontal+' '+hitTesting+' '+batch);assert.deepEqual(next.mark.coordinates,coords(expected,root,radius,horizontal));
    assert.deepEqual(mark.coordinates,saved);
    if(hitTesting){
     const selected=expected.flatMap((p,i)=>positive(p,root,radius)?[i]:[]);
@@ -63,6 +63,10 @@ test('segmented Bubble FIFO count, compact hit selection and projection bypass s
    }else assert.equal(next.hits,undefined);
    source=data;rows=expected;mark=next.mark;hits=next.hits;
   }
+  // Existing large-churn admission must still decline incremental reuse.
+  ring.appendMany(Array.from({length:1030},(_,i)=>row(cursor+i)));
+  const data=ring.snapshot(),old={key:[source],markStart:0,markEnd:1,hitStart:0,hitEnd:hits?.length??0};
+  assert.equal(tryExtendBubble(data,[data],old,{marks:[mark]},context,horizontal,domain,hits,'a'),undefined);
  }
 });
 test('segmented Bubble engine matches independent rows and preserves old hits, rejection and density transitions',()=>{

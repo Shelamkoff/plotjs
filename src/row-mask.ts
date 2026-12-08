@@ -118,11 +118,20 @@ export class RowMask implements RowSelection {
   /** Shift the retained logical suffix, then mark the new tail. No old
    * bitmap/view/reference is retained by the result. */
   advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowMask {
-    return this.advanceSelected(offset,retained,length,add=>{
-      for(let row=retained;row<length;row++)if(visible(row))add(row);
-    });
+    const words=this.#shiftedWords(offset,retained,length);
+    for(let row=retained;row<length;row++)if(visible(row)){
+      const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
+    }
+    return new RowMask(length,words);
   }
   advanceSelected(offset:number,retained:number,length:number,produce:RowProducer):RowMask {
+    const words=this.#shiftedWords(offset,retained,length);
+    produceTail(retained,length,produce,row=>{
+      const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
+    });
+    return new RowMask(length,words);
+  }
+  #shiftedWords(offset:number,retained:number,length:number):Uint32Array {
     lengthCheck(length);
     if(!Number.isInteger(offset)||!Number.isInteger(retained)||offset<0||retained<0||offset+retained!==this.sourceLength||retained>length)throw new RangeError('Invalid row mask overlap');
     const words=new Uint32Array(Math.ceil(length/32)),whole=Math.floor(offset/32),shift=offset%32;
@@ -132,10 +141,7 @@ export class RowMask implements RowSelection {
       words[i]=shift===0?low:(low>>>shift)|((this.#words[whole+i+1]??0)<<(32-shift));
     }
     if(retained%32)words[count-1]=words[count-1]!&(0xffffffff>>>(32-retained%32));
-    produceTail(retained,length,produce,row=>{
-      const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
-    });
-    return new RowMask(length,words);
+    return words;
   }
 }
 
@@ -155,8 +161,12 @@ class SparseRows implements RowSelection {
     return this.rows[ordinal]!;
   }
   advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowSelection {
-    return this.advanceSelected(offset,retained,length,add=>{
-      for(let row=retained;row<length;row++)if(visible(row))add(row);
+    lengthCheck(length);
+    if(!Number.isInteger(offset)||!Number.isInteger(retained)||offset<0||retained<0||offset+retained!==this.sourceLength||retained>length)throw new RangeError('Invalid row mask overlap');
+    const first=this.rank(offset);
+    return collectRowSelection(length,this.count-first+length-retained,add=>{
+      for(let i=first;i<this.count;i++)add(this.rows[i]!-offset);
+      for(let i=retained;i<length;i++)if(visible(i))add(i);
     });
   }
   advanceSelected(offset:number,retained:number,length:number,produce:RowProducer):RowSelection {
