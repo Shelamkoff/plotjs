@@ -143,7 +143,14 @@ function dyadicTriangleRank(anchorX:Dyadic,anchorY:Dyadic,dx:Dyadic,dy:Dyadic,in
     // Zero terms need no exponent conversion, including the initial
     // all-zero lattice. Exact cancellation remains ordinary BigInt
     // subtraction, regardless of the magnitudes of the terms.
-    const cross=constant+(p===0n?0n:p<<BigInt(pe-exponent))-(q===0n?0n:q<<BigInt(qe-exponent));
+    // Subtract coefficients before alignment when both products share
+    // an exponent. Exact cancellation leaves the translated constant;
+    // neither cancelled nor already aligned terms need a BigInt shift.
+    let cross:bigint;
+    if(pe===qe&&p!==0n&&q!==0n){
+      const difference=p-q;
+      cross=difference===0n?constant:constant+(pe===exponent?difference:difference<<BigInt(pe-exponent));
+    }else cross=constant+(p===0n?0n:p<<BigInt(pe-exponent))-(q===0n?0n:q<<BigInt(qe-exponent));
     const score=cross<0n?-cross:cross;
     if(score>best){
       best=score;return true;

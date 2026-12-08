@@ -357,3 +357,25 @@ test('non-axis-aligned rank retains the translated offset on a finer lattice',()
  const m=Number.MIN_VALUE,rank=createExactTriangleRank(.5,.5,[[1.5,2.5]]);
  assert.deepEqual([-1,-m,m,-1,0,2].map(y=>rank(0,y)),[true,false,true,false,false,true]);
 });
+
+test('equal-exponent LTTB product cancellation retains the translated constant and strict ties',()=>{
+ const rank=createExactTriangleRank(.5,.75,[[1.5,1.75]]);
+ assert.deepEqual([[.625,.875],[.625,.625],[.875,.625],[.75,.5],[.625,.625]].map(p=>rank(...p)),[true,true,true,false,false]);
+ const zero=createExactTriangleRank(.5,.5,[[1.5,1.5]]);
+ assert.deepEqual([[.625,.625],[.625,.75],[.75,.625],[.625,.875],[.875,.625],[.625,.625]].map(p=>zero(...p)),[true,true,false,true,false,false]);
+});
+test('equal-exponent LTTB product differences align with an earlier subnormal lattice',()=>{
+ const m=Number.MIN_VALUE,rank=createExactTriangleRank(.125,.125,[[.375,.375]]);
+ assert.deepEqual([[m,2*m],[.375,.5],[.5,.75],[.75,.5],[.625,.625]].map(p=>rank(...p)),[true,true,true,false,false]);
+});
+test('cancelled LTTB products on an established lattice require no explicit BigInt conversion',()=>{
+ const rank=createExactTriangleRank(.5,.5,[[1.5,1.5]]);
+ assert.equal(rank(.625,.625),true);
+ const original=globalThis.BigInt;
+ let conversions=0;
+ globalThis.BigInt=new Proxy(original,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
+ try{
+  for(let i=0;i<4096;i++)assert.equal(rank(.625,.625),false);
+  assert.equal(conversions,0);
+ }finally{globalThis.BigInt=original;}
+});

@@ -783,6 +783,41 @@ const mutants=[
     "tests": ["sampling.test.mjs"]
   },
   {
+    "id": "lttb-product-sign",
+    "path": "src/affine-fallback.ts",
+    "before": "const difference=p-q;",
+    "after": "const difference=p+q;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-product-cancelled-offset",
+    "path": "src/affine-fallback.ts",
+    "before": "cross=difference===0n?constant:",
+    "after": "cross=difference===0n?0n:",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-product-alignment",
+    "path": "src/affine-fallback.ts",
+    "before": "difference<<BigInt(pe-exponent)",
+    "after": "difference",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-product-exponent-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "if(pe===qe&&p!==0n&&q!==0n){",
+    "after": "if(p!==0n&&q!==0n){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-product-fusion-disabled",
+    "path": "src/affine-fallback.ts",
+    "before": "if(pe===qe&&p!==0n&&q!==0n){",
+    "after": "if(pe===qe&&p!==0n&&q!==0n&&false){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
