@@ -18,6 +18,7 @@ on:
       - 'src/hit-storage.ts'
       - 'src/scene.ts'
       - 'tests/fragmented-stream-geometry.test.mjs'
+      - 'tests/packed-fragmented-hits.test.mjs'
       - 'benchmarks/fragmented-stream-geometry.mjs'
       - 'tests/fragmented-contour-shapes.test.mjs'
       - 'tests/contour-grid-measurement.test.mjs'
@@ -48,12 +49,13 @@ jobs:
       - run: npm run build
       - run: python3 scripts/hit-geometry-oracle.py
       - run: python3 scripts/sector-hit-oracle.py
-      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs tests/fragmented-stream-geometry.test.mjs tests/contour-grid-measurement.test.mjs
+      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs tests/fragmented-stream-geometry.test.mjs tests/contour-grid-measurement.test.mjs tests/packed-fragmented-hits.test.mjs
       - run: node benchmarks/hit-stream-expiry.mjs
       - run: node benchmarks/hit-stream-tail.mjs
       - run: node benchmarks/hit-fragmented-contour.mjs
       - run: node benchmarks/hit-fragmented-contour.mjs 36fb4dc8f82ab61787e95309d0ae24b286d5d6c2
       - run: node benchmarks/fragmented-stream-geometry.mjs
+      - run: node benchmarks/fragmented-stream-geometry.mjs 97fb3da279b403d5a7442512f7759ce1ab329c82 --hits-only
       - run: node benchmarks/hit-audit.mjs
       - run: node benchmarks/hit-dense.mjs
       - run: node benchmarks/hit-dense-shapes.mjs
@@ -91,6 +93,7 @@ jobs:
           - 'contour-shape-bit contour-shape-shift contour-shape-first-boundary contour-shape-last-boundary contour-shape-detach contour-shape-ordinal'
           - 'contour-measure-collect contour-measure-admission contour-measure-complete contour-measure-close contour-measure-order'
           - 'fragmented-contour-admission fragmented-contour-ordinal-skip fragmented-contour-mark-match fragmented-contour-hit-stride fragmented-contour-hit-admission'
+          - 'fragmented-hit-start fragmented-hit-rank fragmented-hit-cold-mapping fragmented-hit-lazy-record'
           - 'duplicate-resume-prefix-search duplicate-resume-first-threshold duplicate-resume-last-threshold duplicate-resume-first-clip duplicate-resume-last-clip'
           - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
           - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'

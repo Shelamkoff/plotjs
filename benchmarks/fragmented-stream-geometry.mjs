@@ -8,7 +8,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import * as current from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
 import {columnarSummary} from '../dist/data.js';
-const base='b36daa33ac6b183d3e23506357a74c774993296a',root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-fragmented-stream-'));
+const base=process.argv[2]??'b36daa33ac6b183d3e23506357a74c774993296a',root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-fragmented-stream-'));
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
 function compileBaseline(){
  const files=git('ls-tree','-r','--name-only',base,'src').trim().split('\n').filter(p=>p.endsWith('.ts'));
@@ -25,7 +25,7 @@ try{
  compileBaseline();
  const prior=await import(pathToFileURL(join(temp,'dist/index.js')).href);
  const priorScene=await import(pathToFileURL(join(temp,'dist/scene.js')).href);
- for(const capacity of [10000,100000])for(const kind of ['line','step-line','area'])for(const hitTesting of [false,true]){
+ for(const capacity of [10000,100000])for(const kind of ['line','step-line','area'])for(const hitTesting of process.argv.includes('--hits-only')?[true]:[false,true]){
   const row=i=>({x:i%100===0?0:i%100,y:i%13===2||i%13===4||i%13===9?null:i%31});
   // Use strictly ascending X for all Area runs while fixing projections.
   const make=i=>({...row(i),x:i});

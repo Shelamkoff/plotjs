@@ -24,7 +24,7 @@ export function arrayHits(targets:readonly HitTarget[]):HitRange {
     return source.pointIndex;
   }};
 }
-function upperBound(ends:readonly number[],index:number):number {
+function upperBound(ends:ArrayLike<number>,index:number):number {
   let lo=0,hi=ends.length;
   while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(ends[mid]!<=index)lo=mid+1;else hi=mid;}
   return lo;
@@ -215,30 +215,74 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
   }
   return {length,rowAt,rowRank:row=>runRank(runs,ends,row),geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};
 }
-/** Fragmented native contours keep the existing eager hit semantics,
- * but read original vertices directly from the reused physical marks.
- * No per-run synthetic Step mapping or borrowed old hit list is needed. */
+type ContourMark=Extract<Mark,{type:'polyline'|'dots'}>;
+/** Packed fragmented native contour provenance. Two uint32 values and
+ * one committed contour reference per run, without per-hit records,
+ * synthetic step mappings, borrowed descriptors or predecessor links. */
+export class FragmentedContourHitRange implements HitRange {
+  readonly length:number;
+  readonly #starts:Uint32Array;
+  readonly #ends:Uint32Array;
+  readonly #contours:readonly ContourMark[];
+  #last=0;
+  constructor(private readonly data:ColumnarData,private readonly seriesId:string,marks:readonly Mark[],private readonly verticesPerStep:1|2|3=1,area=false){
+    const count=area?marks.reduce((n,mark)=>n+(mark.type==='polygon'?0:1),0):marks.length;
+    const starts=new Uint32Array(count),ends=new Uint32Array(count),contours:ContourMark[]=new Array(count);
+    let markIndex=0,runIndex=0,length=0;
+    visitRuns(data,false,(start,end)=>{
+      const count=end-start;
+      if(area&&count>1){
+        const polygon=marks[markIndex++];
+        if(polygon?.type!=='polygon'||polygon.coordinates.length!==count*2+4)throw new Error('Invalid fragmented area polygon');
+      }
+      const mark=marks[markIndex++];
+      if((mark?.type!=='dots'&&mark?.type!=='polyline')||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||
+         ((count===1)!==(mark.type==='dots'))||runIndex>=starts.length)throw new Error('Invalid fragmented contour mark');
+      starts[runIndex]=start;length+=count;ends[runIndex]=length;contours[runIndex++]=mark;
+    });
+    if(markIndex!==marks.length||runIndex!==starts.length)throw new Error('Invalid fragmented contour count');
+    this.length=length;this.#starts=starts;this.#ends=ends;this.#contours=contours;
+  }
+  /** Numeric descriptor bytes only; mark references and geometry excluded. */
+  get descriptorBytes():number{return this.#starts.byteLength+this.#ends.byteLength;}
+  #locate(i:number):number {
+    if(!Number.isSafeInteger(i)||i<0||i>=this.length)throw new RangeError('Invalid contour hit ordinal');
+    const ends=this.#ends,last=this.#last,end=ends[last]!;
+    if(i>=(ends[last-1]??0)&&i<end)return last;
+    // Sequential grid measurement/materialization often crosses short
+    // runs. Advance or retreat the locality hint without binary search.
+    if(i>=end&&i<ends[last+1]!)return this.#last=last+1;
+    if(last>0&&i>=(ends[last-2]??0)&&i<ends[last-1]!)return this.#last=last-1;
+    return this.#last=upperBound(ends,i);
+  }
+  rowAt(i:number):number {
+    const run=this.#locate(i);
+    return this.#starts[run]!+i-(this.#ends[run-1]??0);
+  }
+  rowRank(row:number):number {
+    if(!Number.isSafeInteger(row)||row<0||row>this.data.length)throw new RangeError('Invalid contour row rank');
+    const starts=this.#starts,ends=this.#ends;
+    let lo=0,hi=ends.length;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2),end=starts[mid]!+ends[mid]!-(ends[mid-1]??0);
+      if(end<=row)lo=mid+1;else hi=mid;
+    }
+    const prefix=ends[lo-1]??0;
+    return prefix+(lo<starts.length?Math.max(0,row-starts[lo]!):0);
+  }
+  #geometry(i:number,run:number):HitGeometry {
+    const mark=this.#contours[run]!,k=(i-(this.#ends[run-1]??0))*2*this.verticesPerStep;
+    const x=mark.coordinates[k]!,y=mark.coordinates[k+1]!;
+    return mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
+  }
+  geometryAt(i:number):HitGeometry{return this.#geometry(i,this.#locate(i));}
+  at(i:number):HitTarget {
+    const run=this.#locate(i),pointIndex=this.#starts[run]!+i-(this.#ends[run-1]??0);
+    return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId:this.seriesId,pointIndex,point:Object.freeze(this.data.at(pointIndex)!)}),geometry:Object.freeze(this.#geometry(i,run))});
+  }
+}
 export function fragmentedLineHits(data:ColumnarData,seriesId:string,marks:readonly Mark[],verticesPerStep:1|2|3=1,area=false):HitRange {
-  const targets:HitTarget[]=[];
-  let markIndex=0;
-  visitRuns(data,false,(start,end)=>{
-    const count=end-start;
-    if(area&&count>1){
-      const polygon=marks[markIndex++];
-      if(polygon?.type!=='polygon'||polygon.coordinates.length!==count*2+4)throw new Error('Invalid fragmented area polygon');
-    }
-    const mark=marks[markIndex++];
-    if((mark?.type!=='dots'&&mark?.type!=='polyline')||mark.coordinates.length!==2*(1+(count-1)*verticesPerStep)||
-       ((count===1)!==(mark.type==='dots')))throw new Error('Invalid fragmented contour mark');
-    const coordinates=mark.coordinates;
-    for(let i=start,j=0;i<end;i++,j+=2*verticesPerStep){
-      const x=coordinates[j]!,y=coordinates[j+1]!;
-      const geometry:HitGeometry=mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
-      targets.push(Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex:i,point:Object.freeze(data.at(i)!)}),geometry:Object.freeze(geometry)}));
-    }
-  });
-  if(markIndex!==marks.length)throw new Error('Invalid fragmented contour count');
-  return arrayHits(targets);
+  return new FragmentedContourHitRange(data,seriesId,marks,verticesPerStep,area);
 }
 /** Scatter packs all nonmissing rows into one mark. Row spans rebase source
  * indices without allocating or rewriting a per-point mapping on each frame. */

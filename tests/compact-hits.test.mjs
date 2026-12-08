@@ -40,11 +40,11 @@ test('late access to a failed or superseded scene does not change current query 
  const q=[150,150,Number.MAX_VALUE],before=chart.hitTest(...q);ring.append(row(200));const next=config(ring.snapshot());r.fail=true;assert.throws(()=>chart.update(next),/render failed/);assert.deepEqual(chart.hitTest(...q),before);
  r.fail=false;chart.update(next);assert.deepEqual(old.hitTargets,buildScene(initial).hitTargets);assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(next)).hitTest(...q));chart.destroy();
 });
-test('fragmented fallback and return to compact hits do not carry stale geometry or source indices',()=>{
+test('fragmented packed spans and return to bounded hits do not carry stale geometry or source indices',()=>{
  const ring=new RingBuffer(2048),normal=Array.from({length:2048},(_,i)=>row(i));ring.appendMany(normal);
  const r=recorder(),chart=createChartEngine(config(ring.snapshot()),r),q=[100,100,Number.MAX_VALUE];chart.hitTest(...q);
  ring.appendMany(Array.from({length:1024},(_,i)=>i%2?{x:i%100,y:null}:row(i)));const fragmented=config(ring.snapshot());
- assert.ok(countReads(()=>chart.update(fragmented))>100);assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(fragmented)).hitTest(...q));assert.deepEqual(chart.getScene(),buildScene(fragmented));
+ assert.equal(countReads(()=>chart.update(fragmented)),0);assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(fragmented)).hitTest(...q));assert.deepEqual(chart.getScene(),buildScene(fragmented));
  ring.appendMany(normal);const compact=config(ring.snapshot());assert.equal(countReads(()=>chart.update(compact)),0);assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(compact)).hitTest(...q));assert.deepEqual(chart.getScene(),buildScene(compact));chart.destroy();
 });
 test('sampling, culling, mutable rows and custom builders preserve their explicit hit mappings',()=>{

@@ -568,11 +568,12 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
     const streamCandidate=series.kind==='bubble'?compactSource:runSource;
     const streamSource=key&&streamKind&&streamCandidate&&isRingSnapshot(streamCandidate)?streamCandidate:undefined;
     const runs=runSource?columnarSummary(runSource).runs:undefined;
-    // Keep an eager fallback for highly fragmented line-like data, rather than
-    // retaining a separate compact descriptor for potentially every source row.
     const lineLike=series.kind==='line'||series.kind==='area'||series.kind==='step-line';
+    // Native unsampled/unculled fragmented contours derive original
+    // vertices from committed marks, so no explicit pick mapping is needed.
+    const fragmentedContourSource=runSource&&lineLike&&runs===undefined?runSource:undefined;
     const mappedSource=compactSource&&runs===undefined&&(!lineLike||columnarSummary(compactSource).runs!==undefined)?compactSource:undefined;
-    const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTesting&&runs===undefined?{hitTesting:true}:{})});
+    const context=Object.freeze({x:xProjection,y:yProjections.get(plan.id)!,style,...(hitTesting&&runs===undefined&&!fragmentedContourSource?{hitTesting:true}:{})});
     const old=key&&previous?.geometry.get(series.id);
     const markStart=marks.length,hitStart=hitCount;
     const reused=key&&old&&sameGeometryKey(key,old.key);
@@ -641,7 +642,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         // Native definitions allocate fresh buffers for every build. Extensions
         // may return borrowed/shared storage: retain defensive copy-before-validation.
         const copy=native?adoptNativeMark(mark):copyMark(mark);validateMark(copy);if(copy.type==='sector')throw new TypeError('Sector requires a radial chart');if(horizontal)transpose(copy);
-        if(hitTesting&&runs===undefined){
+        if(hitTesting&&runs===undefined&&!fragmentedContourSource){
           const mapping='pointIndices' in mark?mark.pointIndices:undefined;
           if(mappedSource){
             const mapped=ownedMappedHits(mappedSource,series.id,copy,mapping);
@@ -651,7 +652,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         marks.push(copy);
       }
       if(hitTesting&&!directHits)range=runSource&&runs!==undefined?(series.kind==='scatter'?scatterHits(runSource,series.id,runs,marks.slice(markStart)):series.kind==='bar'?barHits(runSource,series.id,runs,marks.slice(markStart)):lineHits(runSource,series.id,runs,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area')):
-        extended&&runSource&&lineLike?fragmentedLineHits(runSource,series.id,extended,series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area'):
+        fragmentedContourSource?fragmentedLineHits(fragmentedContourSource,series.id,marks.slice(markStart),series.kind==='step-line'?(series.step==='middle'?3:2):1,series.kind==='area'):
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
