@@ -12,7 +12,8 @@ permissions:
   contents: read
 jobs:
   native:
-    runs-on: ubuntu-latest
+    # Match the existing pinned Playwright compatibility runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
