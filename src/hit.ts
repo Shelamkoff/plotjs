@@ -346,9 +346,10 @@ export function createHitIndex(scene:RenderScene):HitIndex {
   const targets=arrayHits(scene.hitTargets);
   return (scene.coordinateSystem==='radial'?indexRadialTargets(targets,scene.plot):undefined)??indexTargets(targets,scene.plot);
 }
-function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{bins:(number[]|undefined)[];spill:number[]} {
+function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:DuplicateRunBuilder):{bins:(number[]|undefined)[];spill:number[];hasMultiCell:boolean} {
   const right=plot.x+plot.width,bottom=plot.y+plot.height;
   const bins: (number[]|undefined)[]=new Array(n*n),spill:number[]=[];
+  let hasMultiCell=false;
   const cell=(value:number,start:number,span:number):number=>Math.min(n-1,Math.max(0,Math.floor(((value-start)/span)*n)));
   for(let i=0;i<targets.length;i++){
     const g=targets.geometryAt(i);
@@ -359,21 +360,22 @@ function buildGridBuckets(targets:HitRange,plot:PlotRect,n:number,duplicates?:Du
     const l=cell(Math.max(x0,plot.x),plot.x,plot.width),r=cell(Math.min(x1,right),plot.x,plot.width);
     const t=cell(Math.max(y0,plot.y),plot.y,plot.height),b=cell(Math.min(y1,bottom),plot.y,plot.height);
     if((r-l+1)*(b-t+1)>64){spill.push(i);continue;}
+    if(l!==r||t!==b)hasMultiCell=true;
     for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){const k=y*n+x;(bins[k]??=[]).push(i);}
   }
-  return {bins,spill};
+  return {bins,spill,hasMultiCell};
 }
 function gridResolution(count:number):number{return Math.max(1,Math.min(128,Math.ceil(Math.sqrt(count/16))));}
 // Compact ordinary grids use one contiguous ordinal buffer, with an extra
 // bucket for spill. Streaming grids keep their independently copyable arrays.
-interface PackedGrid {readonly offsets:Uint32Array;readonly ids:Uint32Array}
+interface PackedGrid {readonly offsets:Uint32Array;readonly ids:Uint32Array;readonly hasMultiCell:boolean}
 const PACKED_GRID_MIN=4096,UINT32_MAX=0xffffffff;
 // Internal allocation policy, not a limit on accepted data or hit records.
 // Both the coverage scratch array and packed ordinal storage are bounded
 // per grid. A lower resolution or exact scan is used when necessary.
 export const MAX_GRID_MEMBERSHIPS=16*1024*1024;
 const MAX_STREAM_QUERY_DEDUP=65536,MAX_STREAM_TAIL_MEMBERSHIPS=1024*1024;
-interface MeasuredGrid {readonly codes:Uint32Array;readonly counts:Uint32Array;readonly total:number}
+interface MeasuredGrid {readonly codes:Uint32Array;readonly counts:Uint32Array;readonly total:number;readonly hasMultiCell:boolean}
 function membershipCount(code:number):number {
   if(code<=1)return code;
   const k=code-2,l=k&127,r=(k>>>7)&127,t=(k>>>14)&127,b=(k>>>21)&127;
@@ -412,7 +414,7 @@ function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:Duplicat
   if(targets.length>limit||n<1||n>128||!Number.isInteger(n))return undefined;
   const cells=n*n,right=plot.x+plot.width,bottom=plot.y+plot.height;
   const codes=scratch??new Uint32Array(targets.length),counts=new Uint32Array(cells+1);
-  let total=0;
+  let total=0,hasMultiCell=false;
   for(let i=0;i<targets.length;i++){
     const g=targets.geometryAt(i);
     duplicates?.add(i,g);
@@ -423,12 +425,14 @@ function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:Duplicat
       counts[cells]=counts[cells]!+1;
     }else{
       const k=code-2,l=k&127,r=(k>>>7)&127,t=(k>>>14)&127,b=(k>>>21)&127;
-      total+=(r-l+1)*(b-t+1);
+      const memberships=(r-l+1)*(b-t+1);
+      if(memberships>1)hasMultiCell=true;
+      total+=memberships;
       if(total>limit)return undefined;
       for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){const id=y*n+x;counts[id]=counts[id]!+1;}
     }
   }
-  return {codes,counts,total};
+  return {codes,counts,total,hasMultiCell};
 }
 /** Retry with a coarser exact grid, reusing one scratch coverage array.
  * No oversized ordinal buffer or ordinary JS membership arrays are built
@@ -466,7 +470,7 @@ function packMeasured(measured:MeasuredGrid,n:number):PackedGrid {
       for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){const id=y*n+x,j=counts[id]!;ids[j]=i;counts[id]=j+1;}
     }
   }
-  return {offsets,ids};
+  return {offsets,ids,hasMultiCell:measured.hasMultiCell};
 }
 /** Exact allocation-free-index fallback. Scan from the latest ordinal so
  * equal distances preserve paint order; still exclude entirely clipped
@@ -508,6 +512,7 @@ export function indexTargets(targets:HitRange,plot:PlotRect,limit=MAX_GRID_MEMBE
 function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|undefined,ordinary:ReturnType<typeof buildGridBuckets>|undefined,equalRuns:readonly number[]):HitIndex {
   const right=plot.x+plot.width,bottom=plot.y+plot.height,cells=n*n;
   const cell=(value:number,start:number,span:number):number=>cellIndex(value,start,span,n);
+  const hasMultiCell=packed?.hasMultiCell??ordinary!.hasMultiCell;
   let visited:Uint32Array|undefined,stamp=0;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
@@ -516,7 +521,8 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
     const multipleCells=l!==r||t!==b;
-    if(multipleCells){
+    const dedupCells=multipleCells&&hasMultiCell;
+    if(dedupCells){
       visited??=new Uint32Array(targets.length);
       if(stamp===UINT32_MAX){visited.fill(0);stamp=0;}stamp++;
     }
@@ -529,7 +535,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     // Buckets are in ascending draw order. Once a zero-distance target wins,
     // earlier ordinals cannot improve either distance or the tie break.
     function scan(id:number):void {
-      const dedup=multipleCells&&id!==cells;
+      const dedup=dedupCells&&id!==cells;
       if(packed){
         const start=packed.offsets[id]!;
         for(let j=packed.offsets[id+1]!-1;j>=start;j--){
@@ -575,6 +581,8 @@ interface StreamGrid {
   readonly n:number;
   readonly resolutionReference:number;
   readonly memberships:number;
+  /** False certifies that each ordinal occupies at most one cell. */
+  readonly hasMultiCell:boolean;
   readonly targets:HitRange;
   readonly bins:readonly (Uint32Array|undefined)[];
   readonly spill:Uint32Array;
@@ -591,6 +599,7 @@ interface DetachedMemberships {
   readonly n:number;
   readonly resolutionReference:number;
   readonly memberships:number;
+  readonly hasMultiCell:boolean;
   readonly bins:readonly (Uint32Array|undefined)[];
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
@@ -611,7 +620,7 @@ const DETACH_STREAM_MIN=65536;
 function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
   const position=snapshotPosition(stream.source);
   if(!position)throw new Error('Invalid detached stream seed');
-  const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,resolutionReference:stream.resolutionReference,memberships:stream.memberships,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates,...(stream.directory?{directory:stream.directory}:{})};
+  const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,resolutionReference:stream.resolutionReference,memberships:stream.memberships,hasMultiCell:stream.hasMultiCell,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates,...(stream.directory?{directory:stream.directory}:{})};
   if(stream.kind==='scatter')return {plot,seed:{kind:'scatter',...shared}};
   const runs=columnarSummary(stream.source).runs;
   // Fragmented contours have no bounded run proof. Keep their live seed.
@@ -715,7 +724,7 @@ function coldStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRange
   if(!chosen)return {plot,index:scanIndex(targets,plot)};
   const {n,measured,duplicates}=chosen,{bins,spill}=streamBucketsFromMeasurement(measured,n);
   const directory=targets.length>=DETACH_STREAM_MIN?buildBucketDirectory(bins):undefined;
-  const stream:StreamGrid={kind,source,targets,base:0,n,resolutionReference:ideal,memberships:measured.total,bins,spill,duplicates:duplicates.finish(targets.length),...(directory?{directory}:{})};
+  const stream:StreamGrid={kind,source,targets,base:0,n,resolutionReference:ideal,memberships:measured.total,hasMultiCell:measured.hasMultiCell,bins,spill,duplicates:duplicates.finish(targets.length),...(directory?{directory}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 /** One packed FIFO grid strategy for invariant disks and contour vertices.
@@ -741,7 +750,9 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
   }else old=undefined;
   if(!old)return coldStream(kind,source,targets,plot,ideal,ideal,limit);
   let bins:readonly (Uint32Array|undefined)[],spill:Uint32Array,duplicateRuns:DuplicateRuns,directory:Uint32Array|undefined;
-  let memberships=old.memberships;
+  // Once true, conservatively retain the flag until a cold rebuild.
+  // Expiration alone cannot introduce repeated cell memberships.
+  let memberships=old.memberships,hasMultiCell=old.hasMultiCell;
   {
     const edits=new Map<number,BucketEdit>(),right=plot.x+plot.width,bottom=plot.y+plot.height;
     const code=(g:HitGeometry)=>coverage(g,plot,n,right,bottom);
@@ -774,6 +785,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
         if(i===0)firstChanged=true;
         if(i===retained-1)lastChanged=true;
         const a=code(before),b=code(after);
+        if(membershipCount(b)>1)hasMultiCell=true;
         if(a===b)return;
         const former=new Set<number>(),ordinal=base+i;
         visitCoverage(a,n,id=>former.add(id));
@@ -802,6 +814,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
       let tailMemberships=0;
       for(let i=retained;i<targets.length;i++){
         const g=targets.geometryAt(i),ordinal=base+i,k=code(g),added=membershipCount(k);
+        if(added>1)hasMultiCell=true;
         memberships+=added;tailMemberships+=added;
         if(memberships>limit)return coldStream(kind,source,targets,plot,ideal,Math.max(1,Math.floor(n/2)),limit);
         // Large JS tail lists are more expensive than direct typed cold
@@ -828,7 +841,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     bins=writableBins??old.bins;
     if(dirty)directory=refreshBucketDirectory(old.directory,bins,dirty);
   }
-  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,bins,spill,duplicates:duplicateRuns,...(directory?{directory}:{})};
+  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,hasMultiCell,bins,spill,duplicates:duplicateRuns,...(directory?{directory}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.
@@ -843,8 +856,9 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     let best=-1,nearest=tolerance;
     let seen:Set<number>|undefined;
     const multipleCells=l!==r||t!==b;
+    const dedupCells=multipleCells&&stream.hasMultiCell;
     function consider(ordinal:number,mayRepeat:boolean):void {
-      const dedup=mayRepeat&&multipleCells;
+      const dedup=mayRepeat&&dedupCells;
       if(dedup&&seen?.has(ordinal))return;
       const i=ordinal-base,g=targets.geometryAt(i);
       // Disks and rectangles may occupy multiple buckets. A point cannot.

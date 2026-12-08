@@ -1021,6 +1021,48 @@ const mutants=[
     "tests": ["grid-query-window.test.mjs"]
   },
   {
+    "id": "grid-single-cell-stamp",
+    "path": "src/hit.ts",
+    "before": "if(dedupCells){\n      visited??=new Uint32Array(targets.length);",
+    "after": "if(multipleCells){\n      visited??=new Uint32Array(targets.length);",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-ordinary-multicell",
+    "path": "src/hit.ts",
+    "before": "if(l!==r||t!==b)hasMultiCell=true;",
+    "after": "if(l!==r||t!==b)hasMultiCell=false;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-packed-multicell",
+    "path": "src/hit.ts",
+    "before": "if(memberships>1)hasMultiCell=true;",
+    "after": "if(memberships>1)hasMultiCell=false;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "stream-single-cell-seen",
+    "path": "src/hit.ts",
+    "before": "const dedup=mayRepeat&&dedupCells;",
+    "after": "const dedup=mayRepeat&&multipleCells;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "stream-tail-multicell",
+    "path": "src/hit.ts",
+    "before": "if(added>1)hasMultiCell=true;",
+    "after": "if(added>1)hasMultiCell=false;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "stream-boundary-multicell",
+    "path": "src/hit.ts",
+    "before": "if(membershipCount(b)>1)hasMultiCell=true;",
+    "after": "if(membershipCount(b)>1)hasMultiCell=false;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

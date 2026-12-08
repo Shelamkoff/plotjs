@@ -140,3 +140,99 @@ test('FIFO reuse narrows the improved window without changing the prior index',(
   assert.equal(next.index.hitTest(.25,.25,M).source.point.x,count);
   assert.deepEqual(old.index.hitTest(.25,.25,M),oldHit);
 });
+
+function traceDedup(index,q){
+  const original=globalThis.Uint32Array,add=Set.prototype.add;
+  let allocated=0,entries=0,result;
+  globalThis.Uint32Array=new Proxy(original,{construct(target,args){allocated++;return Reflect.construct(target,args,target);}});
+  Set.prototype.add=function(value){entries++;return add.call(this,value);};
+  try{result=index.hitTest(...q);}
+  finally{globalThis.Uint32Array=original;Set.prototype.add=add;}
+  return {result,allocated,entries};
+}
+test('single-cell membership certificates avoid query deduplication storage even for wide windows',()=>{
+  const plot={x:0,y:0,width:128,height:128},q=[0,0,M];
+  for(const count of [64,4096])for(const kind of ['point','circle','rect']){
+    const n=Math.ceil(Math.sqrt(count/16)),step=128/n;
+    const items=Array.from({length:count},(_,i)=>{
+      const x=(i%n+.5)*step,y=(Math.floor(i/n)%n+.5)*step;
+      return target(kind==='point'?{kind,x,y}:kind==='circle'?{kind,x,y,radius:.25}:{kind,x,y,width:.25,height:.25},i);
+    });
+    const range=arrayHits(items),source=new ColumnarData({x:Float64Array.from({length:count},(_,i)=>i),y:new Float64Array(count)});
+    const expected=indexTargets(range,plot,0).hitTest(...q);
+    const stream=indexStream('scatter',source,range,plot);
+    assert.equal(stream.stream.hasMultiCell,false);
+    for(const index of [indexTargets(range,plot),stream.index]){
+      const {result,allocated,entries}=traceDedup(index,q);
+      assert.deepEqual(result,expected);
+      assert.equal(allocated,0,'no full-length stamp array');
+      assert.equal(entries,0,'no per-query seen entries');
+    }
+  }
+  // Spill is exclusive, not a repeated cell membership.
+  const count=4096,items=Array.from({length:count},(_,i)=>target(i===count-1?{kind:'circle',x:64,y:64,radius:1000}:clipped,i));
+  const range=arrayHits(items),source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
+  const stream=indexStream('scatter',source,range,plot);
+  assert.equal(stream.stream.spill.length,1);assert.equal(stream.stream.hasMultiCell,false);
+  for(const index of [indexTargets(range,plot),stream.index]){
+    const {result,allocated,entries}=traceDedup(index,q);
+    assert.equal(result.source.pointIndex,count-1);assert.equal(allocated+entries,0);
+  }
+});
+test('cold grids still deduplicate a genuine multi-cell candidate exactly once',()=>{
+  const plot={x:0,y:0,width:128,height:128},q=[0,0,M],disk={kind:'circle',x:64,y:64,radius:3};
+  for(const count of [64,4096]){
+    const items=Array.from({length:count},(_,i)=>target(i===count-1?disk:clipped,i));
+    const original=arrayHits(items),source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
+    let reads=0;
+    const range={...original,geometryAt(i){reads++;return original.geometryAt(i);}};
+    const expected=indexTargets(original,plot,0).hitTest(...q),stream=indexStream('scatter',source,range,plot);
+    assert.equal(stream.stream.hasMultiCell,true);assert.equal(stream.stream.spill.length,0);
+    for(const index of [indexTargets(range,plot),stream.index]){
+      reads=0;assert.deepEqual(index.hitTest(...q),expected);assert.equal(reads,1);
+    }
+  }
+});
+test('FIFO appended coverage upgrades the single-cell certificate without modifying the old grid',()=>{
+  const count=4096,plot={x:0,y:0,width:128,height:128},q=[0,0,M],disk={kind:'circle',x:64,y:64,radius:3};
+  const ring=new RingBuffer(count);
+  ring.appendMany(Array.from({length:count},(_,i)=>({x:i,y:0})));
+  const oldRange=arrayHits(Array.from({length:count},(_,i)=>target(clipped,i,i)));
+  const old=indexStream('scatter',ring.snapshot(),oldRange,plot);
+  assert.equal(old.stream.hasMultiCell,false);
+  ring.append({x:count,y:0});
+  const original=arrayHits(Array.from({length:count},(_,i)=>target(i===count-1?disk:clipped,i,i+1)));
+  let reads=0;
+  const range={...original,geometryAt(i){reads++;return original.geometryAt(i);}};
+  const next=indexStream('scatter',ring.snapshot(),range,plot,old.stream);
+  assert.equal(next.stream.base,1);assert.equal(next.stream.hasMultiCell,true);assert.equal(old.stream.hasMultiCell,false);
+  reads=0;assert.deepEqual(next.index.hitTest(...q),indexTargets(original,plot,0).hitTest(...q));
+  assert.equal(reads,1);assert.equal(old.index.hitTest(...q),undefined);
+  // A true certificate remains conservative until a cold rebuild.
+  const rebuilt=indexStream('scatter',ring.snapshot(),oldRange,plot);
+  assert.equal(rebuilt.stream.hasMultiCell,false);
+});
+test('FIFO contour singleton coverage upgrades the certificate at the retained boundary',()=>{
+  const count=4096,plot={x:0,y:0,width:128,height:128},q=[0,0,M];
+  const point={kind:'point',x:64,y:64},disk={kind:'circle',x:64,y:64,radius:3};
+  const ring=new RingBuffer(count);
+  ring.appendMany(Array.from({length:count},(_,i)=>({x:i,y:i===2?null:0})));
+  function records(data,offset){
+    const hits=[];
+    for(let i=0;i<data.length;i++){
+      if(data.yAt(i)===null)continue;
+      const ordinal=i+offset,g=ordinal===1&&offset===1?disk:ordinal<=1?point:clipped;
+      hits.push(target(g,i,ordinal));
+    }
+    return arrayHits(hits);
+  }
+  const oldSource=ring.snapshot(),oldRange=records(oldSource,0),old=indexStream('line',oldSource,oldRange,plot);
+  assert.equal(old.stream.hasMultiCell,false);
+  ring.append({x:count,y:0});
+  const source=ring.snapshot(),original=records(source,1);let reads=0;
+  const range={...original,geometryAt(i){reads++;return original.geometryAt(i);}};
+  const next=indexStream('line',source,range,plot,old.stream);
+  assert.equal(next.stream.base,1);assert.equal(next.stream.hasMultiCell,true);assert.equal(old.stream.hasMultiCell,false);
+  reads=0;assert.deepEqual(next.index.hitTest(...q),indexTargets(original,plot,0).hitTest(...q));assert.equal(reads,1);
+  assert.deepEqual(old.index.hitTest(...q),indexTargets(oldRange,plot,0).hitTest(...q));
+});
