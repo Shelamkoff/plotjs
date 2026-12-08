@@ -76,3 +76,67 @@ test('FIFO grid reuse preserves padded candidate admission, later ties and the p
   assert.equal(next.index.hitTest(x,0,1-2**-53),undefined);
   assert.deepEqual(previous.index.hitTest(x,0,1),oldExpected);
 });
+
+test('improved incumbent narrows dense ordinary, packed and streaming query windows',()=>{
+  for(const side of [8,64,256]){
+    const count=side*side,p={x:0,y:0,width:side,height:side};
+    const items=Array.from({length:count},(_,i)=>target({kind:'point',x:i%side+.5,y:Math.floor(i/side)+.5},i));
+    const source=new ColumnarData({x:Float64Array.from({length:count},(_,i)=>i),y:new Float64Array(count)});
+    const original=arrayHits(items);let reads=0;
+    const range={...original,geometryAt(i){reads++;return original.geometryAt(i);}};
+    const scan=indexTargets(original,p,0);
+    const expected=scan.hitTest(.25,.25,M);
+    assert.equal(expected.source.pointIndex,0);
+    assert.ok(expected.distance>0);
+    const indexes=[indexTargets(range,p),indexStream('scatter',source,range,p).index];
+    for(const index of indexes){
+      reads=0;
+      assert.deepEqual(index.hitTest(.25,.25,M),expected);
+      assert.ok(reads<=16,'must not scan distant cells after a positive incumbent: '+reads);
+      assert.deepEqual(index.hitTest(.25,.25,.1),undefined);
+    }
+  }
+});
+test('narrowed incumbent window retains later rounded ties in other cells',()=>{
+  for(const n of [2,16]){
+    const count=n===2?17:4096;
+    const radius=2**25,edge=1+2**-27,x=2**-28;
+    const p={x:0,y:0,width:n*edge,height:n*(2*radius+1)};
+    const disk={kind:'circle',x:radius+edge,y:0,radius};
+    const sector={kind:'sector',x:disk.x,y:0,innerRadius:0,outerRadius:radius,startAngle:0,sweep:2*Math.PI};
+    const cases=[
+      [p,x,0,disk],[p,x,0,sector],
+      [{x:0,y:0,width:n*(1+EPS),height:n*4},EPS/2,1,{kind:'point',x:1+EPS,y:1}],
+      [{x:0,y:0,width:n*(1+EPS),height:n*4},EPS/2,1,{kind:'rect',x:1+EPS,y:.75,width:.25,height:.5}]
+    ];
+    for(const [plot,qx,qy,g] of cases){
+      const center={kind:'point',x:qx,y:qy+1};
+      const items=Array.from({length:count},(_,i)=>target(i===count-1?g:i===count-2?center:clipped,i));
+      const range=arrayHits(items),source=new ColumnarData({x:Float64Array.from({length:count},(_,i)=>i),y:new Float64Array(count)});
+      const expected={...items.at(-1),distance:1};
+      assert.deepEqual(indexTargets(range,plot,0).hitTest(qx,qy,2),expected);
+      const stream=indexStream('scatter',source,range,plot);
+      assert.equal(stream.stream.spill.length,0);
+      for(const index of [indexTargets(range,plot),stream.index]){
+        assert.deepEqual(index.hitTest(qx,qy,2),expected);
+        assert.deepEqual(index.hitTest(qx,qy,M),expected);
+      }
+    }
+  }
+});
+test('FIFO reuse narrows the improved window without changing the prior index',()=>{
+  const count=4096,side=64,p={x:0,y:0,width:side,height:side},ring=new RingBuffer(count);
+  ring.appendMany(Array.from({length:count},(_,i)=>({x:i,y:0})));
+  const range=offset=>arrayHits(Array.from({length:count},(_,i)=>{
+    const ordinal=i+offset;
+    return target({kind:'point',x:ordinal%side+.5,y:Math.floor(ordinal/side)%side+.5},i,ordinal);
+  }));
+  const oldRange=range(0),old=indexStream('scatter',ring.snapshot(),oldRange,p);
+  const oldHit=old.index.hitTest(.25,.25,M);
+  ring.append({x:count,y:0});
+  const current=range(1),next=indexStream('scatter',ring.snapshot(),current,p,old.stream);
+  assert.equal(next.stream.base,1);
+  assert.deepEqual(next.index.hitTest(.25,.25,M),indexTargets(current,p,0).hitTest(.25,.25,M));
+  assert.equal(next.index.hitTest(.25,.25,M).source.point.x,count);
+  assert.deepEqual(old.index.hitTest(.25,.25,M),oldHit);
+});

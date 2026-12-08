@@ -993,6 +993,34 @@ const mutants=[
     "tests": ["hit-duplicate-runs.test.mjs"]
   },
   {
+    "id": "grid-incumbent-window-ordinary",
+    "path": "src/hit.ts",
+    "before": "if(multipleCells&&nearest<tolerance){\n      extent=queryWindowTolerance(nearest);",
+    "after": "if(multipleCells&&nearest<tolerance&&Boolean(0)){\n      extent=queryWindowTolerance(nearest);",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-incumbent-window-stream",
+    "path": "src/hit.ts",
+    "before": "if(nearest<tolerance&&multipleCells){\n      extent=queryWindowTolerance(nearest);",
+    "after": "if(nearest<tolerance&&multipleCells&&Boolean(0)){\n      extent=queryWindowTolerance(nearest);",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-incumbent-padding-ordinary",
+    "path": "src/hit.ts",
+    "before": "if(multipleCells&&nearest<tolerance){\n      extent=queryWindowTolerance(nearest);",
+    "after": "if(multipleCells&&nearest<tolerance){\n      extent=nearest;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
+    "id": "grid-incumbent-padding-stream",
+    "path": "src/hit.ts",
+    "before": "if(nearest<tolerance&&multipleCells){\n      extent=queryWindowTolerance(nearest);",
+    "after": "if(nearest<tolerance&&multipleCells){\n      extent=nearest;",
+    "tests": ["grid-query-window.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

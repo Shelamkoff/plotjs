@@ -512,9 +512,9 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
     if(!insidePlot(x,y,plot))return undefined;
-    const extent=queryWindowTolerance(tolerance);
-    const l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
-    const t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
+    let extent=queryWindowTolerance(tolerance);
+    let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
+    let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
     const multipleCells=l!==r||t!==b;
     if(multipleCells){
       visited??=new Uint32Array(targets.length);
@@ -546,11 +546,17 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
         }
       }
     }
-    // Spill and the query's central cell commonly contain zero-distance hits.
-    // The remaining original tolerance window is still searched in full.
+    // Spill and the central cell commonly establish a close incumbent.
+    // Remaining candidates need only beat or tie that distance. Reuse
+    // the same padded admission window, including its rounded ties.
     scan(cells);
     const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
     scan(cy*n+cx);
+    if(multipleCells&&nearest<tolerance){
+      extent=queryWindowTolerance(nearest);
+      l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,right),plot.x,plot.width);
+      t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
+    }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
   }});
@@ -831,9 +837,9 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
     const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
-    const extent=queryWindowTolerance(tolerance);
-    const l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
-    const t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
+    let extent=queryWindowTolerance(tolerance);
+    let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
+    let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
     let best=-1,nearest=tolerance;
     let seen:Set<number>|undefined;
     const multipleCells=l!==r||t!==b;
@@ -864,6 +870,12 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     scan(spill,false);
     const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
     scan(bins[cy*n+cx],true);
+    // Keep the same conservative broad-phase bound after improvement.
+    if(nearest<tolerance&&multipleCells){
+      extent=queryWindowTolerance(nearest);
+      l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
+      t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
+    }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
   }});
