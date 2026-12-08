@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas prefix lifetime and scale audit</title></head>
+<body data-status="pending"><script type="module">
+import {ColumnarData} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
+
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const columns=(x,y)=>new ColumnarData({x,y});
+const countRefs=refs=>refs.reduce((n,r)=>n+Number(r.deref()!==undefined),0);
+const bytes=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+function parity(a,b,label){
+ assert(a.length===b.length,label+' length');
+ for(let i=0;i<a.length;i++)if(a[i]!==b[i])throw Error(label+' pixel '+(i>>2)+' channel '+(i%4));
+}
+function makeState(kind,count,cachePaths){
+ const target=document.createElement('canvas'),ctx=target.getContext('2d');
+ document.body.append(target);
+ const refs=[],sources=[],stableSources=[];
+ const original=ctx.getImageData,put=ctx.putImageData,fill=ctx.fill;
+ let captures=0,restores=0,frames=0,verifications=0,token=0,fail=false,width=640,background='#ffffff',step=0,stable;
+ function replaceDense(shift){
+  const x=Float64Array.from({length:count},(_,i)=>i);
+  // Smooth line keeps the million-row workload tractable; Scatter
+  // still submits all million independent disk subpaths.
+  const y=Float64Array.from({length:count},(_,i)=>kind==='line'?50+35*Math.sin(i/count*16*Math.PI+shift):((i*37+shift)%1009)/1009*100);
+  stable=columns(x,y);stableSources.push(new WeakRef(stable));
+ }
+ replaceDense(0);
+ function config(track=true){
+  const cursor=columns(Float64Array.of(count*.4+step%100),Float64Array.of(40+step%11));
+  if(track)sources.push(new WeakRef(cursor));
+  return {width,height:480,hitTesting:true,xAxis:{domain:[0,count]},yAxis:{domain:[0,100]},theme:{background},
+   series:[{id:'a',kind,data:stable,style:{radius:.75,lineWidth:1.5,stroke:'rgba(30,90,170,.35)',fill:'rgba(30,90,170,.35)'}},
+    {id:'cursor',kind:'scatter',data:cursor,style:{radius:5,fill:'rgba(220,40,90,.5)'}}]};
+ }
+ ctx.getImageData=function(...a){
+  const image=original.apply(this,a);
+  captures++;refs.push({image:new WeakRef(image),data:new WeakRef(image.data),buffer:new WeakRef(image.data.buffer),bytes:image.data.byteLength});
+  return image;
+ };
+ ctx.putImageData=function(...a){restores++;return put.apply(this,a);};
+ ctx.fill=function(...a){if(fail)throw Error('host failure');return fill.apply(this,a);};
+ const chart=createChart(target,config(),{cachePaths,rasterRevision:()=>token,cacheRasterPrefix:true});
+ function update(){
+  step++;chart.update(config());frames++;
+  assert(chart.getHitTargetCount()===count+1,'source count');
+  assert(chart.getHitTargetAt(count).source.point.x===count*.4+step%100,'cursor provenance');
+ }
+ function verify(){
+  const fresh=document.createElement('canvas'),control=createChart(fresh,config(false),{cachePaths});
+  try{
+   parity(original.call(ctx,0,0,target.width,target.height).data,bytes(fresh),'fresh raster');
+   assert(chart.getHitTargetCount()===control.getHitTargetCount(),'fresh source count');
+   const g=chart.getHitTargetAt(count).geometry;
+   assert(JSON.stringify(chart.hitTest(g.x,g.y,0))===JSON.stringify(control.hitTest(g.x,g.y,0)),'fresh hit');
+   verifications++;
+  }finally{control.destroy();fresh.width=1;fresh.height=1;}
+ }
+ function stats(){
+  return {frames,captures,restores,verifications,liveImages:countRefs(refs.map(r=>r.image)),liveArrays:countRefs(refs.map(r=>r.data)),
+   liveBuffers:countRefs(refs.map(r=>r.buffer)),liveSources:countRefs(sources),liveStableSources:countRefs(stableSources),
+   retainedBytes:refs.reduce((n,r)=>n+(r.buffer.deref()?r.bytes:0),0)};
+ }
+ return {chart,update,verify,stats,revision(){token++;},replaceDense,
+  disable(){token=undefined;},enable(){token=1;},resize(v){width=v;},
+  transparent(v){background=v?'transparent':'#ffffff';},
+  fail(){
+   const frame=chart.getFrame();step++;fail=true;
+   let threw=false;try{chart.update(config());}catch(e){threw=e.message==='host failure';}finally{fail=false;}
+   assert(threw&&chart.getFrame()===frame,'failed model commit');
+   // The old displayed frame is not required after host failure.
+  },
+  fontEvent(){document.fonts.dispatchEvent(new Event('loadingdone'));},
+  measure(n){
+   // Compare the same native rendering mode and identical cursor updates.
+   const fresh=document.createElement('canvas'),control=createChart(fresh,config(false),{cachePaths});
+   const before=restores,full=[],cached=[];
+   try{
+    for(let i=0;i<n;i++){
+     step++;
+     const next=config();
+     const a=()=>{const t=performance.now();control.update(next);bytes(fresh);return performance.now()-t;};
+     const b=()=>{const t=performance.now();chart.update(next);original.call(ctx,0,0,target.width,target.height);return performance.now()-t;};
+     let x,y;
+     if(i%2){y=b();x=a();}else{x=a();y=b();}
+     if(i>0){full.push(x);cached.push(y);}
+     frames++;
+    }
+    parity(original.call(ctx,0,0,target.width,target.height).data,bytes(fresh),'timed frame parity');
+    assert(restores-before===n,'Expected every timed frame to restore');
+    const summarize=v=>{v.sort((a,b)=>a-b);return {p50:v[v.length>>1],p95:v[Math.ceil(v.length*.95)-1]};};
+    return {count,kind,cachePaths,measured:n-1,restores:restores-before,fullMs:summarize(full),cachedMs:summarize(cached),exact:true};
+   }finally{control.destroy();fresh.width=1;fresh.height=1;}
+  },
+  destroy(){
+   chart.destroy();stable=undefined;
+   delete ctx.getImageData;delete ctx.putImageData;delete ctx.fill;
+   target.remove();target.width=1;target.height=1;
+  }
+ };
+}
+let state,destroyedChart;
+window.probe={
+ setup(kind,count,cachePaths){state=makeState(kind,count,cachePaths);},
+ advance(n){for(let i=0;i<n;i++)state.update();},
+ verify(){state.verify();},
+ action(name,value){state[name](value);},
+ measure(n){return state.measure(n);},
+ stats(){return state.stats();},
+ destroy(){destroyedChart=state.chart;state.destroy();},
+ destroyed(){try{destroyedChart.getFrame();return false;}catch{return true;}}
+};
+document.body.dataset.status='ready';
+</script></body></html>

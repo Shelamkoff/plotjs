@@ -1,0 +1,47 @@
+name: Canvas prefix retention and scale
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/canvas-prefix-retention.yml'
+      - 'scripts/canvas-prefix-release-probe.mjs'
+      - 'scripts/canvas-prefix-retention.mjs'
+      - 'benchmarks/canvas-prefix-retention.html'
+      - 'src/canvas.ts'
+      - 'src/canvas-raster.ts'
+      - 'src/canvas-raster-prefix.ts'
+permissions:
+  contents: read
+jobs:
+  ownership:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node --expose-gc scripts/canvas-prefix-release-probe.mjs
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [retention,million-scatter,million-line]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/canvas-prefix-retention.mjs ${{ matrix.mode }}
