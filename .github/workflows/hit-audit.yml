@@ -13,6 +13,8 @@ on:
       - 'tests/stream-tail-membership.test.mjs'
       - 'tests/stream-expiry-membership.test.mjs'
       - 'src/hit.ts'
+      - 'src/engine.ts'
+      - 'tests/committed-hit-cache.test.mjs'
       - 'src/hit-contour.ts'
       - 'src/stream-geometry.ts'
       - 'src/hit-storage.ts'
@@ -49,7 +51,7 @@ jobs:
       - run: npm run build
       - run: python3 scripts/hit-geometry-oracle.py
       - run: python3 scripts/sector-hit-oracle.py
-      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs tests/fragmented-stream-geometry.test.mjs tests/contour-grid-measurement.test.mjs tests/packed-fragmented-hits.test.mjs
+      - run: node --test tests/stream-expiry-membership.test.mjs tests/stream-tail-membership.test.mjs tests/fragmented-contour-shapes.test.mjs tests/detached-contour-seed.test.mjs tests/fragmented-stream-geometry.test.mjs tests/contour-grid-measurement.test.mjs tests/packed-fragmented-hits.test.mjs tests/committed-hit-cache.test.mjs
       - run: node benchmarks/hit-stream-expiry.mjs
       - run: node benchmarks/hit-stream-tail.mjs
       - run: node benchmarks/hit-fragmented-contour.mjs
@@ -78,6 +80,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node --expose-gc scripts/segmented-grid-release-probe.mjs
+      - run: node --expose-gc scripts/segmented-grid-release-probe.mjs line-fragmented-large
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -94,6 +97,7 @@ jobs:
           - 'contour-measure-collect contour-measure-admission contour-measure-complete contour-measure-close contour-measure-order'
           - 'fragmented-contour-admission fragmented-contour-ordinal-skip fragmented-contour-mark-match fragmented-contour-hit-stride fragmented-contour-hit-admission'
           - 'fragmented-hit-start fragmented-hit-rank fragmented-hit-cold-mapping fragmented-hit-lazy-record'
+          - 'committed-grid-cache-destination committed-grid-cache-unchanged committed-grid-cache-after-render'
           - 'duplicate-resume-prefix-search duplicate-resume-first-threshold duplicate-resume-last-threshold duplicate-resume-first-clip duplicate-resume-last-clip'
           - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
           - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'

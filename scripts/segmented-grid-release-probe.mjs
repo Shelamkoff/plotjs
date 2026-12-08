@@ -81,7 +81,7 @@ function start(config){
  function operation(fn){
   let seen;
   observe=(cache,value)=>{
-   cacheRef??=new WeakRef(cache);track.add('caches',cache);
+   cacheRef=new WeakRef(cache);track.add('caches',cache);
    for(const [name,values] of Object.entries(gridObjects(value)))for(const object of values)track.add(name,object);
    if(value.stream?.source)track.add('sources',value.stream.source);
    seen=new WeakRef(value);
@@ -162,5 +162,7 @@ async function phase(config){
  await collect();const released=state.checkReleased();
  console.log('PLOTJS_SEGMENT_GRID_RELEASE '+JSON.stringify({node:process.version,...config,steps:12,initial,unqueried,active,released,allCollected:true}));
 }
-try{for(const config of cases)await phase(config);}
+const requested=process.argv.slice(2);
+for(const name of requested)if(!cases.some(config=>config.name===name))throw Error('Unknown ownership case '+name);
+try{for(const config of cases)if(!requested.length||requested.includes(config.name))await phase(config);}
 finally{WeakMap.prototype.set=nativeSet;observe=undefined;}

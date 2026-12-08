@@ -5,7 +5,7 @@ import { buildRadialScene } from './radial.js';
 import type { RadialChartSpec, RadialScene, RenderScene } from './radial.js';
 import { copyMark, createRegistry } from './series.js';
 import type { SeriesRegistry } from './series.js';
-import { createHitIndex,createCachedHitIndex,carryStreamGrids,validateQuery,insidePlot } from './hit.js';
+import { createHitIndex,createCachedHitIndex,advanceHitGridCache,validateQuery,insidePlot } from './hit.js';
 import type { HitIndex, HitResult,HitGridCache,HitTarget } from './hit.js';
 import type {HitList} from './hit-storage.js';
 import { EventHub } from './events.js';
@@ -57,7 +57,9 @@ export interface InspectableChart<C=ChartSpec,S extends RenderScene=Scene> exten
 interface EngineBuild<S extends RenderScene> {readonly scene:S;readonly hits?:HitList}
 export function createChartEngine(spec: ChartSpec,renderer: Renderer,registry: SeriesRegistry=createRegistry()): InspectableChart {
   let grids:HitGridCache|undefined=new WeakMap();
-  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>{const candidate=buildCachedScene(next,registry,previous);if(previous)carryStreamGrids(previous,candidate,grids!);return candidate;},scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids!),()=>{grids=undefined;});
+  return createEngine<ChartSpec,Scene,CartesianBuild>(spec,renderer,(next,previous)=>buildCachedScene(next,registry,previous),
+    scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}),build=>createCachedHitIndex(build,grids!),()=>{grids=undefined;},
+    (previous,next)=>{grids=advanceHitGridCache(previous,next,grids!);});
 }
 export function createRadialChartEngine(spec:RadialChartSpec,renderer:Renderer<RadialScene>):InspectableChart<RadialChartSpec,RadialScene> {
   return createEngine<RadialChartSpec,RadialScene,{scene:RadialScene}>(spec,renderer,next=>({scene:buildRadialScene(next)}),scene=>Object.freeze({...scene,marks:Object.freeze(scene.marks.map(copyMark))}));
@@ -68,14 +70,15 @@ interface EngineOwner<C,S extends RenderScene,B extends EngineBuild<S>> {
   readonly snapshot:(scene:S)=>S;
   readonly makeIndex:(build:B)=>HitIndex;
   readonly release:(()=>void)|undefined;
+  readonly commitCache:((previous:B,next:B)=>void)|undefined;
 }
 /** Initialization is deliberately separate from the returned chart closure.
  * The initial spec and factory parameters cannot become retained history. */
-function createEngine<C,S extends RenderScene,B extends EngineBuild<S>>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void):InspectableChart<C,S> {
+function createEngine<C,S extends RenderScene,B extends EngineBuild<S>>(spec:C,renderer:Renderer<S>,build:(spec:C,previous?:B)=>B,snapshot:(scene:S)=>S,makeIndex:(build:B)=>HitIndex=build=>createHitIndex(build.scene),release?:()=>void,commitCache?:(previous:B,next:B)=>void):InspectableChart<C,S> {
   try {
     const initial=build(spec);
     renderer.render(initial.scene);
-    return bindEngine<C,S,B>(initial,{renderer,build,snapshot,makeIndex,release});
+    return bindEngine<C,S,B>(initial,{renderer,build,snapshot,makeIndex,release,commitCache});
   } catch (error) {
     const cleanupErrors:unknown[]=[];
     try{release?.();}catch(cleanup){cleanupErrors.push(cleanup);}
@@ -127,6 +130,10 @@ function bindEngine<C,S extends RenderScene,B extends EngineBuild<S>>(current:B|
       try {
         const candidate=owned.build(next,current);
         owned.renderer.render(candidate.scene);
+        // Only a successful renderer call may publish the new cache.
+        // Queries made by the renderer still see the committed frame;
+        // any grid they warmed is available to this cache transition.
+        owned.commitCache?.(current!,candidate);
         current=candidate;frame=frameOf(candidate.scene);index=undefined;
         const errors=events.emit('update',Object.freeze({type:'update',frame}));
         if(errors.length)throw new ChartEventError('update',errors);

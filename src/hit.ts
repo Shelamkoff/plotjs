@@ -1058,20 +1058,33 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
 /** Carry a weakly keyed seed to a candidate. Never change an existing grid;
  * a failed render cannot alter any committed query state. Unqueried commits
  * may carry the last indexed snapshot without retaining a history chain. */
-export function carryStreamGrids(previous:CartesianBuild,next:CartesianBuild,cache:HitGridCache):void {
+export function carryStreamGrids(previous:CartesianBuild,next:CartesianBuild,cache:HitGridCache,destination:HitGridCache=cache):void {
   if(!samePlot(previous.scene.plot,next.scene.plot))return;
   for(const [id,entry] of next.geometry){
     const before=previous.geometry.get(id);
-    if(!entry.streamSource||!before?.streamSource||entry.key===before.key||entry.hitEnd-entry.hitStart<MIN_REUSABLE_TARGETS||!sameProjectionKey(entry.key,before.key))continue;
+    if(!before||entry.hitEnd-entry.hitStart<MIN_REUSABLE_TARGETS)continue;
     const cached=cache.get(before.key);
-    if(!cached||!samePlot(cached.plot,next.scene.plot)||!snapshotOverlap(before.streamSource,entry.streamSource))continue;
+    if(!cached||!samePlot(cached.plot,next.scene.plot))continue;
+    if(entry.key===before.key){
+      if(destination!==cache)destination.set(entry.key,cached);
+      continue;
+    }
+    if(!entry.streamSource||!before.streamSource||!sameProjectionKey(entry.key,before.key)||!snapshotOverlap(before.streamSource,entry.streamSource))continue;
     if(cached.seed){
-      if(positionOverlap(cached.seed.position,entry.streamSource))cache.set(entry.key,cached);
+      if(positionOverlap(cached.seed.position,entry.streamSource))destination.set(entry.key,cached);
     }else if(cached.stream&&snapshotOverlap(cached.stream.source,entry.streamSource)){
       const stream=cached.stream;
-      cache.set(entry.key,stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached);
+      destination.set(entry.key,stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached);
     }
   }
+}
+/** Commit-scoped cache ownership. Even an externally retained old
+ * geometry key cannot make the active cache retain historical entries.
+ * Carrying a grid never mutates its previously published memberships. */
+export function advanceHitGridCache(previous:CartesianBuild,next:CartesianBuild,cache:HitGridCache):HitGridCache {
+  const destination:HitGridCache=new WeakMap();
+  carryStreamGrids(previous,next,cache,destination);
+  return destination;
 }
 
 /** Internal lazy partitioning. Reuse only geometry proven identical by the committed build.
