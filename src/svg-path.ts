@@ -21,16 +21,28 @@ interface Overlap {readonly expired:number;readonly retained:number}
 interface PreparedPath {readonly d:string;readonly cache:SerializedPath}
 interface PreparedCandidate {readonly d:string;readonly cache:SerializedPath|undefined}
 
-function command(mark:PathMark,i:number):string {
-  const c=mark.coordinates;
-  if(mark.type==='dots'||mark.type==='circles'){
-    const stride=mark.type==='circles'?3:2,j=i*stride;
-    const x=c[j]!,y=c[j+1]!,r=mark.type==='circles'?c[j+2]!:mark.radius,a=x-r,b=x+r;
-    if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
-    return `M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`;
+/** Share canonical disk commands between full and retained serialization.
+ * Reuse the left endpoint and arc text; fixed-radius marks format the arc
+ * only once per bounded block. No numeric rounding or path splitting. */
+function serializeDiskRange(mark:Extract<PathMark,{type:'dots'|'circles'}>,start:number,end:number):string {
+  const c=mark.coordinates,commands:string[]=[];
+  if(mark.type==='dots'){
+    const r=mark.radius,arc=`A${r} ${r} 0 1 1 `;
+    for(let i=start*2;i<end*2;i+=2){
+      const x=c[i]!,y=String(c[i+1]!),a=x-r,b=x+r;
+      if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
+      const left=`${a} ${y}`;
+      commands.push(`M${left}${arc}${b} ${y}${arc}${left}Z`);
+    }
+  }else{
+    for(let i=start*3;i<end*3;i+=3){
+      const x=c[i]!,y=String(c[i+1]!),r=c[i+2]!,a=x-r,b=x+r;
+      if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
+      const radius=String(r),arc=`A${radius} ${radius} 0 1 1 `,left=`${a} ${y}`;
+      commands.push(`M${left}${arc}${b} ${y}${arc}${left}Z`);
+    }
   }
-  const j=(i+(mark.type==='polygon'?1:0))*2;
-  return `L${c[j]!} ${c[j+1]!}`;
+  return commands.join('');
 }
 function polygonHead(mark:PathMark):string {
   return `M${mark.coordinates[0]!} ${mark.coordinates[1]!}`;
@@ -42,15 +54,9 @@ function polygonTail(mark:PathMark):string {
 /** Serialize a range of complete original vertices/disks. Keep each
  * temporary per-command list bounded, without splitting the SVG path. */
 function serializeRange(mark:PathMark,start:number,end:number):string {
+  if(mark.type==='dots'||mark.type==='circles')return serializeDiskRange(mark,start,end);
   const c=mark.coordinates,commands:string[]=[];
-  if(mark.type==='dots'||mark.type==='circles'){
-    const stride=mark.type==='circles'?3:2;
-    for(let i=start*stride;i<end*stride;i+=stride){
-      const x=c[i]!,y=c[i+1]!,r=mark.type==='circles'?c[i+2]!:mark.radius,a=x-r,b=x+r;
-      if(!Number.isFinite(a)||!Number.isFinite(b))throw new RangeError('Unrepresentable SVG dot extent');
-      commands.push(`M${a} ${y}A${r} ${r} 0 1 1 ${b} ${y}A${r} ${r} 0 1 1 ${a} ${y}Z`);
-    }
-  }else if(mark.type==='polyline'||mark.type==='polygon'){
+  if(mark.type==='polyline'||mark.type==='polygon'){
     for(let i=start*2;i<end*2;i+=2)commands.push(`${i===0?'M':'L'}${c[i]!} ${c[i+1]!}`);
     if(mark.type==='polygon'&&end*2===c.length)commands.push('Z');
   }else throw new TypeError('Unsupported mark');
@@ -66,8 +72,9 @@ export function serializeSvgPath(mark:PathMark):string {
   return parts.join('');
 }
 function serializeChunkText(mark:PathMark,start:number,count:number):string {
-  const parts=new Array<string>(count);
-  for(let i=0;i<count;i++)parts[i]=command(mark,start+i);
+  if(mark.type==='dots'||mark.type==='circles')return serializeDiskRange(mark,start,start+count);
+  const parts=new Array<string>(count),c=mark.coordinates,offset=start+(mark.type==='polygon'?1:0);
+  for(let i=0;i<count;i++){const j=(offset+i)*2;parts[i]=`L${c[j]!} ${c[j+1]!}`;}
   return parts.join('');
 }
 function assemble(mark:PathMark,parts:string[]):string {

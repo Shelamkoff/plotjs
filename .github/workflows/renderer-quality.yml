@@ -1,0 +1,55 @@
+name: Renderer quality
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/renderer-quality.yml'
+      - 'src/svg-path.ts'
+      - 'tests/svg-path-cache.test.mjs'
+      - 'benchmarks/svg-command-serialization.mjs'
+permissions:
+  contents: read
+jobs:
+  serialization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node benchmarks/svg-command-serialization.mjs
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- svg-fixed-arc-radius svg-variable-arc-radius svg-disk-chunk-offset
+  native-svg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [4,5,6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run benchmark:browser -- --svg-paths --shard=${{ matrix.shard }}/6
+        env:
+          PLOTJS_CHROME_NO_SANDBOX: '1'

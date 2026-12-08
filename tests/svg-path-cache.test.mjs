@@ -176,3 +176,24 @@ test('bounded retained SVG preparation emits complete text even when the candida
  assert.throws(()=>prepareSvgPath(dots,undefined,undefined,0),/Unrepresentable SVG dot extent/);
  assert.throws(()=>prepareSvgPath(next,undefined,undefined,-1),/budget/);
 });
+
+test('shared disk serializer preserves exact command text across block boundaries and binary64 exponents',()=>{
+ let seed=0x5ca7a9;
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const number=i=>i%11===0?-0:(rand()-.5)*2**(Math.floor(rand()*2090)-1067);
+ for(const type of ['dots','circles'])for(const count of [1,255,256,257,1023,1024,1025,2049]){
+  const stride=type==='circles'?3:2,coordinates=Float64Array.from({length:count*stride},(_,i)=>stride===3&&i%3===2?Math.abs(number(i)):number(i));
+  for(const radius of [0,Number.MIN_VALUE,2.3,1e100]){
+   const mark={type,coordinates,color:'red',...(type==='dots'?{radius}:{})};
+   const wanted=original(mark),full=serializeSvgPath(mark),prepared=prepareSvgPath(mark);
+   assert.equal(full,wanted);assert.equal(prepared.d,wanted);verifyShape(prepared.cache);
+   assert.equal(prepareSvgPath(mark,undefined,undefined,0).d,wanted);
+   assert.deepEqual(prepareSvgPath(mark,undefined,undefined,prepared.cache.characters),prepared);
+  }
+  const bad={type,coordinates:new Float64Array(2049*stride),color:'red',...(type==='dots'?{radius:Number.MAX_VALUE}:{})};
+  bad.coordinates[(2049-1)*stride]=Number.MAX_VALUE;
+  if(stride===3)bad.coordinates[bad.coordinates.length-1]=Number.MAX_VALUE;
+  assert.throws(()=>serializeSvgPath(bad),/Unrepresentable SVG dot extent/);
+  assert.throws(()=>prepareSvgPath(bad,undefined,undefined,0),/Unrepresentable SVG dot extent/);
+ }
+});

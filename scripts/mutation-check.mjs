@@ -1231,6 +1231,27 @@ const mutants=[
     "tests": ["grid-overlap-scan.test.mjs"]
   },
   {
+    "id": "svg-fixed-arc-radius",
+    "path": "src/svg-path.ts",
+    "before": "const r=mark.radius,arc=`A${r} ${r} 0 1 1 `;",
+    "after": "const r=mark.radius,arc=`A${r} 0 0 1 1 `;",
+    "tests": ["svg-path-cache.test.mjs"]
+  },
+  {
+    "id": "svg-variable-arc-radius",
+    "path": "src/svg-path.ts",
+    "before": "const radius=String(r),arc=`A${radius} ${radius} 0 1 1 `,left=`${a} ${y}`;",
+    "after": "const radius=String(r*2),arc=`A${radius} ${radius} 0 1 1 `,left=`${a} ${y}`;",
+    "tests": ["svg-path-cache.test.mjs"]
+  },
+  {
+    "id": "svg-disk-chunk-offset",
+    "path": "src/svg-path.ts",
+    "before": "if(mark.type==='dots'||mark.type==='circles')return serializeDiskRange(mark,start,start+count);",
+    "after": "if(mark.type==='dots'||mark.type==='circles')return serializeDiskRange(mark,0,count);",
+    "tests": ["svg-path-cache.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
