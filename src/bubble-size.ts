@@ -30,6 +30,7 @@ function scan(data:ColumnarData,start:number,end:number):BubbleSizeSummary {
   if(visitSegmentedRows(data,start,end,(_row,_x,_y,size)=>{
     if(!validBubbleSize(size)){invalid=true;return false;}
     if(size>0){if(size>max)max=size;if(size<minPositive)minPositive=size;count++;}
+    return true;
   }))return Object.freeze({max,minPositive,count,invalid});
   for(let i=start;i<end;i++){
     if(data.yAt(i)===null)continue;
