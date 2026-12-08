@@ -21,6 +21,7 @@ on:
       - 'src/scene.ts'
       - 'tests/fragmented-stream-geometry.test.mjs'
       - 'tests/packed-fragmented-hits.test.mjs'
+      - 'tests/packed-contour-mutation-witness.test.mjs'
       - 'benchmarks/fragmented-stream-geometry.mjs'
       - 'tests/fragmented-contour-shapes.test.mjs'
       - 'tests/contour-grid-measurement.test.mjs'
@@ -79,8 +80,14 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --expose-gc scripts/segmented-grid-release-probe.mjs
-      - run: node --expose-gc scripts/segmented-grid-release-probe.mjs line-fragmented-large
+      - name: Isolated fragmented contour ownership
+        run: node --expose-gc scripts/segmented-grid-release-probe.mjs line-fragmented-large
+      - name: Complete same-process ownership sequence
+        if: always()
+        run: node --expose-gc scripts/segmented-grid-release-probe.mjs
+      - name: Non-optimizing runtime diagnostic on ownership failure
+        if: failure()
+        run: node --expose-gc --no-opt scripts/segmented-grid-release-probe.mjs line-fragmented-large
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15

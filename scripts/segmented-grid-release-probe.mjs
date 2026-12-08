@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {RingBuffer,createChartEngine} from '../dist/index.js';
+import {snapshotPosition} from '../dist/ring-buffer.js';
 
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const nativeSet=WeakMap.prototype.set;
@@ -116,7 +117,19 @@ function start(config){
   }else assert.ok(cached.stream,label+' expected live grid');
   const current=ring.snapshot(),expectedSources=[current];
   if(unqueried&&cached.stream)expectedSources.push(cached.stream.source);
-  track.assertOnly('sources',expectedSources,label);
+  try{track.assertOnly('sources',expectedSources,label);}
+  catch(error){
+   // Emit only detached scalar diagnostics, never the source objects.
+   // A failed collection must not be reclassified as a passing case.
+   function position(source){
+    const p=snapshotPosition(source);
+    return p?{end:p.end,length:p.length}:undefined;
+   }
+   console.error('PLOTJS_SEGMENT_GRID_RETENTION '+JSON.stringify({node:process.version,case:config.name,label,
+    expectedSources:expectedSources.map(position),liveSources:track.live('sources').map(position),
+    live:track.counts(),tracked:track.tracked(),detached:Boolean(cached.seed)}));
+   throw error;
+  }
   // Only current memberships (including intentionally shared buckets)
   // may survive. No chain of previous grid/cache objects is allowed.
   for(const [name,values] of Object.entries(gridObjects(cached)))track.assertOnly(name,values,label);
