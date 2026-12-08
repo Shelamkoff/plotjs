@@ -14,8 +14,8 @@ function units(x){
 function adjacent(x,step){bits.setFloat64(0,x);bits.setBigUint64(0,bits.getBigUint64(0)+BigInt(step));return bits.getFloat64(0);}
 // Independent absolute-angle rounding predicate on the subnormal
 // integer lattice. Binary search the adjacent-encoding midpoints.
-function exactBoundary(origin,prefix,total){
- const numerator=units(origin)*total+units(tau)*prefix;
+function exactBoundary(origin,prefix,total,turn=tau){
+ const numerator=units(origin)*total+units(turn)*prefix;
  let lo=0n,hi=0x4030000000000000n; // 16 > every encoded angle
  while(lo<hi){
   const mid=(lo+hi)>>1n;
@@ -146,4 +146,63 @@ test('ordinary balanced scenes retain the compensated calculation and hidden tin
  assert.deepEqual(next.marks,base.marks);
  assert.deepEqual(next.hitTargets,base.hitTargets);
  assert.equal(next.slices[4].sweep,0);
+});
+
+test('cached exact quotient preserves ties to even, including zero and the normal transition',()=>{
+ // Exercise the arithmetic helper directly: a power-of-two turn makes
+ // midpoint ties exact, independently of the trigonometric angle domain.
+ for(const k of [1,3,5,7]){
+  const values=[k,2**53-k],data=values.map(value=>({value,visible:true}));
+  const next=createExactRadialBoundaries(data,1,1),total=units(2**53);
+  const expected=exactBoundary(1,units(k),total,1);
+  assert.equal(next(k),expected);
+  assert.equal(expected,1+Math.ceil((k-1)/4)*2**-51);
+  assert.equal(next(values[1]),2);
+ }
+ const half=createExactRadialBoundaries([{value:1,visible:true},{value:1,visible:true}],0,m);
+ assert.equal(half(1),0);assert.equal(half(0),0);assert.equal(half(1),m);
+ const normal=2**-1022,edge=createExactRadialBoundaries([{value:1,visible:true},{value:1,visible:true}],normal-m,m);
+ assert.equal(edge(1),normal);assert.equal(edge(1),normal);
+ // The rounded carry may enter a new binade before the exact value.
+ const carry=createExactRadialBoundaries([{value:1,visible:true},{value:1,visible:true}],2-2**-52,2**-52);
+ assert.equal(carry(1),2);assert.equal(carry(1),2);
+});
+test('cached radial quotient jumps across exponent ranges and keeps repeated and rounded boundaries exact',()=>{
+ const normal=2**-1022;
+ const datasets=[
+  [m,m,3*m,normal,2**-1000,2**-500,2**-80,2**-53,1,1,2,4],
+  [m,3*m,2**-1021,1,2**1023,M],
+  [1,2**-54,2,2**-52,9],
+  [1,0,1,2,4,8,16,32,64,127],
+  [m,m,m,m,normal-m,normal,normal,normal],
+  [2**-42,2**-42,2**-41,2**-40,1]
+ ];
+ for(const values of datasets)for(const origin of [0,m,3*m,normal,2**-500,.37,6]){
+  const data=values.map(value=>({value,visible:true})),total=values.reduce((s,v)=>s+units(v),0n);
+  const next=createExactRadialBoundaries(data,origin,tau);
+  let prefix=0n,previous=origin;
+  for(const value of values){
+   prefix+=units(value);
+   const target=next(value);
+   assert.equal(target,exactBoundary(origin,prefix,total),JSON.stringify({values,origin,value}));
+   assert.ok(target>=previous);assert.equal(next(0),target);previous=target;
+  }
+  assert.equal(previous,origin+tau);
+ }
+});
+test('cached quotient matches independent rounding for seeded sequences with wide raw exponents',()=>{
+ let state=0x110109;const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
+ for(let i=0;i<180;i++){
+  const values=Array.from({length:5+Math.floor(rand()*20)},()=>Math.min(M,2**(Math.floor(rand()*2098)-1074)*(1+rand())));
+  const origin=[0,m,2**-1022,2**-500,rand()*tau][i%5];
+  const data=values.map((value,j)=>({value,visible:j===0||rand()>.2}));
+  const total=data.reduce((s,row)=>s+(row.visible?units(row.value):0n),0n);
+  const next=createExactRadialBoundaries(data,origin,tau);
+  let prefix=0n;
+  for(const row of data){
+   if(!row.visible)continue;
+   prefix+=units(row.value);
+   assert.equal(next(row.value),exactBoundary(origin,prefix,total));
+  }
+ }
 });

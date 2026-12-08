@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.109, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.110, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -186,6 +186,10 @@ Use the exact raw denominator and directly rounded absolute angle for exceptiona
 
 Use one exact raw-weight boundary accumulator throughout a selected skewed radial scene, recovering intermediate intervals and eliminating falsely nonzero intervals. Retire leading/tail handoffs; ordinary balanced scenes keep compensated arithmetic. See [radial contracts](radial-contract.md#whole-scene-exact-boundaries-for-skewed-weights-alpha109).
 
+## Alpha.110 changes
+
+Optimize exact radial boundaries using one fixed numerator lattice and cached exact binade rounding scales, retaining alpha.109's complete geometry and bitwise boundary semantics. See [radial contracts](radial-contract.md#fixed-lattice-exact-radial-quotient-alpha110).
+
 ## Latest fully extended candidate
 
-Alpha.108 (4e22453497b4c0f06ab324297e27ce4aa6e93aea) passed the full 45-job extended matrix and 811 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.109 (d79c985dd34f4a952eb9635787800eaeaf47b70f) passed the full 44-job extended matrix and 814 ordinary tests on Node 22/24; the primary check passed on retry after a Chrome launch timeout. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.

@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.109",
+  "version": "0.1.0-alpha.110",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -46,6 +46,7 @@
     "benchmark:radial-miss": "npm run build && node benchmarks/radial-band-miss.mjs",
     "benchmark:radial-range": "npm run build && node benchmarks/radial-range-pruning.mjs",
     "benchmark:radial-boundaries": "npm run build && node benchmarks/radial-boundaries.mjs",
+    "benchmark:radial-exact-kernel": "npm run build && node benchmarks/radial-exact-kernel.mjs",
     "benchmark:data": "npm run build && node benchmarks/data-update.mjs",
     "benchmark:columnar": "npm run build && node benchmarks/columnar.mjs",
     "benchmark:sampling": "npm run build && node benchmarks/sampling.mjs",

@@ -52,24 +52,65 @@ function roundQuotient(n:bigint,d:bigint,e:number):number {
   const value=Number(rounded)*2**unit;
   return negative?-value:value;
 }
+/** Round a nonnegative, nondecreasing n/d * 2^exponent sequence.
+ * The denominator and exponent are fixed; the exact next-binade
+ * threshold is an integer ceiling. Subnormals and the first normal
+ * binade share the minimum quantum. Recompute the bit length only
+ * when the exact quotient crosses the cached scale boundary.
+ * Internal radial caller supplies d>0 and bounded finite angles. */
+function monotoneRadialQuotient(d:bigint,exponent:number):(n:bigint)=>number {
+  const denominatorBits=d.toString(2).length;
+  let unit=-1074,quantum=Number.MIN_VALUE,shift=0n,divisor=d,threshold=0n;
+  function prepare(nextUnit:number):void {
+    unit=nextUnit;quantum=2**unit;
+    shift=BigInt(Math.max(0,exponent-unit));
+    divisor=exponent>=unit?d:d<<BigInt(unit-exponent);
+    const k=unit+53-exponent;
+    // n/d * 2^exponent >= 2^(unit+53) iff n reaches this
+    // integer threshold. Do not truncate a fractional threshold.
+    threshold=k>=0?d<<BigInt(k):((d-1n)>>BigInt(-k))+1n;
+  }
+  prepare(-1074);
+  return (n:bigint)=>{
+    if(n>=threshold){
+      let ratioExponent=n.toString(2).length-denominatorBits;
+      if(ratioExponent>=0?n<(d<<BigInt(ratioExponent)):(n<<BigInt(-ratioExponent))<d)ratioExponent--;
+      prepare(Math.max(-1074,ratioExponent+exponent-52));
+    }
+    const scaled=n<<shift;
+    let rounded=scaled/divisor;
+    const twiceRemainder=(scaled-rounded*divisor)<<1n;
+    if(twiceRemainder>divisor||(twiceRemainder===divisor&&(rounded&1n)!==0n))rounded++;
+    // The integer has at most 54 bits including an exact carry.
+    // In particular a carry into the next binade needs no re-rounding.
+    return Number(rounded)*quantum;
+  };
+}
+
 type RadialWeightRow={readonly value:number;readonly visible:boolean};
 /** Exact raw-weight absolute boundary accumulator for an entire
- * selected radial scene. The total is computed once; the prefix
- * advances only for visible positive rows. Binary64 inputs and the
- * maximum JS array length bound integer size independently of n.
- * The final rational expression is rounded once, ties to even. */
+ * selected radial scene. Form the numerator on one fixed exponent
+ * lattice, adding turn*weight instead of rebuilding a dyadic product
+ * and sum at every boundary. Binary64 inputs and maximum array length
+ * bound integer size independently of n. */
 export function createExactRadialBoundaries(data:readonly RadialWeightRow[],origin:number,turn:number):(value:number)=>number {
   let total=ZERO;
   for(const row of data){
     if(!row.visible||row.value===0)continue;
     total=add(total,decode(row.value));
   }
-  const base=multiply(decode(origin),total),angle=decode(turn);
-  let prefix=ZERO;
+  if(total.n===0n)return ()=>origin;
+  const start=decode(origin),angle=decode(turn),denominator=total.n;
+  const exponent=start.n===0n?angle.e:Math.min(start.e,angle.e);
+  const base=start.n===0n?0n:(start.n*denominator)<<BigInt(start.e-exponent);
+  const angleShift=angle.e-exponent,quotient=monotoneRadialQuotient(denominator,exponent);
+  let numerator=base;
   return (value:number)=>{
-    prefix=add(prefix,decode(value));
-    const numerator=add(base,multiply(angle,prefix));
-    return roundQuotient(numerator.n,total.n,numerator.e-total.e);
+    const row=decode(value);
+    // Each positive input was included in the exact total, so the
+    // shift onto its lattice is nonnegative. Preserve zero calls too.
+    if(row.n!==0n)numerator+=(angle.n*row.n)<<BigInt(angleShift+row.e-total.e);
+    return quotient(numerator);
   };
 }
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {

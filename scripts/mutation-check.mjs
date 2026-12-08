@@ -589,15 +589,15 @@ const mutants=[
   {
     "id": "radial-exact-absolute-rounding",
     "path": "src/affine-fallback.ts",
-    "before": "return roundQuotient(numerator.n,total.n,numerator.e-total.e);",
-    "after": "return origin+roundQuotient(multiply(angle,prefix).n,total.n,multiply(angle,prefix).e-total.e)+(numerator.n===0n?0:0);",
+    "before": "return quotient(numerator);",
+    "after": "return origin+roundQuotient(numerator-base,denominator,exponent)+(quotient(numerator)===0?0:0);",
     "tests": ["radial-prefix.test.mjs","radial-tail.test.mjs"]
   },
   {
     "id": "radial-exact-prefix",
     "path": "src/affine-fallback.ts",
-    "before": "prefix=add(prefix,decode(value));",
-    "after": "prefix=add({n:prefix.n-prefix.n,e:prefix.e},decode(value));",
+    "before": "if(row.n!==0n)numerator+=(angle.n*row.n)<<BigInt(angleShift+row.e-total.e);",
+    "after": "if(row.n!==0n)numerator=base+((angle.n*row.n)<<BigInt(angleShift+row.e-total.e));",
     "tests": ["radial-tail.test.mjs"]
   },
   {
@@ -605,6 +605,27 @@ const mutants=[
     "path": "src/affine-fallback.ts",
     "before": "if(!row.visible||row.value===0)continue;",
     "after": "if(row.value===0)continue;",
+    "tests": ["radial-tail.test.mjs"]
+  },
+  {
+    "id": "radial-quotient-stale-binade",
+    "path": "src/affine-fallback.ts",
+    "before": "if(n>=threshold){",
+    "after": "if(n>=threshold&&unit===-1074){",
+    "tests": ["radial-tail.test.mjs"]
+  },
+  {
+    "id": "radial-quotient-subnormal",
+    "path": "src/affine-fallback.ts",
+    "before": "prepare(-1074);",
+    "after": "prepare(-1073);",
+    "tests": ["radial-tail.test.mjs"]
+  },
+  {
+    "id": "radial-quotient-tie-even",
+    "path": "src/affine-fallback.ts",
+    "before": "if(twiceRemainder>divisor||(twiceRemainder===divisor&&(rounded&1n)!==0n))rounded++;",
+    "after": "if(twiceRemainder>=divisor)rounded++;",
     "tests": ["radial-tail.test.mjs"]
   }
 
