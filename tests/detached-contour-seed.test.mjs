@@ -45,8 +45,9 @@ test('large contours carry scalar run metadata and reconstruct both singleton tr
   assert.equal(s.runs,columnarSummary(oldSource).runs);assert.equal(s.singletonRadius,1000);
   assert.equal(s.length,oldLength);assert.equal(s.bins,oldBins);assert.equal(s.spill,oldSpill);
   assert.equal(f.cached.stream,undefined);assert.equal(f.cached.index,undefined);
-  assert.deepEqual(Object.keys(s).sort(),['base','bins','directory','duplicates','kind','length','memberships','n','position','resolutionReference','runs','singletonRadius','spill']);
+  assert.deepEqual(Object.keys(s).sort(),['base','bins','directory','duplicates','hasMultiCell','kind','length','memberships','n','position','resolutionReference','runs','singletonRadius','spill']);
   assert.equal(s.memberships,s.spill.length+s.bins.reduce((sum,b)=>sum+(b?.length??0),0));
+  assert.equal(s.hasMultiCell,old.hasMultiCell);
   assert.ok(Number.isInteger(s.resolutionReference)&&s.resolutionReference>=s.n);
   const original=old.targets.geometryAt;old.targets.geometryAt=()=>{throw Error('Historical geometry read');};
   let index;try{index=f.index();}finally{old.targets.geometryAt=original;}
