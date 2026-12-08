@@ -126,11 +126,13 @@ test('dense FIFO run deltas visit only affected boundaries and match scalar row 
 });
 test('small-churn native scatter uses boundary run counts without full metadata traversal',()=>{
  const n=16000,ring=new RingBuffer(n);
- const row=i=>({x:i%100,y:i%32===31?null:i%100});
+ // Leave headroom under the 32-runs-per-block summary cap after append.
+ const row=i=>({x:i%100,y:i%64===63?null:i%100});
  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
  const source=ring.snapshot(),oldRuns=columnarSummary(source).runs;
  assert.ok(oldRuns&&oldRuns.length>100);
  const coordinates=Float64Array.from(Array.from(source).flatMap(p=>p.y===null?[]:[p.x,p.y]));
+ const originalCoordinates=coordinates.slice();
  const mark=Object.freeze({type:'dots',coordinates,color:'red',radius:2}),old={key:[source],markStart:0,markEnd:1,hitStart:0,hitEnd:0},previous={marks:[mark]};
  const context={x:{map:x=>x},y:{map:y=>y},style:{fill:'red',radius:2}};
  ring.appendMany([row(n),row(n+1),{x:3,y:null},row(n+3)]);
@@ -148,7 +150,7 @@ test('small-churn native scatter uses boundary run counts without full metadata 
  finally{Array.prototype[Symbol.iterator]=original;}
  assert.equal(iterations,0);assert.ok(extended);
  assert.deepEqual(extended[0].coordinates,expected);
- assert.deepEqual(mark.coordinates,coordinates);
+ assert.deepEqual(mark.coordinates,originalCoordinates);
 });
 test('bounded-run dense FIFO retains exact scatter and bar geometry across small and large updates',()=>{
  for(const kind of ['scatter','bar'])for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
