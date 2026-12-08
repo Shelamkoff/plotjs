@@ -10,6 +10,11 @@ function recordShape(words:Uint32Array,i:number,g:HitGeometry,radius:number|unde
   words[word]=words[word]!|bit;
   return g.radius;
 }
+/** A one-use ordered collector for the existing grid measurement pass. */
+export interface ContourShapeCollector {
+  add(ordinal:number,geometry:HitGeometry):void;
+  finish():ContourShapes|undefined;
+}
 /** Immutable-by-ownership, indexed by hit ordinal rather than source row.
  * No source, geometry objects, previous bitmap or range is retained. */
 export class ContourShapes {
@@ -21,6 +26,27 @@ export class ContourShapes {
   isSingleton(ordinal:number):boolean {
     if(!Number.isSafeInteger(ordinal)||ordinal<0||ordinal>=this.length)throw new RangeError('Invalid contour shape ordinal');
     return (this.#words[Math.floor(ordinal/32)]!&(1<<(ordinal%32)))!==0;
+  }
+  /** Build a proof while an independent geometry scan is in progress.
+   * An incomplete/invalid attempt must never certify a published grid.
+   * The sink closes before the owned bitmap is published. */
+  static builder(length:number):ContourShapeCollector {
+    if(!Number.isSafeInteger(length)||length<0||length>0xffffffff)throw new RangeError('Invalid contour shape length');
+    const words=new Uint32Array(Math.ceil(length/32));
+    let radius:number|undefined|null,seen=0,open=true;
+    return {
+      add(ordinal,g){
+        if(!open)throw new Error('Contour shape collector is closed');
+        if(ordinal!==seen||seen>=length)throw new RangeError('Invalid contour shape order');
+        seen++;
+        if(radius!==null)radius=recordShape(words,ordinal,g,radius);
+      },
+      finish(){
+        if(!open)throw new Error('Contour shape collector is closed');
+        open=false;
+        return seen===length&&radius!==null?new ContourShapes(length,words,radius):undefined;
+      }
+    };
   }
   static collect(targets:HitRange):ContourShapes|undefined {
     const length=targets.length,words=new Uint32Array(Math.ceil(length/32));

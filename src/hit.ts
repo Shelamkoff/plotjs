@@ -13,6 +13,7 @@ import {DuplicateRunBuilder,createDuplicateSkipper,resumeDuplicateRuns,MIN_DUPLI
 import type {DuplicateRuns} from './hit-runs.js';
 import {DenseCells,DENSE_CELL_MIN,DENSE_CELL_MAX} from './hit-dense.js';
 import {ContourShapes} from './hit-contour.js';
+import type {ContourShapeCollector} from './hit-contour.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
@@ -412,7 +413,7 @@ function coverage(g:HitGeometry,plot:PlotRect,n:number,right:number,bottom:numbe
 }
 /** Count memberships and record clipped coverage exactly once per target.
  * Both contiguous and independently owned grids use the same clipping proof. */
-function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:DuplicateRunBuilder|undefined,limit:number,scratch?:Uint32Array):MeasuredGrid|undefined {
+function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:DuplicateRunBuilder|undefined,limit:number,scratch?:Uint32Array,shapes?:ContourShapeCollector):MeasuredGrid|undefined {
   if(targets.length>limit||n<1||n>128||!Number.isInteger(n))return undefined;
   const cells=n*n,right=plot.x+plot.width,bottom=plot.y+plot.height;
   const codes=scratch??new Uint32Array(targets.length),counts=new Uint32Array(cells+1);
@@ -420,6 +421,7 @@ function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:Duplicat
   for(let i=0;i<targets.length;i++){
     const g=targets.geometryAt(i);
     duplicates?.add(i,g);
+    shapes?.add(i,g);
     const code=coverage(g,plot,n,right,bottom);codes[i]=code;
     if(code===0)continue;
     if(code===1){
@@ -439,12 +441,18 @@ function measureGrid(targets:HitRange,plot:PlotRect,n:number,duplicates:Duplicat
 /** Retry with a coarser exact grid, reusing one scratch coverage array.
  * No oversized ordinal buffer or ordinary JS membership arrays are built
  * during retries. The one-cell grid succeeds whenever length fits. */
-function chooseGrid(targets:HitRange,plot:PlotRect,n:number,limit:number):{n:number;measured:MeasuredGrid;duplicates:DuplicateRunBuilder}|undefined {
+function chooseGrid(targets:HitRange,plot:PlotRect,n:number,limit:number,captureShapes=false):{n:number;measured:MeasuredGrid;duplicates:DuplicateRunBuilder;contourShapes?:ContourShapes}|undefined {
   if(targets.length>limit)return undefined;
   const scratch=new Uint32Array(targets.length);
   for(;;){
-    const duplicates=new DuplicateRunBuilder(),measured=measureGrid(targets,plot,n,duplicates,limit,scratch);
-    if(measured)return {n,measured,duplicates};
+    // Each resolution attempt gets a separate ordered proof collector.
+    // Failed partial scans are discarded along with duplicate metadata.
+    const duplicates=new DuplicateRunBuilder(),shapes=captureShapes?ContourShapes.builder(targets.length):undefined;
+    const measured=measureGrid(targets,plot,n,duplicates,limit,scratch,shapes);
+    if(measured){
+      const contourShapes=shapes?.finish();
+      return {n,measured,duplicates,...(contourShapes?{contourShapes}:{})};
+    }
     if(n===1)return undefined;
     n=Math.max(1,Math.floor(n/2));
   }
@@ -827,11 +835,11 @@ function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Arr
  * hits. A coarsened stream retains its reference resolution separately so
  * ordinary FIFO hysteresis still applies to future compatible windows. */
 function coldStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRange,plot:PlotRect,ideal:number,startResolution:number,limit:number):IndexedGrid {
-  const chosen=chooseGrid(targets,plot,startResolution,limit);
+  const captureShapes=kind==='line'&&targets.length>=DETACH_STREAM_MIN&&columnarSummary(source).runs===undefined;
+  const chosen=chooseGrid(targets,plot,startResolution,limit,captureShapes);
   if(!chosen)return {plot,index:scanIndex(targets,plot)};
-  const {n,measured,duplicates}=chosen,{bins,spill}=streamBucketsFromMeasurement(measured,n);
+  const {n,measured,duplicates,contourShapes}=chosen,{bins,spill}=streamBucketsFromMeasurement(measured,n);
   const directory=targets.length>=DETACH_STREAM_MIN?buildBucketDirectory(bins):undefined;
-  const contourShapes=kind==='line'&&targets.length>=DETACH_STREAM_MIN&&columnarSummary(source).runs===undefined?ContourShapes.collect(targets):undefined;
   const stream:StreamGrid={kind,source,targets,base:0,n,resolutionReference:ideal,memberships:measured.total,hasMultiCell:measured.hasMultiCell,bins,spill,duplicates:duplicates.finish(targets.length),...(directory?{directory}:{}),...(contourShapes?{contourShapes}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }

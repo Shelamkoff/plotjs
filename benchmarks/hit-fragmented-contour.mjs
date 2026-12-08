@@ -8,7 +8,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import * as current from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
 import {indexStream} from '../dist/hit.js';
-const base='7b3439c6a3d27a9e4d0576a7afcb843785723086',root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-fragmented-contour-'));
+const base=process.argv[2]??'7b3439c6a3d27a9e4d0576a7afcb843785723086',root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-fragmented-contour-'));
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
 function compileBaseline(){
  const files=git('ls-tree','-r','--name-only',base,'src').trim().split('\n').filter(p=>p.endsWith('.ts'));
