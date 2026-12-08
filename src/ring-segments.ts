@@ -68,6 +68,32 @@ export function visitSegmentedX(source:SegmentedColumns,start:number,end:number,
     pos=pos===capacity?0:pos;
   }
 }
+/** Enumerate non-null ranges directly over immutable physical blocks.
+ * A run may continue across a block or circular boundary. Match the
+ * scalar fallback's validation and callback order, without exposing arrays
+ * or retaining per-run records. */
+export function visitSegmentedRunRanges(source:SegmentedColumns,requireAscending:boolean,visit:(start:number,end:number,ascending?:boolean)=>void):void {
+  const {capacity,shift,mask,blocks,length}=source;
+  const ascending=requireAscending?true:undefined;
+  let index=0,pos=source.start,start=-1,previous=0;
+  while(index<length){
+    const block=blocks[pos>>>shift]!,from=pos&mask;
+    const {x,y}=block,count=Math.min(length-index,y.length-from);
+    if(count<=0)throw new Error('Invalid segmented run extent');
+    for(let i=from,limit=from+count;i<limit;i++,index++){
+      if(Number.isNaN(y[i]!)){
+        if(start>=0){visit(start,index,ascending);start=-1;}
+        continue;
+      }
+      if(start<0)start=index;
+      else if(requireAscending&&x[i]!<previous)throw new RangeError('Area requires nondecreasing X order within a segment');
+      if(requireAscending)previous=x[i]!;
+    }
+    pos+=count;
+    if(pos===capacity)pos=0;
+  }
+  if(start>=0)visit(start,length,ascending);
+}
 /** One directory lookup for a complete row rather than three independent
  * scalar addresses. No internal array or row alias escapes. */
 export function segmentedPoint(source:SegmentedColumns,index:number):{x:number;y:number|null;size?:number}|undefined {

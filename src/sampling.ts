@@ -1,4 +1,4 @@
-import {ColumnarData,cachedColumnarRuns,xAt,yAt,visitSegmentedRows,hasSegmentedRows} from './data.js';
+import {ColumnarData,cachedColumnarRuns,xAt,yAt,visitSegmentedRows,hasSegmentedRows,visitRuns} from './data.js';
 import type {DataRun,SeriesData} from './data.js';
 import {createExactTriangleRank} from './affine-fallback.js';
 
@@ -179,6 +179,22 @@ function sampleCachedRuns(data:ColumnarData,runs:readonly DataRun[],options:Samp
   if(previous<length)result[out++]=previous;
   return out===capacity?result:result.slice(0,out);
 }
+/** Fragmented segmented snapshots have a published but intentionally
+ * absent run table. Stream run bounds once rather than materialize them
+ * or address each Y row through the public accessor. */
+function sampleFragmentedSegments(data:ColumnarData,options:SamplingOptions):Uint32Array {
+  const selected:number[]=[];
+  let previous=0;
+  visitRuns(data,false,(start,end)=>{
+    if(start>previous)selected.push(previous);
+    const indices=sampleSegment(data,start,end,options);
+    if(indices)for(const index of indices)selected.push(index);
+    else for(let j=start;j<end;j++)selected.push(j);
+    previous=end;
+  });
+  if(previous<data.length)selected.push(previous);
+  return Uint32Array.from(selected);
+}
 function wholeSegmentIndices(length:number,indices:Uint32Array|undefined):Uint32Array {
   if(indices)return indices.byteLength===indices.buffer.byteLength?indices:indices.slice();
   const result=new Uint32Array(length);
@@ -194,6 +210,7 @@ export function sampleIndices(data:SeriesData,options:SamplingOptions):Uint32Arr
   if(data instanceof ColumnarData){
     const runs=cachedColumnarRuns(data);
     if(runs!==undefined)return sampleCachedRuns(data,runs,options);
+    if(hasSegmentedRows(data))return sampleFragmentedSegments(data,options);
   }
   const selected:number[]=[];
   let i=0;

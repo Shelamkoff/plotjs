@@ -17,6 +17,8 @@ on:
       - 'benchmarks/ring-segment-composed.mjs'
       - 'benchmarks/ring-segment-access.mjs'
       - 'tests/ring-segments.test.mjs'
+      - 'tests/segmented-runs.test.mjs'
+      - 'benchmarks/ring-segment-runs.mjs'
       - 'tests/visible-count.test.mjs'
       - 'src/ring-summary.ts'
       - 'benchmarks/ring-segments.mjs'
@@ -41,12 +43,13 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --test tests/ring-segments.test.mjs tests/ring-buffer.test.mjs tests/ring-summary.test.mjs tests/visible-count.test.mjs
+      - run: node --test tests/ring-segments.test.mjs tests/ring-buffer.test.mjs tests/ring-summary.test.mjs tests/visible-count.test.mjs tests/segmented-runs.test.mjs
       - run: node benchmarks/ring-segments.mjs
       - run: node benchmarks/ring-segment-access.mjs
       - run: node benchmarks/ring-segment-composed.mjs
       - run: node --test tests/sampling.test.mjs
       - run: node benchmarks/ring-segment-sampling.mjs
+      - run: node benchmarks/ring-segment-runs.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -56,7 +59,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-visible-count-merge ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x ring-segment-sampling-minmax ring-segment-sampling-extents ring-segment-sampling-centroid ring-segment-sampling-candidates
+      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-visible-count-merge ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x ring-segment-sampling-minmax ring-segment-sampling-extents ring-segment-sampling-centroid ring-segment-sampling-candidates ring-segment-run-admission ring-segment-run-order ring-segment-run-terminal ring-segment-sampling-runs
   ownership:
     runs-on: ubuntu-latest
     timeout-minutes: 10

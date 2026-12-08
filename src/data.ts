@@ -1,6 +1,6 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,copySegmentedSuffixInto} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
@@ -281,6 +281,10 @@ export function visitRuns(data:SeriesData,requireAscending:boolean,visit:(start:
     }
     return;
   }
+  // A fragmented segmented source still owns its immutable block
+  // directory. Do not recover every coordinate through scalar addressing.
+  const segments=data instanceof ColumnarData?segmentsOf(data):undefined;
+  if(segments!==undefined){visitSegmentedRunRanges(segments,requireAscending,visit);return;}
   let start=0;
   for(let i=0;i<data.length;i++){
     if(yAt(data,i)===null){if(i>start)visit(start,i,requireAscending?true:undefined);start=i+1;}

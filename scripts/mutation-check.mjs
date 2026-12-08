@@ -1559,6 +1559,10 @@ const mutants=[
     "after": "if(visitSegmentedXRows(data,1,data.length,(_i,x)=>{",
     "tests": ["ring-segments.test.mjs"]
   },
+  {"id":"ring-segment-run-admission","path":"src/data.ts","before":"if(segments!==undefined){visitSegmentedRunRanges(segments,requireAscending,visit);return;}","after":"if(segments!==undefined&&Boolean(0)){visitSegmentedRunRanges(segments,requireAscending,visit);return;}","tests":["segmented-runs.test.mjs"]},
+  {"id":"ring-segment-run-order","path":"src/ring-segments.ts","before":"else if(requireAscending&&x[i]!<previous)throw","after":"else if(requireAscending&&i>from&&x[i]!<previous)throw","tests":["segmented-runs.test.mjs"]},
+  {"id":"ring-segment-run-terminal","path":"src/ring-segments.ts","before":"if(start>=0)visit(start,length,ascending);","after":"if(start>=0&&Boolean(0))visit(start,length,ascending);","tests":["segmented-runs.test.mjs"]},
+  {"id":"ring-segment-sampling-runs","path":"src/sampling.ts","before":"if(hasSegmentedRows(data))return sampleFragmentedSegments(data,options);","after":"if(hasSegmentedRows(data)&&Boolean(0))return sampleFragmentedSegments(data,options);","tests":["segmented-runs.test.mjs"]},
   {
     "id": "ring-segment-sampling-minmax",
     "path": "src/sampling.ts",
