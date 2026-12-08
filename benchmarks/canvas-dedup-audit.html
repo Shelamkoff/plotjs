@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas exact disk dedup audit</title></head>
+<body data-status="pending"><pre id="result"></pre><script type="module">
+import {selectUniqueDisks} from './canvas-disk-dedup.mjs';
+import {ColumnarData,RingBuffer,buildScene,createHitIndex} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
+
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const width=240,height=160,tau=2*Math.PI;
+const rand=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+const median=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
+function rows(pattern){
+ const random=rand(139),data=[];
+ if(pattern==='winding-65536')return Array.from({length:65536},()=>[119.375,80.125,7.625]);
+ if(pattern==='winding-257')return Array.from({length:257},()=>[40.375,50.625,6.125]);
+ if(pattern==='winding-256')return Array.from({length:256},()=>[40.375,50.625,6.125]);
+ if(pattern==='signed-zero')return [[0,-0,5],[-0,0,5],[0,0,5],[-0,-0,5],[0,-0,5],[-0,0,5]];
+ if(pattern==='extreme'){
+  const group=[[2**20,80,2**20-117.125],[-(2**20),80,2**20+117.125],[119,80,.03125],[119+2**-45,80,.03125],[119,80,.03125]];
+  return Array.from({length:1024},(_,i)=>group[i%group.length]);
+ }
+ if(pattern==='tangent'){
+  const group=[[40.25,40.5,4.125],[48.5,40.5,4.125],[48.5+2**-46,40.5,4.125],[48.5-2**-46,40.5,4.125],[40.25,40.5,4.125+2**-50],[40.25,40.5,4.125]];
+  return Array.from({length:4096},(_,i)=>group[i%group.length]);
+ }
+ if(pattern==='tiny'){
+  const group=[[120.5,80.5,Number.MIN_VALUE],[120.5,80.5,0],[120.5,80.5,2**-20],[120.5,80.5,.0625],[120.5+2**-46,80.5,.0625]];
+  return Array.from({length:1024},(_,i)=>group[i%group.length]);
+ }
+ const pool=Array.from({length:256},()=>[random()*width,random()*height,.25+random()*5]);
+ for(let i=0;i<16384;i++){
+  if(pattern==='periodic')data.push(pool[i%pool.length]);
+  else if(pattern==='bursts')data.push(pool[Math.floor(i/64)]);
+  else if(pattern==='interleaved')data.push(i%11===0?[random()*width,random()*height,random()*3]:pool[i%pool.length]);
+  else if(pattern==='unique')data.push([random()*width,random()*height,.5+random()*4]);
+  else throw Error('Unknown fixture '+pattern);
+ }
+ return data;
+}
+function asMark(type,data){
+ return {type,radius:3.125,coordinates:Float64Array.from(data.flatMap(r=>type==='dots'?r.slice(0,2):r))};
+}
+function exactKey(c,j,stride){
+ return Array.from({length:stride},(_,i)=>Object.is(c[j+i],-0)?'-0':String(c[j+i])).join('|');
+}
+function makePath(mark,ids){
+ const path=new Path2D(),c=mark.coordinates,stride=mark.type==='dots'?2:3;
+ function append(i){
+  const j=i*stride,x=c[j],y=c[j+1],r=stride===3?c[j+2]:mark.radius;
+  path.moveTo(x+r,y);path.arc(x,y,r,0,tau);
+ }
+ if(ids)for(const i of ids)append(i);
+ else for(let i=0;i<c.length/stride;i++)append(i);
+ return path;
+}
+function surface(ratio,alpha){
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+ return {canvas,ctx:canvas.getContext('2d',{alpha}),sx:canvas.width/width,sy:canvas.height/height};
+}
+function draw(s,path,color,clip){
+ const {ctx,canvas,sx,sy}=s;
+ if(typeof ctx.reset==='function')ctx.reset();else canvas.width=canvas.width;
+ ctx.setTransform(sx,0,0,sy,0,0);ctx.fillStyle='rgba(244,239,231,.85)';ctx.fillRect(0,0,width,height);
+ ctx.fillStyle='rgba(115,170,208,.42)';ctx.fillRect(80,0,100,height);
+ ctx.save();
+ try{
+  if(clip){ctx.beginPath();ctx.rect(13.25,11.125,213.5,137.625);ctx.clip();}
+  ctx.fillStyle=color;ctx.fill(path);
+ }finally{ctx.restore();}
+}
+const pixels=s=>s.ctx.getImageData(0,0,s.canvas.width,s.canvas.height).data;
+function diff(a,b){
+ assert(a.length===b.length,'RGBA length');
+ let changedPixels=0,maxDelta=0;
+ for(let i=0;i<a.length;i+=4){
+  let changed=false;
+  for(let j=0;j<4;j++){const d=Math.abs(a[i+j]-b[i+j]);changed||=d!==0;maxDelta=Math.max(maxDelta,d);}
+  changedPixels+=Number(changed);
+ }
+ return {changedPixels,maxDelta,exact:changedPixels===0};
+}
+function compare(pattern,type,ratio,alpha,clip,color){
+ const mark=asMark(type,rows(pattern)),stride=type==='dots'?2:3,c=mark.coordinates,count=c.length/stride;
+ let selected;
+ const start=performance.now();selected=selectUniqueDisks(mark);const planningMs=performance.now()-start;
+ const seen=new Set(),oracle=[];
+ for(let i=0;i<count;i++){
+  const k=exactKey(c,i*stride,stride);
+  if(!seen.has(k)){seen.add(k);oracle.push(i);}
+ }
+ assert(selected?selected.length===oracle.length&&selected.every((v,i)=>v===oracle[i]):oracle.length===count||oracle.length>16384,'Selection mismatch '+pattern);
+ const before=surface(ratio,alpha),after=surface(ratio,alpha),reference=makePath(mark);
+ let t=performance.now();const candidate=selected?makePath(mark,selected):reference;const buildMs=performance.now()-t;
+ draw(before,reference,color,clip);draw(after,candidate,color,clip);
+ const expected=pixels(before),actual=pixels(after),difference=diff(expected,actual);
+ if(!difference.exact){
+  draw(before,reference,color,clip);assert(diff(expected,pixels(before)).exact,'Reference unstable '+pattern);
+ }
+ const a=[],b=[];
+ // Separate redraw timing from construction, with native readback.
+ for(let i=0;i<3;i++){
+  const time=(s,p)=>{const t=performance.now();draw(s,p,color,clip);s.ctx.getImageData(0,0,1,1);return performance.now()-t;};
+  if(i%2){b.push(time(after,candidate));a.push(time(before,reference));}
+  else{a.push(time(before,reference));b.push(time(after,candidate));}
+ }
+ return {pattern,type,ratio,alpha,clip,color,count,unique:oracle.length,admitted:!!selected,planningMs,buildMs,referenceMs:median(a),candidateMs:median(b),...difference};
+}
+function provenance(kind){
+ const ring=new RingBuffer(4096);
+ const row=i=>({x:(i%4)/4+.125,y:(i%4)/4+.125,size:9});
+ ring.appendMany(Array.from({length:4096},(_,i)=>row(i)));
+ const spec=()=>({width:320,height:240,xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},hitTesting:true,series:[{id:'a',kind,data:ring.snapshot(),...(kind==='bubble'?{sizeDomainMax:9}:{}),style:{radius:4,fill:'rgba(30,90,170,.35)'}}]});
+ const canvas=document.createElement('canvas'),chart=createChart(canvas,spec(),{cachePaths:true});
+ let checks=0;
+ try{
+  for(let t=0;t<4;t++){
+   const scene=chart.getScene(),count=chart.getHitTargetCount();
+   assert(count===4096,'Original records collapsed');
+   const mark=scene.marks[0],selected=selectUniqueDisks(mark);
+   assert(selected?.length===4,'Expected four unique projected disks');
+   const before=chart.getHitTargetAt(count-1),g=before.geometry,hit=chart.hitTest(g.x,g.y,0);
+   assert(hit.source.pointIndex===count-1&&hit.distance===0,'Later ordinal lost');
+   const oracle=createHitIndex(buildScene(spec())).hitTest(g.x,g.y,0);
+   assert(JSON.stringify(hit)===JSON.stringify(oracle),'Hit provenance mismatch');
+   checks++;
+   ring.append(row(4096+t));chart.update(spec());
+  }
+ }finally{chart.destroy();}
+ return {kind,checks,records:4096,unique:4,exact:true};
+}
+function run(){
+ const cases=[];
+ // A balanced matrix covers large multiplicities, fractional transforms,
+ // signed zeros, almost tangent/degenerate disks, and bounded admission.
+ for(const pattern of ['periodic','bursts','interleaved','unique'])for(const type of ['dots','circles'])for(const ratio of [.75,1.25])for(const color of ['#1e5aaa','rgba(30,90,170,.35)'])
+  cases.push(compare(pattern,type,ratio,true,true,color));
+ for(const pattern of ['winding-256','winding-257','winding-65536','signed-zero','extreme','tangent','tiny'])for(const ratio of [1,2.5])for(const alpha of [true,false])
+  cases.push(compare(pattern,'circles',ratio,alpha,alpha,'rgba(30,90,170,.35)'));
+ const admitted=cases.filter(x=>x.admitted),mismatches=admitted.filter(x=>!x.exact);
+ return {cases,summary:{scenarios:cases.length,admitted:admitted.length,exact:admitted.length-mismatches.length,nonexact:mismatches.length,maxChangedPixels:Math.max(0,...mismatches.map(x=>x.changedPixels)),maxChannelDelta:Math.max(0,...mismatches.map(x=>x.maxDelta))},provenance:['scatter','bubble'].map(provenance),userAgent:navigator.userAgent};
+}
+try{document.querySelector('#result').textContent=JSON.stringify(run());document.body.dataset.status='pass';}
+catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
+</script></body></html>
