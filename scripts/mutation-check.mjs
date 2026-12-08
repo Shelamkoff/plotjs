@@ -1324,8 +1324,22 @@ const mutants=[
   {
     "id": "raster-frame-admission",
     "path": "src/canvas-raster.ts",
-    "before": "||scene.marks.some(mark=>!pathReuse(mark))",
-    "after": "||scene.marks.some(mark=>!pathReuse(mark)&&Boolean(0))",
+    "before": "||!hasRasterSceneReuse(scene)",
+    "after": "||(!hasRasterSceneReuse(scene)&&Boolean(0))",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-scene-untrusted",
+    "path": "src/scene.ts",
+    "before": "if(!key&&marks.length>markStart)rasterReusable=false;",
+    "after": "if(!key&&marks.length>markStart&&Boolean(0))rasterReusable=false;",
+    "tests": ["canvas-raster-revision.test.mjs"]
+  },
+  {
+    "id": "raster-scene-standalone",
+    "path": "src/scene.ts",
+    "before": "let hitCount=0,rasterReusable=cache;",
+    "after": "let hitCount=0,rasterReusable=true;",
     "tests": ["canvas-raster-revision.test.mjs"]
   },
   {

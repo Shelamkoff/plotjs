@@ -515,7 +515,7 @@ rasterRevision++;
 chart.update(spec);
 ```
 
-The callback returns a finite number, string, or `undefined` (force a full draw without caching). Matching immutable geometry, axes, paints and host state may retain the existing pixels; the model and update event still commit. Change the revision for external changes not fully observable by Canvas, including system/custom fonts and host rendering state. Do not mutate the owned canvas. An unchanged token is an application assertion of stable external dependencies, not an automatic detection guarantee. Unknown environments, small/unproven marks and rectangle/radial geometry use the ordinary draw. See [the raster reuse contract](docs/retained-renderers-contract.md#opt-in-same-target-canvas-raster-reuse).
+The callback returns a finite number, string, or `undefined` (force a full draw without caching). Matching immutable geometry, axes, paints and host state may retain the existing pixels; the model and update event still commit. Change the revision for external changes not fully observable by Canvas, including system/custom fonts and host rendering state. Do not mutate the owned canvas. An unchanged token is an application assertion of stable external dependencies, not an automatic detection guarantee. Unknown environments, unproven mutable/custom geometry and radial charts use the ordinary draw. Immutable native rectangles and small marks may also qualify. See [the raster reuse contract](docs/retained-renderers-contract.md#opt-in-same-target-canvas-raster-reuse).
 
 
 ## Bounded streaming ingestion

@@ -43,3 +43,10 @@ export function sameGeometryKey(a:readonly unknown[],b:readonly unknown[]):boole
 export function sameProjectionKey(a:readonly unknown[],b:readonly unknown[]):boolean {
   return a.length===b.length&&a.every((value,index)=>index===0||Object.is(value,b[index]));
 }
+
+/** Scene-level identity admission is independent of native path size.
+ * Only the trusted cached Cartesian builder records this certificate.
+ * The weak key retains neither geometry, source data nor frame history. */
+const rasterReusableScenes=new WeakSet<Scene>();
+export function recordRasterSceneReuse(scene:Scene):void {rasterReusableScenes.add(scene);}
+export function hasRasterSceneReuse(scene:Scene):boolean {return rasterReusableScenes.has(scene);}

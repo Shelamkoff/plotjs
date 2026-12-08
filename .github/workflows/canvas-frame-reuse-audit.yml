@@ -10,6 +10,8 @@ on:
       - 'tests/canvas-frame-reuse.test.mjs'
       - 'tests/canvas-raster-revision.test.mjs'
       - 'src/canvas-raster.ts'
+      - 'src/scene.ts'
+      - 'src/geometry-cache.ts'
       - 'src/canvas.ts'
       - 'scripts/mutation-check.mjs'
 permissions:
@@ -17,7 +19,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -42,4 +44,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- raster-frame-order raster-frame-token raster-frame-font-membership raster-frame-undefined raster-frame-admission
+      - run: npm run test:mutation -- raster-frame-order raster-frame-token raster-frame-font-membership raster-frame-undefined raster-frame-admission raster-scene-untrusted raster-scene-standalone

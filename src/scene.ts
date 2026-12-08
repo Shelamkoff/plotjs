@@ -17,7 +17,7 @@ import type { AxisKind, AxisView, CartesianNavigation } from './viewport.js';
 import {resolveHiddenIds} from './visibility.js';
 import {tryExtendLine,tryExtendScatter,tryExtendStepLine,tryExtendArea,tryExtendBubble,tryExtendBar,tryExtendStackedBar} from './stream-geometry.js';
 import {isRingSnapshot} from './ring-buffer.js';
-import {geometryKey,sameGeometryKey} from './geometry-cache.js';
+import {geometryKey,sameGeometryKey,recordRasterSceneReuse} from './geometry-cache.js';
 import {recordPathReuse} from './path-transition.js';
 import type {CartesianBuild,GeometryEntry} from './geometry-cache.js';
 import {adaptiveLabelCandidates,adaptiveLabelSlots,arrangeAxisLabels,createCornerFilter,measureAxisLabels,placeRotatedLabels,reserveAxisInsets,resolveAxisLabelLayout,resolveLabelMaxWidth,resolveLabelRotation,secondaryAxisBand} from './axis-label-layout.js';
@@ -547,7 +547,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const marks:Mark[]=[],ranges:HitRange[]=[],hitTesting=spec.hitTesting===true;
   // Standalone builds retain the original eager, single-array path.
   const directHits=!cache&&hitTesting?[] as HitTarget[]:undefined;
-  let hitCount=0;
+  let hitCount=0,rasterReusable=cache;
   const geometry=new Map<string,GeometryEntry>();
   for(const {series,definition,style,plan} of definitions) {
     const prepared=barPlan?.bars.get(series.id),native=isBuiltInSeries(definition);
@@ -654,6 +654,9 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
         mappedSource?(mappedRanges.length===1?mappedRanges[0]!:new HitList(mappedRanges)):arrayHits(targets);
     }
     if(range){ranges.push(range);hitCount+=range.length;}
+    // Any visible mark without a native immutable geometry key prevents
+    // same-target raster reuse. Empty/hidden series have no pixels.
+    if(!key&&marks.length>markStart)rasterReusable=false;
     if(key){
       geometry.set(series.id,{key:reused?old.key:key,markStart,markEnd:marks.length,hitStart,hitEnd:hitCount,...(streamSource?{streamSource,streamKind:streamKind!}:{})});
       if(!reused){
@@ -666,5 +669,7 @@ function assembleScene(spec:ChartSpec,registry:SeriesRegistry,cache:boolean,prev
   const scene:Scene={coordinateSystem:'cartesian',navigation,legend,orientation,width:spec.width,height:spec.height,plot,xScale:horizontal?yScale:xScale,yScale:horizontal?xScale:yScale,xTicks:horizontal?yTicks:xTicks,yTicks:horizontal?xTicks:yTicks,valueAxes:Object.freeze([...axes.values()]),marks:Object.freeze(marks),theme};
   if(directHits)Object.defineProperty(scene,'hitTargets',{enumerable:true,value:Object.freeze(directHits)});
   else if(hits)Object.defineProperty(scene,'hitTargets',{enumerable:true,get:()=>hits.materialize()});
-  return {scene:Object.freeze(scene),geometry,...(hits?{hits}:{}),...(barPlan?.stacks?{stacks:barPlan.stacks}:{}),...(barPlan?.composedSources?{composedSources:barPlan.composedSources}:{})};
+  Object.freeze(scene);
+  if(rasterReusable)recordRasterSceneReuse(scene);
+  return {scene,geometry,...(hits?{hits}:{}),...(barPlan?.stacks?{stacks:barPlan.stacks}:{}),...(barPlan?.composedSources?{composedSources:barPlan.composedSources}:{})};
 }

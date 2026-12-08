@@ -5,6 +5,8 @@ import {createChart} from '../dist/canvas.js';
 import {rasterFrameKey} from '../dist/canvas-raster.js';
 import {buildScene,createRegistry} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
+import {recordRasterSceneReuse,hasRasterSceneReuse} from '../dist/geometry-cache.js';
+import {pathReuse} from '../dist/path-transition.js';
 const data=new ColumnarData({x:Float64Array.from({length:200},(_,i)=>i),y:Float64Array.from({length:200},(_,i)=>i%17)});
 const series={id:'a',kind:'scatter',data,style:{radius:2,fill:'red'}};
 const spec={width:400,height:240,xAxis:{domain:[0,200]},yAxis:{domain:[0,20]},hitTesting:true,series:[series]};
@@ -98,9 +100,9 @@ test('raster key tracks geometry, order, axis labels, viewport, CSS, font member
 test('unproven geometry always draws and unsupported environments fall back',()=>{
  assert.equal(rasterFrameKey(buildScene(spec),1),undefined);
  for(const next of [
-  {...spec,series:[{...series,kind:'bar'}]},
   {...spec,series:[{...series,data:[{x:1,y:2},{x:2,y:3}]}]},
-  {...spec,series:[{...series,data:new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(2)})}]}
+  {...spec,series:[{...series,kind:'bar',data:[{x:1,y:2},{x:2,y:3}]}]},
+  {...spec,series:[series,{id:'cursor',kind:'scatter',data:[{x:10,y:2}]}]}
  ]){
   const f=fixture(),chart=createChart(f.canvas,next,{rasterRevision:()=>1});
   chart.update(next);assert.equal(f.frames,2);chart.destroy();
@@ -114,8 +116,77 @@ test('unproven geometry always draws and unsupported environments fall back',()=
 test('raster frame key distinguishes permutations of identical trusted mark objects',()=>{
  const scene=buildCachedScene({...spec,series:[series,{...series,id:'b',style:{fill:'blue'}}]},createRegistry()).scene;
  assert.equal(scene.marks.length,2);
- const key=rasterFrameKey(scene,1),reversed=rasterFrameKey({...scene,marks:[...scene.marks].reverse()},1);
+ const permutation={...scene,marks:[...scene.marks].reverse()};
+ // This synthetic scene has no production certificate until explicitly
+ // marked by the trusted internal helper. It exercises only key order.
+ assert.equal(rasterFrameKey(permutation,1),undefined);
+ recordRasterSceneReuse(permutation);
+ const key=rasterFrameKey(scene,1),reversed=rasterFrameKey(permutation,1);
  assert.ok(key&&reversed);
  assert.equal(key.at(-2),scene.marks[0]);assert.equal(reversed.at(-2),scene.marks[1]);
  assert.notDeepEqual(key,reversed);
+});
+
+test('native small marks and bars qualify for raster reuse without acquiring Path2D admission',()=>{
+ const small=new ColumnarData({x:Float64Array.of(10),y:Float64Array.of(2)});
+ const cursor={id:'cursor',kind:'scatter',data:small,style:{radius:5,fill:'rgba(30,40,50,.5)'}};
+ const bars={id:'bars',kind:'bar',data,style:{fill:'rgba(80,90,100,.5)'}};
+ for(const cachePaths of [false,true])for(const members of [[cursor],[bars],[series,cursor],[series,bars,cursor]]){
+  const cfg={...spec,series:members};
+  const registry=createRegistry(),a=buildCachedScene(cfg,registry),b=buildCachedScene(cfg,registry,a);
+  assert.ok(hasRasterSceneReuse(a.scene));assert.ok(hasRasterSceneReuse(b.scene));
+  assert.equal(hasRasterSceneReuse(buildScene(cfg)),false);
+  assert.equal(hasRasterSceneReuse({...a.scene}),false);
+  for(const [i,mark] of a.scene.marks.entries()){
+   assert.equal(mark,b.scene.marks[i]);
+   if(mark.type==='rects'||mark.coordinates.length<64)assert.equal(pathReuse(mark),undefined);
+  }
+  const f=fixture(),chart=createChart(f.canvas,cfg,{cachePaths,rasterRevision:()=>1});
+  try{
+   const paths=f.paths,initial=chart.getHitTargetCount();
+   chart.update(cfg);assert.equal(f.frames,1);assert.equal(f.paths,paths);
+   assert.equal(chart.getHitTargetCount(),initial);
+   const replaced={...cfg,series:members.map((m,i)=>i===members.length-1?{...m,data:new ColumnarData({x:Float64Array.of(20),y:Float64Array.of(3)})}:m)};
+   chart.update(replaced);assert.equal(f.frames,2);
+   chart.update(replaced);assert.equal(f.frames,2);
+  }finally{chart.destroy();}
+ }
+});
+test('scene admission fails for a single visible mutable or custom mark and recovers when hidden',()=>{
+ const registry=createRegistry();
+ registry.register('custom',{build(){return [{type:'dots',radius:2,color:'red',coordinates:Float64Array.of(100,100)}];}});
+ const immutable={id:'custom',kind:'custom',data:new ColumnarData({x:Float64Array.of(10),y:Float64Array.of(2)})};
+ const mutable={id:'mutable',kind:'scatter',data:[{x:10,y:2}]};
+ for(const extra of [mutable,immutable]){
+  const cfg={...spec,hitTesting:false,series:[series,extra]};
+  const a=buildCachedScene(cfg,registry);
+  assert.equal(hasRasterSceneReuse(a.scene),false);
+  assert.equal(rasterFrameKey(a.scene,1),undefined);
+  const hidden={...cfg,hiddenIds:[extra.id]},b=buildCachedScene(hidden,registry,a);
+  assert.equal(hasRasterSceneReuse(b.scene),true);
+  const f=fixture(),chart=createChart(f.canvas,cfg,{registry,rasterRevision:()=>1});
+  try{
+   chart.update(cfg);assert.equal(f.frames,2);
+   chart.update(hidden);assert.equal(f.frames,3);
+   chart.update(hidden);assert.equal(f.frames,3);
+   chart.update(cfg);chart.update(cfg);assert.equal(f.frames,5);
+  }finally{chart.destroy();}
+ }
+});
+test('composed immutable bar admission follows the actual geometry cache certificate',()=>{
+ const registry=createRegistry(),members=[
+  {id:'a',kind:'bar',data:new ColumnarData({x:Float64Array.of(1,2),y:Float64Array.of(2,3)})},
+  {id:'b',kind:'bar',data:new ColumnarData({x:Float64Array.of(1,2),y:Float64Array.of(3,4)})}
+ ];
+ for(const barLayout of ['overlay','grouped','stacked'])for(const orientation of ['vertical','horizontal']){
+  const cfg={...spec,barLayout,orientation,series:members};
+  const first=buildCachedScene(cfg,registry),next=buildCachedScene(cfg,registry,first);
+  assert.ok(hasRasterSceneReuse(first.scene),barLayout);
+  assert.ok(hasRasterSceneReuse(next.scene),barLayout);
+  assert.ok(first.scene.marks.every((m,i)=>m===next.scene.marks[i]),barLayout);
+  assert.ok(next.scene.marks.every(m=>pathReuse(m)===undefined));
+  const f=fixture(),chart=createChart(f.canvas,cfg,{rasterRevision:()=>1});
+  chart.update(cfg);assert.equal(f.frames,1,barLayout+' '+orientation);
+  chart.destroy();
+ }
 });

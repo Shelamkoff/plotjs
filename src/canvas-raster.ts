@@ -1,7 +1,7 @@
 import type {RenderScene} from './radial.js';
 import type {Tick} from './scene.js';
 import type {AxisView} from './viewport.js';
-import {pathReuse} from './path-transition.js';
+import {hasRasterSceneReuse} from './geometry-cache.js';
 
 /** The application must change this token when external raster
  * dependencies change. Undefined requests a full draw without reuse. */
@@ -12,10 +12,10 @@ type CapturePaints=(ctx:CanvasRenderingContext2D,scene:RenderScene,key:unknown[]
 const MAX_MARKS=4096,MAX_FACES=128,MAX_KEY_VALUES=65536;
 const FONT_EVENTS=['loading','loadingdone','loadingerror'] as const;
 
-/** A bounded, renderer-only key. Proven mark identity includes immutable
- * coordinates, primitive type and paint; it does not depend on hit data. */
+/** A bounded, renderer-only key. Scene-level native ownership proves
+ * mark identity independently of Path2D admission or primitive size. */
 export function rasterFrameKey(scene:RenderScene,ratio:number):Key|undefined {
-  if(scene.coordinateSystem!=='cartesian'||scene.marks.length>MAX_MARKS||scene.marks.some(mark=>!pathReuse(mark)))return undefined;
+  if(scene.coordinateSystem!=='cartesian'||scene.marks.length>MAX_MARKS||!hasRasterSceneReuse(scene))return undefined;
   const {x,y,width,height}=scene.plot,t=scene.theme;
   const key:unknown[]=[ratio,scene.width,scene.height,scene.orientation,x,y,width,height,
     t.background,t.foreground,t.grid,t.axis,t.font,t.gridWidth,t.axisWidth,t.tickGap];
