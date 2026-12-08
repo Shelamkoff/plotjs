@@ -1,0 +1,50 @@
+name: Hit testing audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/hit-audit.yml'
+      - 'benchmarks/hit-audit.mjs'
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: python3 scripts/hit-geometry-oracle.py
+      - run: python3 scripts/sector-hit-oracle.py
+      - run: node benchmarks/hit-audit.mjs
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - 'dense-prefix-clip dense-tail-clip dense-tail-first dense-boundary-admission'
+          - 'hit-direct-rank hit-run-rank-boundary hit-run-rank-gap hit-window-rank-offset'
+          - 'stream-share-cell-table stream-share-duplicates stream-cell-edit'
+          - 'duplicate-resume-prefix-search duplicate-resume-first-threshold duplicate-resume-last-threshold duplicate-resume-first-clip duplicate-resume-last-clip'
+          - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
+          - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'
+          - 'duplicate-skip-single-end duplicate-skip-cursor-end duplicate-skip-gap-reset duplicate-skip-cursor-disabled'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- ${{ matrix.group }}
