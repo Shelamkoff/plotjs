@@ -30,7 +30,14 @@ function equalRows(a,b){
 try{
  compileBaseline();
  const prior=await import(pathToFileURL(join(temp,'dist/index.js')).href);
- const priorSummary=(await import(pathToFileURL(join(temp,'dist/data.js')).href)).columnarSummary;
+ const {columnarSummary:priorSummary,countNonNull:priorCount}=await import(pathToFileURL(join(temp,'dist/data.js')).href);
+ // Historical builds predate visibleCount; compare the common contract
+ // and independently verify the new scalar against the original count.
+ function equalSummary(a,b){
+  const {visibleCount,...metadata}=b.summary(b.snapshot);
+  assert.deepEqual(metadata,a.summary(a.snapshot));
+  assert.equal(visibleCount,priorCount(a.snapshot));
+ }
  for(const capacity of [100000,1000000])for(const mode of ['continuous','gaps','fragmented']){
   const row=i=>({x:i%1009===0?-0:(i%1009)/1009,y:mode==='fragmented'&&i%2===0||mode==='gaps'&&i%997===0?null:(i*17%1013)/1013,size:i%13===0?undefined:i%31});
   const raw={x:Float64Array.from({length:capacity},(_,i)=>row(i).x),y:Float64Array.from({length:capacity},(_,i)=>row(i).y??NaN),size:Float64Array.from({length:capacity},(_,i)=>row(i).size??NaN)};
@@ -47,7 +54,7 @@ try{
    return elapsed;
   }
   const coldA=cold(a),coldB=cold(b);
-  equalRows(a.snapshot,b.snapshot);assert.deepEqual(a.summary(a.snapshot),b.summary(b.snapshot));
+  equalRows(a.snapshot,b.snapshot);equalSummary(a,b);
   const ratios=[],totalsA=[],totalsB=[];
   for(let trial=0;trial<12;trial++){
    const rows=Array.from({length:batch},(_,i)=>row(capacity+trial*batch+i));
@@ -60,7 +67,7 @@ try{
     entry.snapshot=snapshot;assert.equal(entry.ring.snapshot(),snapshot);
     if(trial>=3){entry.publish.push(u-t);entry.model.push(v-u);sample.set(entry,{publish:u-t,total:v-t});}
    }
-   assert.deepEqual(a.summary(a.snapshot),b.summary(b.snapshot));
+   equalSummary(a,b);
    if(trial>=3){ratios.push(sample.get(b).publish/sample.get(a).publish);totalsA.push(sample.get(a).total);totalsB.push(sample.get(b).total);}
   }
   equalRows(a.snapshot,b.snapshot);

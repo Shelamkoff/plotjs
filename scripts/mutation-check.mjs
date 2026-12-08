@@ -1505,10 +1505,17 @@ const mutants=[
   },
   {
     "id": "ring-segment-count-missing",
-    "path": "src/ring-segments.ts",
-    "before": "for(let i=0;i<y.length;i++)if(!Number.isNaN(y[i]!))count++;",
-    "after": "for(let i=0;i<y.length;i++)count++;",
-    "tests": ["ring-segments.test.mjs"]
+    "path": "src/data.ts",
+    "before": "if(yv===null){flush(i);continue;}",
+    "after": "if(yv===null){visibleCount++;flush(i);continue;}",
+    "tests": ["visible-count.test.mjs"]
+  },
+  {
+    "id": "ring-visible-count-merge",
+    "path": "src/ring-summary.ts",
+    "before": "visibleCount+=summary.visibleCount;",
+    "after": "visibleCount=summary.visibleCount;",
+    "tests": ["visible-count.test.mjs"]
   },
   {
     "id": "ring-segment-visit-admission",

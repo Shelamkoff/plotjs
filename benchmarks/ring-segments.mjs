@@ -37,7 +37,14 @@ function allocation(fn){
 try{
  compileBaseline();
  const prior=await import(pathToFileURL(join(temp,'dist/index.js')).href);
- const priorSummary=(await import(pathToFileURL(join(temp,'dist/data.js')).href)).columnarSummary;
+ const {columnarSummary:priorSummary,countNonNull:priorCount}=await import(pathToFileURL(join(temp,'dist/data.js')).href);
+ // Historical builds predate visibleCount; compare the common contract
+ // and independently verify the new scalar against the original count.
+ function equalSummary(a,b){
+  const {visibleCount,...metadata}=b.summary(b.snapshot);
+  assert.deepEqual(metadata,a.summary(a.snapshot));
+  assert.equal(visibleCount,priorCount(a.snapshot));
+ }
  for(const capacity of [100000,1000000])for(const mode of ['continuous','gaps','fragmented']){
   const row=i=>({x:(i%1009)/1009,y:mode==='fragmented'&&i%2===0||mode==='gaps'&&i%997===0?null:(i*17%1013)/1013,size:i%13===0?undefined:i%31});
   const raw={x:Float64Array.from({length:capacity},(_,i)=>row(i).x),y:Float64Array.from({length:capacity},(_,i)=>row(i).y??NaN),size:Float64Array.from({length:capacity},(_,i)=>row(i).size??NaN)};
@@ -61,7 +68,7 @@ try{
     e.snapshot=snapshot;
     if(trial>=5){e.publish.push(u-t);e.model.push(v-u);e.total.push(v-t);}
    }
-   for(const e of entries.slice(1))assert.deepEqual(e.summary(e.snapshot),entries[0].summary(entries[0].snapshot));
+   for(const e of entries.slice(1))equalSummary(entries[0],e);
   }
   // Instrument actual column allocations outside the timing loop.
   const next=Array.from({length:batch},(_,i)=>row(capacity+1500+i));

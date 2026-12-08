@@ -10,6 +10,7 @@ on:
       - 'tests/ring-buffer.test.mjs'
       - 'tests/columnar.test.mjs'
       - 'tests/ring-summary.test.mjs'
+      - 'tests/visible-count.test.mjs'
       - 'benchmarks/ring-snapshot-validation.mjs'
       - 'scripts/mutation-check.mjs'
 permissions:
@@ -31,7 +32,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --test tests/ring-buffer.test.mjs tests/columnar.test.mjs tests/ring-summary.test.mjs
+      - run: node --test tests/ring-buffer.test.mjs tests/columnar.test.mjs tests/ring-summary.test.mjs tests/visible-count.test.mjs
       - run: node benchmarks/ring-snapshot-validation.mjs
   mutation:
     runs-on: ubuntu-latest
@@ -42,4 +43,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- ring-snapshot-revalidation ring-snapshot-untrusted-window ring-snapshot-public-validation
+      - run: npm run test:mutation -- ring-snapshot-revalidation ring-snapshot-untrusted-window ring-snapshot-public-validation ring-segment-count-missing ring-visible-count-merge
