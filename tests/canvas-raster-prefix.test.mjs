@@ -103,8 +103,11 @@ test('prefix plan retains only ordered marks and complete frame dependencies wit
  assert.deepEqual(plan([a,tiny]),{end:1,key:['axis A',1,a]});
  assert.deepEqual(plan([a,mark(4)]),plan([a,tiny]));
  assert.notDeepEqual(plan([a,tiny],'axis B'),plan([a,tiny]));
- assert.notDeepEqual(plan([b,tiny]),plan([a,tiny]));
- assert.notDeepEqual(plan([a,b,tiny]),plan([b,a,tiny]));
+ assert.notEqual(plan([b,tiny]).key.at(-1),plan([a,tiny]).key.at(-1));
+ assert.equal(plan([a,b,tiny]).key.at(-2),a);
+ assert.equal(plan([b,a,tiny]).key.at(-2),b);
+ assert.equal(plan([a,b,tiny]).key.at(-1),b);
+ assert.equal(plan([b,a,tiny]).key.at(-1),a);
  assert.equal(plan([tiny]),undefined);
  assert.ok(plan([a,...Array.from({length:128},()=>tiny)]));
  assert.equal(plan([a,...Array.from({length:129},()=>tiny)]),undefined);
