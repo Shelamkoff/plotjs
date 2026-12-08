@@ -1,4 +1,4 @@
-import {ColumnarData,columnarSummary} from './data.js';
+import {ColumnarData,columnarSummary,countColumnarVisibleRange,visitSegmentedRows} from './data.js';
 import type {DataRun} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
@@ -177,7 +177,8 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   if(data!==key[0]||!(source instanceof ColumnarData)||!sameProjectionKey(key,old.key))return undefined;
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
-  const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
+  const oldSummary=columnarSummary(source),summary=columnarSummary(data);
+  const oldRuns=oldSummary.runs,runs=summary.runs;
   let prior:{total:number;before:number},current:{total:number;before:number},firstTailRun=0;
   // Each changed row intersects at most one run. Bound the boundary
   // traversal by churn; keep the established full count for large edits.
@@ -200,8 +201,31 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
       const tail=countRunTail(runs,overlap.count);
       added=tail.count;firstTailRun=tail.firstRun;
     }else{
-      for(let i=0;i<overlap.offset;i++)if(source.yAt(i)!==null)expired++;
-      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)added++;
+      // Fragmented snapshots still publish exact nonmissing totals.
+      // Count only the shortest of the disjoint expired/added intervals
+      // or the common retained window, then derive the other counts.
+      if(total!==oldSummary.visibleCount)return undefined;
+      const tail=data.length-overlap.count,nextTotal=summary.visibleCount;
+      let retained:number;
+      if(overlap.offset<=tail&&overlap.offset<=overlap.count){
+        retained=total-countColumnarVisibleRange(source,0,overlap.offset);
+      }else if(tail<=overlap.count){
+        retained=nextTotal-countColumnarVisibleRange(data,overlap.count,data.length);
+      }else{
+        retained=countColumnarVisibleRange(data,0,overlap.count);
+      }
+      expired=total-retained;added=nextTotal-retained;
+      if(retained<0||expired<0||added<0||expired>overlap.offset||added>tail)return undefined;
+      if(runs!==undefined){
+        // Locate the first intersecting run without visiting a retained
+        // prefix when only the old snapshot lacks bounded run metadata.
+        let lo=0,hi=runs.length;
+        while(lo<hi){
+          const mid=lo+Math.floor((hi-lo)/2);
+          if(runs[mid]!.end<=overlap.count)lo=mid+1;else hi=mid;
+        }
+        firstTailRun=lo;
+      }
     }
     if(expired>total||total-expired>overlap.count)return undefined;
     prior={total,before:expired};current={total:total-expired+added,before:total-expired};
@@ -218,18 +242,20 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   coordinates.set(mark.coordinates.subarray(prior.before*stride));
   let out=current.before*stride;
   if(kind==='dots'){
-    const project=(i:number):void=>{
-      const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+    const project=(rawX:number,rawY:number):void=>{
+      const x=context.x.map(rawX),y=context.y.map(rawY);
       if(!Number.isFinite(x)||!Number.isFinite(y))throw new RangeError('Nonfinite coordinate');
       coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;
     };
     if(runs!==undefined){
       for(let r=firstTailRun;r<runs.length;r++){
         const {start,end}=runs[r]!;
-        for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+        for(let i=Math.max(start,overlap.count);i<end;i++)project(data.xAt(i)!,data.yAt(i)!);
       }
-    }else{
-      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
+    }else if(!visitSegmentedRows(data,overlap.count,data.length,(_i,x,y)=>{project(x,y);})){
+      for(let i=overlap.count;i<data.length;i++){
+        const y=data.yAt(i);if(y!==null)project(data.xAt(i)!,y!);
+      }
     }
     if(out!==coordinates.length)throw new Error('Invalid native scatter extension count');
     const result:Dots=Object.freeze({type:'dots',coordinates,color:context.style.fill,radius:context.style.radius});
@@ -239,19 +265,19 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   }
   let projectedBase=groupedOffset===undefined?context.y.map(base!):undefined;
   const width=context.style.barWidth,tail=out;
-  function project(i:number):void {
+  function project(rawX:number,rawY:number):void {
     if(groupedOffset===undefined){
-      const y=context.y.map(data.yAt(i)!);
-      writeBarRect(coordinates,out,context.x.map(data.xAt(i)!),y,projectedBase!,width);
+      const y=context.y.map(rawY);
+      writeBarRect(coordinates,out,context.x.map(rawX),y,projectedBase!,width);
     }else{
-      const x=context.x.map(data.xAt(i)!)+groupedOffset;
+      const x=context.x.map(rawX)+groupedOffset;
       if(stackEndpoints!==undefined){
         const endpoint=out/2;
         const from=context.y.map(stackEndpoints[endpoint]!),to=context.y.map(stackEndpoints[endpoint+1]!);
         writeComposedRect(coordinates,out,x,from,to,width);
       }else{
         projectedBase??=context.y.map(base!);
-        writeComposedRect(coordinates,out,x,projectedBase,context.y.map(data.yAt(i)!),width);
+        writeComposedRect(coordinates,out,x,projectedBase,context.y.map(rawY),width);
       }
     }
     out+=4;
@@ -259,10 +285,12 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   if(runs!==undefined){
     for(let r=firstTailRun;r<runs.length;r++){
       const {start,end}=runs[r]!;
-      for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+      for(let i=Math.max(start,overlap.count);i<end;i++)project(data.xAt(i)!,stackEndpoints===undefined?data.yAt(i)!:0);
     }
-  }else{
-    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
+  }else if(!visitSegmentedRows(data,overlap.count,data.length,(_i,x,y)=>{project(x,y);})){
+    for(let i=overlap.count;i<data.length;i++){
+      const y=data.yAt(i);if(y!==null)project(data.xAt(i)!,y!);
+    }
   }
   if(out!==coordinates.length)throw new Error('Invalid native rectangle extension count');
   // Old physical rectangles are already validated. Check only the new

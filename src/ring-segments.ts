@@ -68,6 +68,20 @@ export function visitSegmentedX(source:SegmentedColumns,start:number,end:number,
     pos=pos===capacity?0:pos;
   }
 }
+/** Count an already validated half-open logical interval by scanning
+ * only the immutable Y column, with no row objects or callback. */
+export function countSegmentedVisibleRange(source:SegmentedColumns,start:number,end:number):number {
+  const {capacity,shift,mask,blocks}=source;
+  let index=start,pos=physical(source,start),count=0;
+  while(index<end){
+    const y=blocks[pos>>>shift]!.y,from=pos&mask,n=Math.min(end-index,y.length-from);
+    if(n<=0)throw new Error('Invalid segmented count extent');
+    for(let i=from,limit=from+n;i<limit;i++)if(!Number.isNaN(y[i]!))count++;
+    index+=n;pos+=n;
+    if(pos===capacity)pos=0;
+  }
+  return count;
+}
 /** Enumerate non-null ranges directly over immutable physical blocks.
  * A run may continue across a block or circular boundary. Match the
  * scalar fallback's validation and callback order, without exposing arrays

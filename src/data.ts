@@ -1,6 +1,6 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,copySegmentedSuffixInto} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,countSegmentedVisibleRange,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
@@ -269,6 +269,17 @@ export function countNonNull(data:SeriesData):number {
   if(data instanceof ColumnarData)return columnarSummary(data).visibleCount;
   let count=0;
   for(const point of data){if(point.y!==null)count++;}
+  return count;
+}
+/** Internal count of an immutable half-open logical interval. */
+export function countColumnarVisibleRange(data:ColumnarData,start:number,end:number):number {
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>data.length)throw new RangeError('Invalid visible count interval');
+  if(start===end)return 0;
+  if(start===0&&end===data.length)return columnarSummary(data).visibleCount;
+  const segments=segmentsOf(data);
+  if(segments!==undefined)return countSegmentedVisibleRange(segments,start,end);
+  let count=0;
+  for(let i=start;i<end;i++)if(data.yAt(i)!==null)count++;
   return count;
 }
 /** Internal run traversal; mutable row arrays deliberately retain scan semantics. */
