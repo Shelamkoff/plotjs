@@ -43,6 +43,7 @@ export function visitSegmentedVisible(source:SegmentedColumns,start:number,end:n
   while(index<end){
     const block=blocks[pos>>>shift]!,from=pos&mask;
     const {x,y,size}=block,count=Math.min(end-index,y.length-from);
+    if(count<=0)throw new Error('Invalid segmented row extent');
     for(let i=from,limit=from+count;i<limit;i++,index++){
       const value=y[i]!;
       if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;

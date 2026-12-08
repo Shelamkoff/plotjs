@@ -4,6 +4,7 @@ import {ColumnarData,RingBuffer,buildScene,createChartEngine,createHitIndex,appe
 import {columnarSummary,visitSegmentedRows,countNonNull} from '../dist/data.js';
 import {columnarBubbleSizes,columnarBubbleVisibility} from '../dist/bubble-size.js';
 import {snapshotOverlap} from '../dist/ring-buffer.js';
+import {visitSegmentedVisible} from '../dist/ring-segments.js';
 
 const row=i=>({x:i%113===0?-0:i,y:i%19===0?null:i%71===0?-0:i%101-50,...(i%13===0?{}:{size:i%41===0?-0:i%31})});
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
@@ -207,4 +208,12 @@ test('segmented Bubble scans preserve invalid-prefix summaries and underflow vis
   for(const radius of [Number.MIN_VALUE,1e-100,1,1e100])
    assert.deepEqual(columnarBubbleVisibility(source,Math.sqrt(Number.MAX_VALUE),radius),columnarBubbleVisibility(fresh,Math.sqrt(Number.MAX_VALUE),radius));
  }
+});
+
+test('segmented traversal fails rather than looping on an impossible block extent',()=>{
+ const block={x:Float64Array.of(1),y:Float64Array.of(2),size:Float64Array.of(3)};
+ const invalid={capacity:1024,start:1,length:1024,shift:10,mask:1023,blocks:[block]};
+ assert.throws(()=>visitSegmentedVisible(invalid,0,1,()=>{throw Error('unexpected row');}),/Invalid segmented row extent/);
+ const negative={...invalid,start:2};
+ assert.throws(()=>visitSegmentedVisible(negative,0,1,()=>{}),/Invalid segmented row extent/);
 });
