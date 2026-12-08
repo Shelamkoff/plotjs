@@ -58,7 +58,7 @@ test('bounded and fragmented contour transitions, empty overlap and failures rem
     chart.update(next);compare(chart,config(expected));assert.deepEqual(old,buildScene(oldConfig));rows=expected;
    }
    if(kind==='area'){
-    const old=scene;ring.appendMany([{x:10000,y:3},{x:-1,y:2}]);assert.throws(()=>chart.update(config(ring.snapshot())),/nondecreasing/);assert.equal(scene,old);
+    const old=scene;ring.appendMany([{x:10000,y:3},{x:1,y:2}]);assert.throws(()=>chart.update(config(ring.snapshot())),/nondecreasing/);assert.equal(scene,old);
    }
   }finally{chart.destroy();}
  }
