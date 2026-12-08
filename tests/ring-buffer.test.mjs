@@ -106,3 +106,47 @@ test('lazy frames publish only the final ring window, including writes after sch
  assert.deepEqual(chart.getScene(),buildScene(expected));assert.deepEqual([...expected.series[0].data],[row(8),row(9),row(10)]);
  const committed=chart.getScene();b.append(row(11));assert.deepEqual(chart.getScene(),committed);chart.destroy();
 });
+
+test('owned columnar ingestion copies the retained suffix directly, including absent sizes and binary64 extremes',()=>{
+ const x=Float64Array.of(-0,Number.MIN_VALUE,Number.MAX_VALUE,-1,2,-0,4,5),
+  y=Float64Array.of(NaN,-0,Number.MIN_VALUE,1,NaN,Number.MAX_VALUE,-3,4),
+  size=Float64Array.of(1,NaN,-0,-4,Number.MIN_VALUE,Number.MAX_VALUE,0,7);
+ const withSize=new ColumnarData({x,y,size}),withoutSize=new ColumnarData({x,y});
+ const savedWith=[...withSize],savedWithout=[...withoutSize];
+ x.fill(99);y.fill(99);size.fill(99);
+ for(const capacity of [1,3,8,11])for(const offset of [0,1,capacity-1]){
+  const b=ring(capacity),initial=Array.from({length:offset},(_,i)=>({x:i,y:i,size:123}));
+  b.appendMany(initial);const before=b.snapshot();
+  const old=ColumnarData.prototype.at,original=globalThis.Float64Array;
+  let rowReads=0,staged=0;
+  try{
+   ColumnarData.prototype.at=function(){rowReads++;throw Error('Unexpected columnar materialization');};
+   globalThis.Float64Array=new Proxy(original,{construct(target,args){staged++;return Reflect.construct(target,args,target);}});
+   b.appendMany(withSize);
+   b.appendMany(withoutSize);
+  }finally{ColumnarData.prototype.at=old;globalThis.Float64Array=original;}
+  assert.equal(rowReads,0);assert.equal(staged,0);
+  assert.deepEqual([...b.snapshot()],[...initial,...savedWith,...savedWithout].slice(-capacity));
+  assert.deepEqual([...before],initial);
+  assert.deepEqual([...withSize],savedWith);assert.deepEqual([...withoutSize],savedWithout);
+ }
+});
+test('native columnar transfer preserves genuine ring snapshot provenance and exact wraparound',()=>{
+ const source=ring(9),target=ring(7);
+ source.appendMany(Array.from({length:17},(_,i)=>({x:i,y:i%3===0?null:i,size:i%2===0?0:undefined})));
+ const snapshot=source.snapshot(),rows=[...snapshot];
+ target.appendMany([row(-2),row(-1)]);target.appendMany(snapshot);
+ const committed=target.snapshot();
+ assert.deepEqual([...committed],rows.slice(-7));
+ target.appendMany(committed);source.clear();
+ assert.deepEqual([...target.snapshot()],rows.slice(-7));assert.deepEqual([...snapshot],rows);
+});
+test('unbranded columnar lookalikes retain row validation and atomic failure',()=>{
+ const b=ring(3);b.appendMany([row(0),row(1)]);const before=b.snapshot();
+ const genuine=columns([row(2),row(3),row(4),row(5)]);
+ let reads=0;
+ const proxy=new Proxy(genuine,{get(target,key){if(key==='length')return target.length;if(key==='at')return i=>{reads++;return i===0?{x:NaN,y:0}:target.at(i);};return Reflect.get(target,key);}});
+ assert.throws(()=>b.appendMany(proxy),RangeError);assert.equal(reads,1);assert.equal(b.snapshot(),before);
+ const fake=Object.create(ColumnarData.prototype,{length:{value:4},at:{value:i=>row(i+2)}});
+ b.appendMany(fake);assert.deepEqual([...b.snapshot()],[row(3),row(4),row(5)]);
+});

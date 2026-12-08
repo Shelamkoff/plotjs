@@ -1392,6 +1392,41 @@ const mutants=[
     "tests": ["canvas-raster-prefix.test.mjs"]
   },
   {
+    "id": "ring-columnar-brand",
+    "path": "src/data.ts",
+    "before": "if(!(#x in source)||source.#x.length!==count)return false;",
+    "after": "if(source.#x.length!==count)return false;",
+    "tests": ["ring-buffer.test.mjs"]
+  },
+  {
+    "id": "ring-columnar-suffix",
+    "path": "src/data.ts",
+    "before": "kept=Math.min(count,capacity),from=count-kept;",
+    "after": "kept=Math.min(count,capacity),from=0;",
+    "tests": ["ring-buffer.test.mjs"]
+  },
+  {
+    "id": "ring-columnar-wrap",
+    "path": "src/data.ts",
+    "before": "if(parts[1]!==undefined)destination.set(parts[1],0);",
+    "after": "if(parts[1]!==undefined&&Boolean(0))destination.set(parts[1],0);",
+    "tests": ["ring-buffer.test.mjs"]
+  },
+  {
+    "id": "ring-columnar-missing-size",
+    "path": "src/data.ts",
+    "before": "target.size.fill(NaN,next,next+first);",
+    "after": "target.size.fill(0,next,next+first);",
+    "tests": ["ring-buffer.test.mjs"]
+  },
+  {
+    "id": "ring-columnar-direct",
+    "path": "src/ring-buffer.ts",
+    "before": "data instanceof ColumnarData&&copyColumnarSuffixInto(data,",
+    "after": "data instanceof ColumnarData&&Boolean(0)&&copyColumnarSuffixInto(data,",
+    "tests": ["ring-buffer.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

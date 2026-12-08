@@ -32,11 +32,48 @@ export function copyColumnarWindow(columns:NumericColumns,start:number,length:nu
   }finally{copyWindows.delete(request);}
 }
 
+type RingColumns=Required<NumericColumns>;
+let copyOwnedSuffix:(source:ColumnarData,target:RingColumns,next:number,count:number)=>boolean;
+/** Internal: transfer a validated owned suffix into the ring's private
+ * columns. The friend function never returns or retains a source buffer.
+ * Non-branded lookalikes must use the ordinary validated row path. */
+export function copyColumnarSuffixInto(source:ColumnarData,target:RingColumns,next:number,count:number):boolean {
+  return copyOwnedSuffix(source,target,next,count);
+}
+
 /** Owned, read-only binary64 columns. Does not expose the backing buffers. */
 export class ColumnarData implements Iterable<DataPoint> {
   readonly #x:Float64Array;
   readonly #y:Float64Array;
   readonly #size:Float64Array|undefined;
+  static {
+    // Capture private storage without adding a public escape hatch or
+    // retaining a second ownership table. Only genuine instances qualify.
+    copyOwnedSuffix=(source,target,next,count)=>{
+      if(!(#x in source)||source.#x.length!==count)return false;
+      const capacity=target.x.length,kept=Math.min(count,capacity),from=count-kept;
+      if(target.y.length!==capacity||target.size.length!==capacity||
+        !Number.isInteger(next)||next<0||next>=capacity)return false;
+      const first=Math.min(kept,capacity-next);
+      // Prepare all bounded views before touching the destination. The
+      // source was validated at construction and owns disjoint storage.
+      const views=(column:Float64Array)=>[column.subarray(from,from+first),
+        first===kept?undefined:column.subarray(from+first,count)] as const;
+      const x=views(source.#x),y=views(source.#y),size=source.#size===undefined?undefined:views(source.#size);
+      function copy(destination:Float64Array,parts:readonly [Float64Array,Float64Array|undefined]):void {
+        destination.set(parts[0],next);
+        if(parts[1]!==undefined)destination.set(parts[1],0);
+      }
+      copy(target.x,x);copy(target.y,y);
+      if(size!==undefined)copy(target.size,size);
+      else{
+        // A missing size column must overwrite any prior size values.
+        target.size.fill(NaN,next,next+first);
+        if(first<kept)target.size.fill(NaN,0,kept-first);
+      }
+      return true;
+    };
+  }
   constructor(columns:NumericColumns){
     if(new.target!==ColumnarData)throw new TypeError('ColumnarData does not support subclassing');
     const {x,y,size}=columns;

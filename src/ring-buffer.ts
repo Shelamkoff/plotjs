@@ -1,4 +1,4 @@
-import {ColumnarData,copyColumnarWindow} from './data.js';
+import {ColumnarData,copyColumnarWindow,copyColumnarSuffixInto} from './data.js';
 import type {SeriesData} from './data.js';
 import type {DataPoint} from './series.js';
 import {RingSummaryCache} from './ring-summary.js';
@@ -82,7 +82,7 @@ export class RingBuffer {
       this.#write(x,y,size);this.#summaries?.invalidate(next,1);this.#advance(1);
     }finally{this.#busy=false;}
   }
-  /** Validate all rows, then atomically append the retained suffix. */
+  /** Append a validated owned columnar suffix, or validate every row before committing. */
   appendMany(data:SeriesData):void {
     this.#assertIdle();this.#busy=true;
     try{
@@ -91,18 +91,22 @@ export class RingBuffer {
       if(!Number.isSafeInteger(count)||count<0||count>0xffffffff)throw new RangeError('Invalid batch length');
       const kept=Math.min(count,this.capacity),from=count-kept;
       if(count===0)return;
-      const x=new Float64Array(kept),y=new Float64Array(kept),size=new Float64Array(kept);
-      for(let i=0;i<count;i++){
-        const [px,py,ps]=encode(data instanceof ColumnarData?data.at(i):data[i]);
-        if(i>=from){const j=i-from;x[j]=px;y[j]=py;size[j]=ps;}
+      const next=this.#next;
+      if(!(data instanceof ColumnarData&&copyColumnarSuffixInto(data,{x:this.#x,y:this.#y,size:this.#size},next,count))){
+        const x=new Float64Array(kept),y=new Float64Array(kept),size=new Float64Array(kept);
+        for(let i=0;i<count;i++){
+          const [px,py,ps]=encode(data instanceof ColumnarData?data.at(i):data[i]);
+          if(i>=from){const j=i-from;x[j]=px;y[j]=py;size[j]=ps;}
+        }
+        // Mutable rows and untrusted lookalikes retain exactly the
+        // existing validate-before-commit semantics.
+        const first=Math.min(kept,this.capacity-next);
+        function copy(target:Float64Array,source:Float64Array):void {
+          target.set(source.subarray(0,first),next);
+          if(first<kept)target.set(source.subarray(first),0);
+        }
+        copy(this.#x,x);copy(this.#y,y);copy(this.#size,size);
       }
-      // Commit only after validation; these bounded typed-array copies do not invoke input code.
-      const next=this.#next,first=Math.min(kept,this.capacity-next);
-      function copy(target:Float64Array,source:Float64Array):void {
-        target.set(source.subarray(0,first),next);
-        if(first<kept)target.set(source.subarray(first),0);
-      }
-      copy(this.#x,x);copy(this.#y,y);copy(this.#size,size);
       this.#next=(next+kept)%this.capacity;
       this.#length=Math.min(this.capacity,this.#length+kept);
       this.#summaries?.invalidate(next,kept);this.#advance(count);
