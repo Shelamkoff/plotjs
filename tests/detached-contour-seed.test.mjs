@@ -105,10 +105,12 @@ test('detached contour membership handles a formerly off-viewport vertex becomin
  assert.equal(grid.targets.geometryAt(0).kind,'circle');
  inspect(grid,f.built.scene.plot);compare(index,f.built.scene);compare(old,prior);
 });
-test('fragmented contours retain the live fallback and large detached contours invalidate on projection/epoch/churn changes',()=>{
+test('fragmented contours detach by ordinal shape and large seeds invalidate on projection/epoch/churn changes',()=>{
  const count=n*2,r=ringOf(count,i=>({x:50,y:i%2?null:50})),f=fixture(cfg(r.snapshot(),'line'));f.index();
  assert.equal(columnarSummary(r.snapshot()).runs,undefined);assert.equal(f.cached.stream.targets.length,n);
- const old=f.cached;r.appendMany([{x:50,y:50},{x:50,y:null}]);f.update(cfg(r.snapshot(),'line'));assert.equal(f.cached,old);
+ const old=f.cached;r.appendMany([{x:50,y:50},{x:50,y:null}]);f.update(cfg(r.snapshot(),'line'));
+ assert.ok(f.cached.seed);assert.equal(f.cached.seed.shapes,old.stream.contourShapes);
+ assert.equal(f.cached.seed.shapes.byteLength,Math.ceil(n/32)*4);
  const index=f.index();inspect(f.cached.stream,f.built.scene.plot);compare(index,f.built.scene);
  const ring=ringOf(n,()=>({x:50,y:50})),g=fixture(cfg(ring.snapshot(),'line'));g.index();const initial=ring.snapshot();
  ring.append({x:50,y:50});g.update(cfg(ring.snapshot(),'line'));assert.ok(g.cached.seed);
@@ -132,7 +134,7 @@ test('seeded large contour gaps, wraparound and skipped queries match complete p
  }
 });
 
-test('bounded contour seed advances into a fragmented window, then uses the live fallback',()=>{
+test('bounded contour seed advances into a fragmented window, then detaches by ordinal shape',()=>{
  const ring=ringOf(n,i=>({x:50,y:i%101===0?null:50,size:i}));
  const spec=()=>cfg(ring.snapshot(),'line',{}, {style:{radius:100}}),f=fixture(spec());
  f.index();assert.ok(columnarSummary(ring.snapshot()).runs);
@@ -140,6 +142,7 @@ test('bounded contour seed advances into a fragmented window, then uses the live
  ring.appendMany(Array.from({length:1024},(_,i)=>({x:50,y:i%2?null:50,size:n+i})));
  f.update(spec());assert.ok(f.cached.seed);assert.equal(columnarSummary(ring.snapshot()).runs,undefined);
  const index=f.index();inspect(f.cached.stream,f.built.scene.plot);compare(index,f.built.scene);
- const live=f.cached;ring.append({x:50,y:50});f.update(spec());assert.equal(f.cached,live);
+ const live=f.cached;assert.ok(live.stream.contourShapes);
+ ring.append({x:50,y:50});f.update(spec());assert.ok(f.cached.seed);assert.equal(f.cached.seed.shapes,live.stream.contourShapes);
  inspect((f.index(),f.cached.stream),f.built.scene.plot);compare(f.index(),f.built.scene);
 });

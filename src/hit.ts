@@ -12,6 +12,7 @@ import {DIRECTORY_BLOCK,buildBucketDirectory,refreshBucketDirectory,visitExpired
 import {DuplicateRunBuilder,createDuplicateSkipper,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
 import type {DuplicateRuns} from './hit-runs.js';
 import {DenseCells,DENSE_CELL_MIN,DENSE_CELL_MAX} from './hit-dense.js';
+import {ContourShapes} from './hit-contour.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
@@ -663,10 +664,11 @@ interface StreamGrid {
   readonly spill:Uint32Array;
   readonly duplicates:DuplicateRuns;
   readonly directory?:Uint32Array;
+  readonly contourShapes?:ContourShapes;
 }
 /** Detached memberships need no old source, range, geometry or query
- * closure. Contours additionally need bounded run metadata for the two
- * retained boundaries, which may change between a point and a disk. */
+ * closure. Contours need run metadata or a compact ordinal shape bitmap
+ * for retained boundaries that may change between a point and a disk. */
 interface DetachedMemberships {
   readonly position:SnapshotPosition;
   readonly length:number;
@@ -682,7 +684,8 @@ interface DetachedMemberships {
 }
 type DetachedStreamSeed=DetachedMemberships&(
   {readonly kind:'scatter'}|
-  {readonly kind:'line';readonly runs:readonly DataRun[];readonly singletonRadius:number}
+  {readonly kind:'line';readonly runs:readonly DataRun[];readonly singletonRadius:number}|
+  {readonly kind:'line';readonly shapes:ContourShapes}
 );
 interface IndexedGrid {readonly plot:PlotRect;readonly index:HitIndex;readonly stream?:StreamGrid;readonly seed?:never}
 interface SeedGrid {readonly plot:PlotRect;readonly seed:DetachedStreamSeed;readonly index?:never;readonly stream?:never}
@@ -698,8 +701,9 @@ function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
   const shared:DetachedMemberships={position,length:stream.targets.length,base:stream.base,n:stream.n,resolutionReference:stream.resolutionReference,memberships:stream.memberships,hasMultiCell:stream.hasMultiCell,bins:stream.bins,spill:stream.spill,duplicates:stream.duplicates,...(stream.directory?{directory:stream.directory}:{})};
   if(stream.kind==='scatter')return {plot,seed:{kind:'scatter',...shared}};
   const runs=columnarSummary(stream.source).runs;
-  // Fragmented contours have no bounded run proof. Keep their live seed.
-  if(runs===undefined)return undefined;
+  // Highly fragmented contours use a detached ordinal shape proof.
+  // Non-native/incompatible geometry without a proof keeps its live seed.
+  if(runs===undefined)return stream.contourShapes?{plot,seed:{kind:'line',...shared,shapes:stream.contourShapes}}:undefined;
   let singletonRadius=0;
   const singleton=runs.find(run=>run.end-run.start===1);
   if(singleton){
@@ -713,7 +717,13 @@ function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
 /** In a proven overlap, native original vertex coordinates are invariant.
  * Only their shape may change: a singleton is the original-radius disk,
  * otherwise the vertex is a point. Recover the old shape by source row. */
-function priorContourGeometry(seed:Extract<DetachedStreamSeed,{kind:'line'}>,row:number,after:HitGeometry):HitGeometry {
+function priorContourGeometry(seed:Extract<DetachedStreamSeed,{kind:'line'}>,row:number,ordinal:number,after:HitGeometry):HitGeometry {
+  if(after.kind!=='point'&&after.kind!=='circle')throw new Error('Invalid detached contour boundary');
+  if('shapes' in seed){
+    const singleton=seed.shapes.isSingleton(ordinal);
+    if(singleton)return after.kind==='circle'?after:{kind:'circle',x:after.x,y:after.y,radius:seed.shapes.singletonRadius!};
+    return after.kind==='point'?after:{kind:'point',x:after.x,y:after.y};
+  }
   const {runs}=seed;
   let lo=0,hi=runs.length;
   while(lo<hi){
@@ -721,7 +731,7 @@ function priorContourGeometry(seed:Extract<DetachedStreamSeed,{kind:'line'}>,row
     if(runs[mid]!.end<=row)lo=mid+1;else hi=mid;
   }
   const run=runs[lo];
-  if(!run||row<run.start||(after.kind!=='point'&&after.kind!=='circle'))throw new Error('Invalid detached contour boundary');
+  if(!run||row<run.start)throw new Error('Invalid detached contour boundary');
   const singleton=run.end-run.start===1;
   if(singleton)return after.kind==='circle'?after:{kind:'circle',x:after.x,y:after.y,radius:seed.singletonRadius};
   return after.kind==='point'?after:{kind:'point',x:after.x,y:after.y};
@@ -821,7 +831,8 @@ function coldStream(kind:StreamGrid['kind'],source:ColumnarData,targets:HitRange
   if(!chosen)return {plot,index:scanIndex(targets,plot)};
   const {n,measured,duplicates}=chosen,{bins,spill}=streamBucketsFromMeasurement(measured,n);
   const directory=targets.length>=DETACH_STREAM_MIN?buildBucketDirectory(bins):undefined;
-  const stream:StreamGrid={kind,source,targets,base:0,n,resolutionReference:ideal,memberships:measured.total,hasMultiCell:measured.hasMultiCell,bins,spill,duplicates:duplicates.finish(targets.length),...(directory?{directory}:{})};
+  const contourShapes=kind==='line'&&targets.length>=DETACH_STREAM_MIN&&columnarSummary(source).runs===undefined?ContourShapes.collect(targets):undefined;
+  const stream:StreamGrid={kind,source,targets,base:0,n,resolutionReference:ideal,memberships:measured.total,hasMultiCell:measured.hasMultiCell,bins,spill,duplicates:duplicates.finish(targets.length),...(directory?{directory}:{}),...(contourShapes?{contourShapes}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 /** One packed FIFO grid strategy for invariant disks and contour vertices.
@@ -846,7 +857,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     }else old=undefined;
   }else old=undefined;
   if(!old)return coldStream(kind,source,targets,plot,ideal,ideal,limit);
-  let bins:readonly (Uint32Array|undefined)[],spill:Uint32Array,duplicateRuns:DuplicateRuns,directory:Uint32Array|undefined;
+  let bins:readonly (Uint32Array|undefined)[],spill:Uint32Array,duplicateRuns:DuplicateRuns,directory:Uint32Array|undefined,contourShapes:ContourShapes|undefined;
   // Once true, conservatively retain the flag until a cold rebuild.
   // Expiration alone cannot introduce repeated cell memberships.
   let memberships=old.memberships,hasMultiCell=old.hasMultiCell;
@@ -880,7 +891,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
       function boundary(i:number):void {
         const after=targets.geometryAt(i);
         const before='position' in prior
-          ?priorContourGeometry(prior,offset+targets.rowAt(i),after)
+          ?priorContourGeometry(prior,'shapes' in prior?0:offset+targets.rowAt(i),removed+i,after)
           :prior.targets.geometryAt(removed+i);
         if(before.kind===after.kind)return;
         if(i===0)firstChanged=true;
@@ -944,8 +955,12 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
     }
     bins=writableBins??old.bins;
     if(dirty)directory=refreshBucketDirectory(old.directory,bins,dirty);
+    if(kind==='line'&&targets.length>=DETACH_STREAM_MIN&&columnarSummary(source).runs===undefined){
+      const priorShapes='position' in old?('shapes' in old?old.shapes:undefined):old.contourShapes;
+      contourShapes=priorShapes?priorShapes.advance(removed,retained,targets,firstChanged,lastChanged):ContourShapes.collect(targets);
+    }
   }
-  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,hasMultiCell,bins,spill,duplicates:duplicateRuns,...(directory?{directory}:{})};
+  const stream:StreamGrid={kind,source,targets,base,n,resolutionReference:old.resolutionReference,memberships,hasMultiCell,bins,spill,duplicates:duplicateRuns,...(directory?{directory}:{}),...(contourShapes?{contourShapes}:{})};
   return {plot,index:streamIndex(stream,plot),stream};
 }
 // Do not close over the transition's previous grid or temporary bucket editors.

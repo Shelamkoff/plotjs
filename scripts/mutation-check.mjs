@@ -936,6 +936,12 @@ const mutants=[
     "after": "range.rowRank!(row)",
     "tests": ["compact-hits.test.mjs"]
   },
+  {"id":"contour-shape-bit","path":"src/hit-contour.ts","before":"words[word]=words[word]!|bit;","after":"words[word]=words[word]!&~bit;","tests":["fragmented-contour-shapes.test.mjs"]},
+  {"id":"contour-shape-shift","path":"src/hit-contour.ts","before":"const low=this.#words[whole+i]??0;","after":"const low=this.#words[i]??0;","tests":["fragmented-contour-shapes.test.mjs"]},
+  {"id":"contour-shape-first-boundary","path":"src/hit-contour.ts","before":"if(firstChanged){","after":"if(firstChanged&&Boolean(0)){","tests":["fragmented-contour-shapes.test.mjs"]},
+  {"id":"contour-shape-last-boundary","path":"src/hit-contour.ts","before":"if(lastChanged&&(!firstChanged||retained>1)){","after":"if(lastChanged&&(!firstChanged||retained>1)&&Boolean(0)){","tests":["fragmented-contour-shapes.test.mjs"]},
+  {"id":"contour-shape-detach","path":"src/hit.ts","before":"if(runs===undefined)return stream.contourShapes?","after":"if(runs===undefined)return stream.contourShapes&&Boolean(0)?","tests":["fragmented-contour-shapes.test.mjs"]},
+  {"id":"contour-shape-ordinal","path":"src/hit.ts","before":"'shapes' in prior?0:offset+targets.rowAt(i),removed+i,after","after":"'shapes' in prior?0:offset+targets.rowAt(i),i,after","tests":["fragmented-contour-shapes.test.mjs"]},
   {"id":"stream-tail-singleton","path":"src/hit.ts","before":"if(!edit){edits.set(id,{tail:ordinal});return;}","after":"if(!edit){edits.set(id,{});return;}","tests":["stream-tail-membership.test.mjs"]},
   {"id":"stream-tail-promotion","path":"src/hit.ts","before":"else if(typeof tail==='number')edit.tail=[tail,ordinal];","after":"else if(typeof tail==='number')edit.tail=[ordinal];","tests":["stream-tail-membership.test.mjs"]},
   {"id":"stream-tail-single-copy","path":"src/hit.ts","before":"if(typeof tail==='number')next[out]=tail;","after":"if(typeof tail==='number')next[out]=0;","tests":["stream-tail-membership.test.mjs"]},

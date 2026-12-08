@@ -19,7 +19,7 @@ const memory=()=>{
  const {heapUsed,arrayBuffers,rss}=process.memoryUsage();
  return {heapMiB:heapUsed/2**20,arrayBufferMiB:arrayBuffers/2**20,rssMiB:rss/2**20};
 };
-const groups=['sources','frames','marks','coordinates','entries','streams','seeds','indices','ranges','masks','tables','buckets','buffers','directories','duplicates','caches'];
+const groups=['sources','frames','marks','coordinates','entries','streams','seeds','indices','ranges','masks','tables','buckets','buffers','directories','duplicates','contourShapes','caches'];
 function tracker(){
  const sets=Object.fromEntries(groups.map(name=>[name,{seen:new WeakSet(),refs:[]}]));
  function add(name,value){
@@ -38,11 +38,11 @@ function tracker(){
 }
 function gridObjects(value){
  const g=value?.stream??value?.seed;
- if(!g)return {entries:[],streams:[],seeds:[],indices:[],ranges:[],masks:[],tables:[],buckets:[],buffers:[],directories:[],duplicates:[]};
+ if(!g)return {entries:[],streams:[],seeds:[],indices:[],ranges:[],masks:[],tables:[],buckets:[],buffers:[],directories:[],duplicates:[],contourShapes:[]};
  const buckets=[...g.bins.filter(Boolean),g.spill],directories=g.directory?[g.directory]:[];
  return {entries:[value],streams:value.stream?[value.stream]:[],seeds:value.seed?[value.seed]:[],indices:value.index?[value.index]:[],
   ranges:g.targets?[g.targets]:[],masks:g.targets?.mask?[g.targets.mask]:[],tables:[g.bins],buckets,
-  buffers:[...buckets,...directories].map(array=>array.buffer),directories,duplicates:[g.duplicates,g.duplicates.ranges]};
+  buffers:[...buckets,...directories].map(array=>array.buffer),directories,duplicates:[g.duplicates,g.duplicates.ranges],contourShapes:[g.contourShapes??g.shapes].filter(Boolean)};
 }
 function frameObjects(scene){
  // Sample distinct first and last marks even for highly fragmented lines.
@@ -55,7 +55,7 @@ const cases=[
  {name:'bubble-large',kind:'bubble',capacity:80003,detached:true},
  {name:'bubble-sparse-small',kind:'bubble',capacity:20003,sparse:true,detached:false},
  {name:'line-bounded-large',kind:'line',capacity:80003,bounded:true,detached:true},
- {name:'line-fragmented-large',kind:'line',capacity:80003,detached:false}
+ {name:'line-fragmented-large',kind:'line',capacity:80003,detached:true}
 ];
 function start(config){
  const {kind,capacity,sparse,bounded}=config;
