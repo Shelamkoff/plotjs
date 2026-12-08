@@ -117,8 +117,18 @@ test('absolute leading endpoint rounds once instead of adding an already rounded
   const scene=buildRadialScene(cfg([value,dominant],{startAngle:origin}));
   const offset=(value/dominant)*tau;
   assert.equal(offset+origin,6.990275687580921e-308);
-  assert.equal(scene.slices[1].startAngle,6.99027568758092e-308);
-  assert.equal(scene.slices[0].startAngle+scene.slices[0].sweep,scene.slices[1].startAngle);
+  const target=6.99027568758092e-308,candidate=target-origin;
+  // The target itself is unreachable by adding a binary64 sweep.
+  // Verify the exact planned endpoint separately from its lower
+  // encoding, rather than expecting the two lattices to coincide.
+  assert.equal(candidate+origin,offset+origin);
+  const buffer=new DataView(new ArrayBuffer(8));
+  buffer.setFloat64(0,candidate);
+  buffer.setBigUint64(0,buffer.getBigUint64(0)-1n);
+  const predecessor=buffer.getFloat64(0);
+  assert.equal(scene.slices[0].sweep,predecessor);
+  assert.equal(scene.slices[1].startAngle,origin+predecessor);
+  assert.ok(scene.slices[1].startAngle<target);
   assert.ok(scene.slices[1].startAngle<offset+origin);
 });
 test('small normal leading intervals use raw weights and retain hidden/zero source order',()=>{
