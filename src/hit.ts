@@ -531,10 +531,27 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
   const right=plot.x+plot.width,bottom=plot.y+plot.height,cells=n*n;
   const cell=(value:number,start:number,span:number):number=>cellIndex(value,start,span,n);
   const hasMultiCell=packed?.hasMultiCell??ordinary!.hasMultiCell;
+  const replicated=packed!==undefined&&hasMultiCell&&targets.length>=DIRECT_SCAN_MIN&&
+    packed.ids.length>=DIRECT_SCAN_FACTOR*targets.length&&equalRuns.length===0;
   let visited:Uint32Array|undefined,stamp=0,dense:DenseCells|undefined;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
     if(!insidePlot(x,y,plot))return undefined;
+    const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height),center=cy*n+cx;
+    let probed=-1,probeDistance=0;
+    // At distance zero, the established grid admission rule needs only
+    // spill and the central cell. Probe their greatest paint ordinal
+    // before allocating query scratch or visiting earlier candidates.
+    if(replicated&&packed){
+      const ce=packed.offsets[center+1]!,se=packed.offsets[cells+1]!;
+      const centerTop=ce>packed.offsets[center]!?packed.ids[ce-1]!:-1;
+      const spillTop=se>packed.offsets[cells]!?packed.ids[se-1]!:-1;
+      probed=Math.max(centerTop,spillTop);
+      if(probed>=0){
+        probeDistance=distance(x,y,targets.geometryAt(probed));
+        if(probeDistance===0)return Object.freeze({...targets.at(probed),distance:0});
+      }
+    }
     let extent=queryWindowTolerance(tolerance);
     let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
@@ -552,7 +569,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     const skip=equalRuns.length?createDuplicateSkipper(equalRuns):undefined;
     function consider(i:number,dedup:boolean):void {
       if(dedup&&visited){if(visited[i]===stamp)return;visited[i]=stamp;}
-      const d=distance(x,y,targets.geometryAt(i));
+      const d=i===probed?probeDistance:distance(x,y,targets.geometryAt(i));
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}
     }
     // Buckets are in ascending draw order. Once a zero-distance target wins,
@@ -593,8 +610,8 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     // Remaining candidates need only beat or tie that distance. Reuse
     // the same padded admission window, including its rounded ties.
     scan(cells);
-    const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
-    scan(cy*n+cx);
+    scan(center);
+    if(nearest===0)return Object.freeze({...targets.at(best),distance:0});
     if(multipleCells&&nearest<tolerance){
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,right),plot.x,plot.width);
@@ -603,8 +620,8 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     // High replication can make a wide grid scan more expensive than
     // reading each source once. Keep narrow, zero-distance and duplicate
     // run queries on the existing path. The estimate reads metadata only.
-    if(packed&&dedupCells&&!skip&&nearest>0&&targets.length>=DIRECT_SCAN_MIN&&packed.ids.length>=DIRECT_SCAN_FACTOR*targets.length&&
-      preferDirectScan(targets.length,n,l,r,t,b,cy*n+cx,id=>packed.offsets[id+1]!-packed.offsets[id]!,dense?id=>dense!.get(id)!==undefined:undefined)){
+    if(packed&&replicated&&dedupCells&&nearest>0&&
+      preferDirectScan(targets.length,n,l,r,t,b,center,id=>packed.offsets[id+1]!-packed.offsets[id]!,dense?id=>dense!.get(id)!==undefined:undefined)){
       return scanTargets(targets,plot,right,bottom,x,y,nearest);
     }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(row*n+col);
@@ -891,10 +908,25 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
 // Do not close over the transition's previous grid or temporary bucket editors.
 function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
   const {base,n,bins,spill,targets}=stream,equalRuns=stream.duplicates.ranges;
+  const right=plot.x+plot.width,bottom=plot.y+plot.height;
+  const cell=(v:number,start:number,span:number)=>cellIndex(v,start,span,n);
+  const replicated=stream.hasMultiCell&&targets.length>=DIRECT_SCAN_MIN&&
+    stream.memberships>=DIRECT_SCAN_FACTOR*targets.length&&equalRuns.length===0;
   let dense:DenseCells|undefined;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
-    const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
+    const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height),center=cy*n+cx;
+    let probe=-1,probeDistance=0,probedGeometry:HitGeometry|undefined;
+    if(replicated){
+      const bucket=bins[center];
+      const centerTop=bucket?.[bucket.length-1]??-1,spillTop=spill[spill.length-1]??-1;
+      probe=Math.max(centerTop,spillTop);
+      if(probe>=base){
+        probedGeometry=targets.geometryAt(probe-base);
+        probeDistance=distance(x,y,probedGeometry);
+        if(probeDistance===0)return Object.freeze({...targets.at(probe-base),distance:0});
+      }
+    }
     let extent=queryWindowTolerance(tolerance);
     let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
@@ -906,7 +938,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     function consider(ordinal:number,mayRepeat:boolean):void {
       const dedup=mayRepeat&&dedupCells;
       if(dedup&&seen?.has(ordinal))return;
-      const i=ordinal-base,g=targets.geometryAt(i);
+      const i=ordinal-base,g=ordinal===probe?probedGeometry!:targets.geometryAt(i);
       // Disks and rectangles may occupy multiple buckets. A point cannot.
       // Deduplicate before repeated geometry reads; no full-length stamp array.
       if(dedup&&g.kind!=='point'){
@@ -915,7 +947,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
         // exact, and each target still has at most 64 memberships.
         seen??=new Set();if(seen.size<MAX_STREAM_QUERY_DEDUP)seen.add(ordinal);
       }
-      const d=distance(x,y,g);
+      const d=ordinal===probe?probeDistance:distance(x,y,g);
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}
     }
     function scan(bucket:Uint32Array|undefined,mayRepeat:boolean,cellId:number):void {
@@ -940,17 +972,17 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
       if(eligible&&count-1-j>=DENSE_CELL_MIN)(dense??=new DenseCells()).record(cellId,bucket,0,count,base,targets);
     }
     scan(spill,false,-1);
-    const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
-    scan(bins[cy*n+cx],true,cy*n+cx);
+    scan(bins[center],true,center);
+    if(nearest===0)return Object.freeze({...targets.at(best),distance:0});
     // Keep the same conservative broad-phase bound after improvement.
     if(nearest<tolerance&&multipleCells){
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
       t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
     }
-    if(dedupCells&&!skip&&nearest>0&&targets.length>=DIRECT_SCAN_MIN&&stream.memberships>=DIRECT_SCAN_FACTOR*targets.length&&
-      preferDirectScan(targets.length,n,l,r,t,b,cy*n+cx,id=>bins[id]?.length??0,dense?id=>dense!.get(id)!==undefined:undefined)){
-      return scanTargets(targets,plot,plot.x+plot.width,plot.y+plot.height,x,y,nearest);
+    if(replicated&&dedupCells&&nearest>0&&
+      preferDirectScan(targets.length,n,l,r,t,b,center,id=>bins[id]?.length??0,dense?id=>dense!.get(id)!==undefined:undefined)){
+      return scanTargets(targets,plot,right,bottom,x,y,nearest);
     }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true,row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});

@@ -1189,6 +1189,48 @@ const mutants=[
     "tests": ["grid-overlap-scan.test.mjs"]
   },
   {
+    "id": "overlap-zero-latest-packed",
+    "path": "src/hit.ts",
+    "before": "probed=Math.max(centerTop,spillTop);",
+    "after": "probed=spillTop>=0?spillTop:centerTop;",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-zero-latest-stream",
+    "path": "src/hit.ts",
+    "before": "probe=Math.max(centerTop,spillTop);",
+    "after": "probe=spillTop>=0?spillTop:centerTop;",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-zero-packed",
+    "path": "src/hit.ts",
+    "before": "if(probeDistance===0)return Object.freeze({...targets.at(probed),distance:0});",
+    "after": "if(probeDistance===0&&Boolean(0))return Object.freeze({...targets.at(probed),distance:0});",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-zero-stream",
+    "path": "src/hit.ts",
+    "before": "if(probeDistance===0)return Object.freeze({...targets.at(probe-base),distance:0});",
+    "after": "if(probeDistance===0&&Boolean(0))return Object.freeze({...targets.at(probe-base),distance:0});",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-probe-reuse-packed",
+    "path": "src/hit.ts",
+    "before": "const d=i===probed?probeDistance:distance(x,y,targets.geometryAt(i));",
+    "after": "const d=distance(x,y,targets.geometryAt(i));",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-probe-reuse-stream",
+    "path": "src/hit.ts",
+    "before": "const i=ordinal-base,g=ordinal===probe?probedGeometry!:targets.geometryAt(i);",
+    "after": "const i=ordinal-base,g=targets.geometryAt(i);",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

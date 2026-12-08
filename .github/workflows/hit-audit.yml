@@ -36,6 +36,7 @@ jobs:
       - run: node benchmarks/hit-dense.mjs
       - run: node benchmarks/hit-dense-shapes.mjs
       - run: node benchmarks/hit-overlap.mjs
+      - run: node benchmarks/hit-overlap.mjs 59bd7fc6375d07213f30ef8c63eca6b213168190
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,6 +56,8 @@ jobs:
           - 'dense-shape-dedup-ordinary dense-shape-dedup-stream'
           - 'overlap-scan-admission overlap-scan-refined overlap-scan-center'
           - 'overlap-scan-lazy-stamp overlap-scan-clipping'
+          - 'overlap-zero-latest-packed overlap-zero-latest-stream overlap-zero-packed'
+          - 'overlap-zero-stream overlap-probe-reuse-packed overlap-probe-reuse-stream'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

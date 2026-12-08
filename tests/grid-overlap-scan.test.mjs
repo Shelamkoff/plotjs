@@ -93,3 +93,66 @@ test('replicated FIFO fallback uses current logical rows and leaves earlier indi
  assert.equal(actual.result.source.point.x,actual.result.source.pointIndex+1);
  assert.deepEqual(old.index.hitTest(...q),previous);
 });
+
+test('latest central or spill zero hit avoids dedup scratch and earlier geometry reads',()=>{
+ const count=16384,queries=[[200,200,0],[200,200,1],[200,200,M]];
+ for(const newestSpill of [false,true]){
+  const raw=rangeOf(count,0,i=>{
+   if(i===count-1)return {kind:'point',x:250,y:250};
+   if(i===count-2)return {kind:'point',x:-1000,y:-1000};
+   if(i===count-3)return {kind:'circle',x:200,y:200,radius:newestSpill?100:6};
+   if(i===count-4)return {kind:'circle',x:200,y:200,radius:newestSpill?6:100};
+   return disk(i);
+  });
+  const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
+  const scan=indexTargets(raw,plot,0);
+  for(const mode of ['ordinary','stream']){
+   const reads=[],range={...raw,geometryAt(i){reads.push(i);return raw.geometryAt(i);}};
+   const stream=mode==='stream'?indexStream('scatter',source,range,plot):undefined,index=stream?.index??indexTargets(range,plot);
+   if(stream){assert.ok(stream.stream.memberships>=3*count);assert.ok(stream.stream.spill.length>0);}
+   for(const query of queries){
+    const expected=scan.hitTest(...query),actual=observeQuery(index,query,reads);
+    assert.equal(expected.source.pointIndex,count-3);assert.equal(expected.distance,0);
+    assert.deepEqual(actual.result,expected);
+    assert.deepEqual(actual.reads,[count-3]);assert.equal(actual.stamps+actual.sets,0);
+   }
+  }
+ }
+});
+test('positive latest probe is reused and cannot hide an earlier exact hit',()=>{
+ const count=16384,query=[200,200,6];
+ for(const newestSpill of [false,true]){
+  const raw=rangeOf(count,0,i=>{
+   if(i===count-1)return newestSpill?{kind:'circle',x:100,y:100,radius:100}:{kind:'circle',x:202,y:202,radius:1};
+   if(i===count-2)return {kind:'circle',x:200,y:200,radius:newestSpill?6:100};
+   return disk(i);
+  });
+  const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)}),expected=indexTargets(raw,plot,0).hitTest(...query);
+  assert.equal(expected.source.pointIndex,count-2);
+  for(const mode of ['ordinary','stream']){
+   const reads=[],range={...raw,geometryAt(i){reads.push(i);return raw.geometryAt(i);}};
+   const index=mode==='ordinary'?indexTargets(range,plot):indexStream('scatter',source,range,plot).index;
+   const actual=observeQuery(index,query,reads);
+   assert.deepEqual(actual.result,expected);
+   assert.equal(actual.reads.filter(i=>i===count-1).length,1);
+   assert.equal(actual.reads[0],count-1);
+  }
+ }
+});
+test('zero-hit probe rebases absolute FIFO ordinals and retains the old index',()=>{
+ const count=16384,ring=new RingBuffer(count),query=[200,200,M];
+ ring.appendMany(Array.from({length:count},(_,i)=>({x:i,y:0})));
+ const make=i=>i%2===0?{kind:'circle',x:200+(i%997)/100000,y:200+(i%991)/100000,radius:1+i%7}:{kind:'circle',x:200+(i%997)/100000,y:200+(i%991)/100000,radius:100};
+ // A majority of multi-cell ordinary disks is needed for the replicated lane.
+ const row=i=>i%11===0?make(i|1):{kind:'circle',x:200+(i%997)/100000,y:200+(i%991)/100000,radius:1+i%7};
+ const oldRange=rangeOf(count,0,row),old=indexStream('scatter',ring.snapshot(),oldRange,plot),previous=indexTargets(oldRange,plot,0).hitTest(...query);
+ assert.ok(old.stream.memberships>=3*count);
+ ring.append({x:count,y:0});
+ const nextRange=rangeOf(count,1,row),reads=[],range={...nextRange,geometryAt(i){reads.push(i);return nextRange.geometryAt(i);}};
+ const next=indexStream('scatter',ring.snapshot(),range,plot,old.stream),expected=indexTargets(nextRange,plot,0).hitTest(...query);
+ assert.equal(next.stream.base,1);
+ const actual=observeQuery(next.index,query,reads);
+ assert.deepEqual(actual.result,expected);assert.deepEqual(actual.reads,[count-1]);assert.equal(actual.stamps+actual.sets,0);
+ assert.equal(actual.result.source.point.x,count);
+ assert.deepEqual(old.index.hitTest(...query),previous);
+});

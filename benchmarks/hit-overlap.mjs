@@ -5,7 +5,9 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-const base='75f7b40b78832cdeb3213827d2e7f8cc4f2e9db1',root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-overlap-'));
+const base=process.argv[2]??'75f7b40b78832cdeb3213827d2e7f8cc4f2e9db1';
+assert.match(base,/^[0-9a-f]{40}$/,'Expected a full pinned baseline commit');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),temp=mkdtempSync(join(tmpdir(),'plotjs-overlap-'));
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
 function compileBaseline(){
  const files=git('ls-tree','-r','--name-only',base,'src').trim().split('\n').filter(p=>p.endsWith('.ts'));
@@ -46,7 +48,7 @@ try{
     assert.deepEqual(a.hitTest(...q),expected);assert.deepEqual(b.hitTest(...q),expected);
    }
    for(const [queryKind,queries] of [['wide',wide],['narrow',narrow]]){
-    const repeat=queryKind==='wide'?3:100;
+    const repeat=queryKind==='wide'?3:1000;
     const run=index=>{const t=performance.now();for(let i=0;i<repeat;i++)for(const q of queries)sink+=(index.hitTest(...q)?.source.pointIndex??-1)+1;return (performance.now()-t)/repeat;};
     const before=[],after=[],ratios=[];
     for(let j=0;j<7;j++){
