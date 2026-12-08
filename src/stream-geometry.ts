@@ -202,15 +202,14 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
       added=tail.count;firstTailRun=tail.firstRun;
     }else{
       // Fragmented snapshots still publish exact nonmissing totals.
-      // Count only the shortest of the disjoint expired/added intervals
-      // or the common retained window, then derive the other counts.
+      // In one FIFO epoch length never shrinks, so the appended tail
+      // cannot be shorter than the expired prefix. Count the smaller
+      // of the expired prefix and retained overlap; derive the rest.
       if(total!==oldSummary.visibleCount)return undefined;
       const tail=data.length-overlap.count,nextTotal=summary.visibleCount;
       let retained:number;
-      if(overlap.offset<=tail&&overlap.offset<=overlap.count){
+      if(overlap.offset<=overlap.count){
         retained=total-countColumnarVisibleRange(source,0,overlap.offset);
-      }else if(tail<=overlap.count){
-        retained=nextTotal-countColumnarVisibleRange(data,overlap.count,data.length);
       }else{
         retained=countColumnarVisibleRange(data,0,overlap.count);
       }
