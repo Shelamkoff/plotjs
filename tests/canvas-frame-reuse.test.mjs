@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ColumnarData,createRegistry,buildScene} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
+import {frameKey,equalKey,createRasterReuseProbe} from '../benchmarks/canvas-frame-reuse.mjs';
+
+const data=new ColumnarData({x:Float64Array.from({length:200},(_,i)=>i),y:Float64Array.from({length:200},(_,i)=>i%17)});
+const series={id:'a',kind:'scatter',data,style:{radius:2,fill:'red'}};
+const spec={width:400,height:240,xAxis:{domain:[0,200]},yAxis:{domain:[0,20]},series:[series]};
+const build=(s,old,registry=createRegistry())=>buildCachedScene(s,registry,old);
+test('experimental frame keys include all raster axes, geometry order, projection and theme dependencies',()=>{
+ const registry=createRegistry(),first=build(spec,undefined,registry);
+ const key=frameKey(first.scene,1);
+ assert.ok(key);
+ const equal=build({...spec,series:[{...series,label:'Legend changed'}]},first,registry);
+ assert.ok(equalKey(key,frameKey(equal.scene,1)));
+ assert.equal(equalKey(key,frameKey(first.scene,1.25)),false);
+ for(const next of [
+  {...spec,width:410},{...spec,height:250},{...spec,orientation:'horizontal'},
+  {...spec,theme:{background:'blue'}},{...spec,theme:{foreground:'blue'}},
+  {...spec,theme:{font:'14px monospace'}},{...spec,theme:{gridWidth:0}},
+  {...spec,xAxis:{...spec.xAxis,format:()=> 'different'}},
+  {...spec,xAxis:{...spec.xAxis,viewport:[40,100]}},
+  {...spec,hiddenIds:['a']},
+  {...spec,series:[{...series,style:{...series.style,radius:3}}]},
+ ]){
+  assert.equal(equalKey(key,frameKey(build(next,first,registry).scene,1)),false);
+ }
+ const pair={...spec,series:[series,{...series,id:'b',style:{fill:'blue'}}]};
+ const a=build(pair,undefined,registry),b=build({...pair,series:[...pair.series].reverse()},a,registry);
+ assert.equal(equalKey(frameKey(a.scene,1),frameKey(b.scene,1)),false);
+ const s=first.scene,tick=s.xTicks[0];
+ for(const replacement of [{...tick,labelVisible:false},{...tick,displayLabel:'short'},{...tick,labelPlacement:{x:1,y:2,rotation:45}}]){
+  const altered={...s,xTicks:[replacement,...s.xTicks.slice(1)]};
+  assert.equal(equalKey(key,frameKey(altered,1)),false);
+ }
+ const view=s.navigation.x,changedZoom={...s,navigation:{...s.navigation,x:{...view,fullDomain:[-1,201]}}};
+ assert.equal(equalKey(key,frameKey(changedZoom,1)),false);
+});
+test('experimental frame reuse refuses unproven geometry',()=>{
+ assert.equal(frameKey(buildScene(spec),1),undefined);
+ for(const candidate of [
+  {...spec,series:[{...series,data:[{x:1,y:2},{x:2,y:3}]}]},
+  {...spec,series:[{...series,kind:'bar'}]},
+  {...spec,series:[{...series,data:new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(2)})}]},
+ ]){
+  assert.equal(frameKey(build(candidate).scene,1),undefined);
+ }
+ assert.throws(()=>createRasterReuseProbe({},{}),/revision/);
+});

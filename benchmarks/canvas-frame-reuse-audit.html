@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas retained frame raster audit</title></head>
+<body data-status="pending"><pre id="result"></pre><script type="module">
+import {ColumnarData,createChartEngine} from '../dist/index.js';
+import {renderCanvas} from '../dist/canvas.js';
+import {createRasterReuseProbe} from './canvas-frame-reuse.mjs';
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
+const read=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+function diff(a,b){
+ assert(a.length===b.length,'Pixel length mismatch');
+ let pixels=0,maxDelta=0;
+ for(let i=0;i<a.length;i+=4){
+  let changed=false;
+  for(let j=0;j<4;j++){const d=Math.abs(a[i+j]-b[i+j]);changed||=d!==0;maxDelta=Math.max(maxDelta,d);}
+  pixels+=Number(changed);
+ }
+ return {changedPixels:pixels,maxDelta,exact:pixels===0};
+}
+function fixture(kind,ratio,alpha){
+ const target=document.createElement('canvas'),reference=document.createElement('canvas');
+ for(const canvas of [target,reference]){
+  canvas.style.color='rgb(170,40,20)';canvas.style.fontSize='12px';
+  canvas.getContext('2d',{alpha});document.body.append(canvas);
+ }
+ const n=20000,rows=offset=>new ColumnarData({x:Float64Array.from({length:n},(_,i)=>(i+offset)%n),y:Float64Array.from({length:n},(_,i)=>(i+offset)%101/100),size:Float64Array.from({length:n},(_,i)=>1+(i+offset)%30)});
+ const data=rows(0),series={id:'a',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,stroke:'currentColor',fill:'currentColor'}};
+ let spec={width:640,height:320,xAxis:{domain:[0,n]},yAxis:{domain:[0,1]},hitTesting:true,theme:{background:'rgba(244,239,231,.85)',font:'1em sans-serif'},series:[series]};
+ let revision=0,fail=false,updates=0;
+ const probe=createRasterReuseProbe(target,{revision:()=>revision,pixelRatio:ratio,draw(canvas,scene,ratio){renderCanvas(canvas,scene,ratio);if(fail)throw Error('host draw failure');}});
+ const chart=createChartEngine(spec,probe);
+ chart.on('update',()=>updates++);
+ const control=createChartEngine(spec,{render:s=>renderCanvas(reference,s,ratio),destroy(){}});
+ const results=[];
+ function verify(label,expectedReuse,mutate){
+  const before=probe.stats,previous=chart.getFrame(),priorUpdates=updates;
+  if(mutate)mutate();
+  chart.update(spec);control.update(spec);
+  const after=probe.stats;
+  assert(after.reuses-before.reuses===Number(expectedReuse),label+' unexpected reuse '+JSON.stringify({before,after}));
+  assert(after.draws-before.draws===Number(!expectedReuse),label+' unexpected full draw');
+  assert(chart.getFrame()!==previous&&updates===priorUpdates+1,label+' model or event not committed');
+  assert(chart.getHitTargetCount()===control.getHitTargetCount(),label+' source count mismatch');
+  const p=chart.getFrame().plot,query=[p.x+p.width*.5,p.y+p.height*.5,6];
+  assert(JSON.stringify(chart.hitTest(...query))===JSON.stringify(control.hitTest(...query)),label+' hit mismatch');
+  const actual=read(target),expected=read(reference),parity=diff(actual,expected);
+  // Cross-surface comparisons can differ for browser reasons. Always
+  // repeat the reference to disclose any unstable control.
+  control.update(spec);
+  const stable=diff(expected,read(reference));
+  results.push({label,expectedReuse,...parity,referenceStable:stable.exact,referenceChangedPixels:stable.changedPixels});
+ }
+ try{
+  verify('identical spec',true);
+  verify('legend only',true,()=>{spec={...spec,series:[{...spec.series[0],label:'new legend'}]};});
+  const old=read(target);
+  verify('CSS currentColor',false,()=>{for(const canvas of [target,reference])canvas.style.color='rgb(20,40,170)';});
+  assert(!diff(old,read(target)).exact,'CSS color witness did not change pixels');
+  verify('CSS relative font',false,()=>{for(const canvas of [target,reference])canvas.style.fontSize='18px';});
+  verify('theme paint',false,()=>{spec={...spec,theme:{...spec.theme,background:'rgba(100,140,200,.55)'}};});
+  verify('font expression',false,()=>{spec={...spec,theme:{...spec.theme,font:'15px monospace'}};});
+  verify('external font/style revision',false,()=>{revision++;});
+  verify('font loading event',false,()=>{document.fonts.dispatchEvent(new Event('loadingdone'));});
+  verify('axis label',false,()=>{spec={...spec,xAxis:{...spec.xAxis,format:v=>'X'+v}};});
+  verify('viewport',false,()=>{spec={...spec,xAxis:{...spec.xAxis,viewport:[n/4,n/2]}};});
+  verify('resize',false,()=>{spec={...spec,width:700};});
+  verify('new immutable geometry',false,()=>{spec={...spec,series:[{...spec.series[0],data:rows(1)}]};});
+  verify('context restored event',false,()=>{target.dispatchEvent(new Event('contextrestored'));});
+  verify('external backing resize',false,()=>{target.width+=1;});
+  verify('hide series',false,()=>{spec={...spec,hiddenIds:['a']};});
+  verify('show series',false,()=>{spec={...spec,hiddenIds:[]};});
+  verify('identical after invalidations',true);
+  // The target may be reset to the SAME width without changing any
+  // inspectable size. Explicit invalidation is required by the owner.
+  const beforeReset=read(target);target.width=target.width;
+  const externalResetDetected=!diff(beforeReset,read(target)).exact;
+  assert(externalResetDetected,'Expected external reset to clear bitmap');
+  verify('explicit backing invalidation',false,()=>probe.invalidate());
+  // A throwing renderer must not leave the old certificate alive.
+  const previous=chart.getFrame();
+  revision++;fail=true;
+  let threw=false;
+  try{chart.update(spec);}catch(e){threw=e.message==='host draw failure';}
+  finally{fail=false;}
+  assert(threw&&chart.getFrame()===previous,'Failed renderer committed model');
+  verify('failed draw retry',false);
+  verify('identical after retry',true);
+  // Isolate retained-frame latency with exactly the same immediate-mode
+  // renderer and model on both sides. No Path2D vs immediate comparison.
+  const a=[],b=[];
+  for(let i=0;i<9;i++){
+   const time=(chart,canvas)=>{const t=performance.now();chart.update(spec);canvas.getContext('2d').getImageData(0,0,1,1);return performance.now()-t;};
+   let x,y;
+   if(i%2){y=time(chart,target);x=time(control,reference);}else{x=time(control,reference);y=time(chart,target);}
+   if(i>=2){a.push(x);b.push(y);}
+  }
+  return {kind,ratio,alpha,count:n,results,stats:probe.stats,baselineMs:stats(a),reusedMs:stats(b),externalResetDetected,immediateModeBoth:true};
+ }finally{chart.destroy();control.destroy();target.remove();reference.remove();}
+}
+try{
+ const cases=[];
+ for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha] of [[1,true],[1.25,false]])cases.push(fixture(kind,ratio,alpha));
+ const rows=cases.flatMap(c=>c.results),stable=rows.filter(r=>r.referenceStable),mismatches=stable.filter(r=>!r.exact);
+ document.querySelector('#result').textContent=JSON.stringify({cases,summary:{cases:cases.length,comparisons:rows.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:rows.length-stable.length,maxChangedPixels:Math.max(0,...mismatches.map(r=>r.changedPixels)),maxReferenceChangedPixels:Math.max(0,...rows.map(r=>r.referenceChangedPixels))}});
+ document.body.dataset.status='pass';
+}catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
+</script></body></html>
