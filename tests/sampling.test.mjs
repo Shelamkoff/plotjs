@@ -379,3 +379,28 @@ test('cancelled LTTB products on an established lattice require no explicit BigI
   assert.equal(conversions,0);
  }finally{globalThis.BigInt=original;}
 });
+
+test('single-segment sampling returns tightly sized owned indices without a boxed collector',()=>{
+ const rows=Array.from({length:12},(_,x)=>({x,y:1}));
+ const columns=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y)});
+ const original=Uint32Array.from;let calls=0;
+ Uint32Array.from=function(...args){calls++;return original.apply(this,args);};
+ try{
+  for(const data of [rows,columns])for(const [algorithm,budget,expected] of [
+   ['min-max',6,[0,1,6,11]],['lttb',4,[0,1,6,11]],
+   ['lttb',12,rows.map((_,i)=>i)],['min-max',20,rows.map((_,i)=>i)]
+  ]){
+   const options=opts(algorithm,budget),a=sampleIndices(data,options),b=sampleIndices(data,options);
+   assert.deepEqual([...a],expected);assert.equal(a.byteOffset,0);assert.equal(a.byteLength,a.buffer.byteLength);
+   assert.notEqual(a.buffer,b.buffer);a[0]=99;assert.equal(b[0],0);
+  }
+  assert.equal(calls,0,'single segments must not copy through a boxed collector');
+ }finally{Uint32Array.from=original;}
+});
+test('sampling never discards earlier or later segments when a run touches a source boundary',()=>{
+ for(const ys of [[null,null,1,2,3,4,5],[1,2,3,4,5,null,null],[null,1,null,2,null,3,null],[null,null,null],[],[1]]){
+  const rows=ys.map((y,x)=>({x,y})),columns=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
+  const expected=ys.flatMap((y,i)=>y===null&&i>0&&ys[i-1]===null?[]:[i]);
+  for(const d of [rows,columns])for(const a of ['min-max','lttb'])assert.deepEqual([...sampleIndices(d,opts(a,12))],expected);
+ }
+});

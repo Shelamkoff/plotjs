@@ -818,6 +818,34 @@ const mutants=[
     "tests": ["sampling.test.mjs"]
   },
   {
+    "id": "sampling-single-output",
+    "path": "src/sampling.ts",
+    "before": "if(start===0&&i===data.length){",
+    "after": "if(start===0&&i===data.length&&Number.isNaN(i)){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-output-trim",
+    "path": "src/sampling.ts",
+    "before": "indices.byteLength===indices.buffer.byteLength?indices:indices.slice()",
+    "after": "indices",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-output-start",
+    "path": "src/sampling.ts",
+    "before": "if(start===0&&i===data.length){",
+    "after": "if(i===data.length){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-output-end",
+    "path": "src/sampling.ts",
+    "before": "if(start===0&&i===data.length){",
+    "after": "if(start===0){",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

@@ -117,6 +117,14 @@ export function sampleIndices(data:SeriesData,options:SamplingOptions):Uint32Arr
     }else{
       while(i<data.length&&yAt(data,i)!==null)i++;
       const indices=sampleSegment(data,start,i,options);
+      // A single segment already owns its sampled indices. Retain the
+      // public tightly sized buffer contract (min-max may return a view).
+      if(start===0&&i===data.length){
+        if(indices)return indices.byteLength===indices.buffer.byteLength?indices:indices.slice();
+        const result=new Uint32Array(i);
+        for(let j=0;j<i;j++)result[j]=j;
+        return result;
+      }
       if(indices)for(const index of indices)selected.push(index);
       else for(let j=start;j<i;j++)selected.push(j);
     }
