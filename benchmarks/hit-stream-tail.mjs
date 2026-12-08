@@ -27,7 +27,7 @@ try{
  const priorScene=await import(pathToFileURL(join(temp,'dist/scene.js')).href);
  const priorHit=await import(pathToFileURL(join(temp,'dist/hit.js')).href);
  for(const capacity of [10000,100000])for(const kind of ['scatter','bar','line'])for(const batch of [1,16,128]){
-  const row=i=>({x:(i*17%997)/10,y:i%19===0||kind==='line'&&i%11<3?null:(i*31%991)/10});
+  const row=i=>({x:(i*17%997)/10,y:i%19===18||kind==='line'&&i%11>=8?null:(i*31%991)/10});
   const cfg=data=>({width:800,height:450,xAxis:{domain:[0,100],viewport:[15,85]},yAxis:{domain:[0,100],viewport:[15,85]},hitTesting:true,series:[{id:'a',kind,data,style:{radius:3,barWidth:12}}]});
   function setup(api,build,index){
    const ring=new api.RingBuffer(capacity,{snapshotStorage:'segmented'}),registry=api.createRegistry();

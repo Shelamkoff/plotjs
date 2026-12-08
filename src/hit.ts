@@ -798,7 +798,7 @@ function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Arr
   let length=(previous?.length??0)-first+tailLength;
   if(boundaries)for(const change of boundaries)length+=change.add?1:-1;
   if(length<0)throw new Error('Invalid streaming bucket edit');
-  if(length===0)return undefined;
+  if(length===0&&!boundaries?.length)return undefined;
   const next=new Uint32Array(length);
   let from=first,out=0;
   if(boundaries)for(const {ordinal,add} of boundaries){
@@ -811,7 +811,7 @@ function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Arr
   if(previous&&from<previous.length){next.set(from===0?previous:previous.subarray(from),out);out+=previous.length-from;}
   if(typeof tail==='number')next[out]=tail;
   else if(tailLength)next.set(tail!,out);
-  return next;
+  return length?next:undefined;
 }
 /** Cold construction can choose a lower resolution without dropping any
  * hits. A coarsened stream retains its reference resolution separately so
