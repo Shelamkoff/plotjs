@@ -190,3 +190,13 @@ test('composed immutable bar admission follows the actual geometry cache certifi
   chart.destroy();
  }
 });
+
+test('standalone empty scenes never acquire cached-builder raster admission',()=>{
+ const cfg={...spec,series:[]};
+ const standalone=buildScene(cfg),cached=buildCachedScene(cfg,createRegistry()).scene;
+ assert.equal(standalone.marks.length,0);assert.equal(cached.marks.length,0);
+ assert.equal(hasRasterSceneReuse(standalone),false);
+ assert.equal(rasterFrameKey(standalone,1),undefined);
+ assert.equal(hasRasterSceneReuse(cached),true);
+ assert.ok(rasterFrameKey(cached,1));
+});

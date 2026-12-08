@@ -39,6 +39,9 @@ try{
  assert.deepEqual(errors,[]);assert.equal(result.status,'pass',result.text);
  const data=JSON.parse(result.text);
  assert.equal(data.cases.length,6);
+ assert.equal(data.mixed.length,4);
+ assert.ok(data.mixed.every(c=>c.exact&&c.checks.length===7));
+ console.log('PLOTJS_RASTER_MIXED '+JSON.stringify({browser:name,cases:data.mixed.length,comparisons:data.mixed.reduce((n,c)=>n+c.checks.length,0),exact:true}));
  assert.equal(data.summary.exact+data.summary.nonexact+data.summary.inconclusive,data.summary.comparisons);
  for(const row of data.cases)console.log('PLOTJS_RASTER_REUSE_CASE '+JSON.stringify(row));
  assert.equal(data.font.actualFontLoaded,true);

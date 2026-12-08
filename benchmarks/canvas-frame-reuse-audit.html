@@ -118,6 +118,41 @@ function fixture(kind,ratio,alpha){
  }finally{chart.destroy();control.destroy();target.remove();reference.remove();}
 }
  
+
+function mixedFixture(orientation,cachePaths){
+ const target=document.createElement('canvas'),reference=document.createElement('canvas');
+ document.body.append(target,reference);
+ const n=4096,columns=(xs,ys)=>new ColumnarData({x:Float64Array.from(xs),y:Float64Array.from(ys)});
+ const signal={id:'signal',kind:'scatter',data:columns(Array.from({length:n},(_,i)=>i),Array.from({length:n},(_,i)=>1+i%23)),style:{radius:2,fill:'rgba(30,90,170,.35)'}};
+ const bars={id:'bars',kind:'bar',data:columns([n*.25,n*.5,n*.75],[12,16,10]),style:{barWidth:12,fill:'rgba(240,175,82,.35)'}};
+ const cursor={id:'cursor',kind:'scatter',data:columns([n*.5],[12]),style:{radius:7,fill:'rgba(200,40,90,.5)'}};
+ let spec={width:401,height:241,orientation,hitTesting:true,xAxis:{domain:[0,n]},yAxis:{domain:[0,24]},theme:{background:'rgba(244,239,231,.55)'},series:[signal,bars,cursor]};
+ const options={pixelRatio:1.25,cachePaths};
+ const probe=trackedChart(target,spec,{...options,rasterRevision:()=>0}),chart=probe.chart;
+ const control=createChart(reference,spec,options),checks=[];
+ function verify(label,reuse,mutate){
+  if(mutate)mutate();
+  const prior=probe.stats;
+  chart.update(spec);control.update(spec);
+  assert(probe.stats.reuses-prior.reuses===Number(reuse),label+' wrong reuse');
+  assert(probe.stats.draws-prior.draws===Number(!reuse),label+' wrong draw');
+  assert(chart.getHitTargetCount()===control.getHitTargetCount(),label+' source count');
+  const actual=read(target),expected=read(reference),parity=diff(actual,expected);
+  assert(parity.exact,label+' changed '+parity.changedPixels+' pixels');
+  checks.push({label,reuse,...parity});
+ }
+ try{
+  verify('mixed unchanged',true);
+  verify('cursor changes',false,()=>{spec={...spec,series:[signal,bars,{...cursor,data:columns([n*.5+30],[14])}]};});
+  verify('new cursor unchanged',true);
+  verify('bar hidden',false,()=>{spec={...spec,hiddenIds:['bars']};});
+  verify('bar hidden unchanged',true);
+  verify('reordered marks',false,()=>{spec={...spec,hiddenIds:[],series:[bars,signal,cursor]};});
+  verify('reordered unchanged',true);
+  return {orientation,cachePaths,checks,exact:checks.every(x=>x.exact)};
+ }finally{chart.destroy();control.destroy();target.remove();reference.remove();}
+}
+
 async function fontFixture(){
  const target=document.createElement('canvas'),reference=document.createElement('canvas');
  document.body.append(target,reference);
@@ -159,8 +194,10 @@ try{
  const cases=[];
  for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha] of [[1,true],[1.25,false]])cases.push(fixture(kind,ratio,alpha));
  const rows=cases.flatMap(c=>c.results),stable=rows.filter(r=>r.referenceStable),mismatches=stable.filter(r=>!r.exact);
+ const mixed=[];
+ for(const orientation of ['vertical','horizontal'])for(const cachePaths of [false,true])mixed.push(mixedFixture(orientation,cachePaths));
  const font=await fontFixture();
- document.querySelector('#result').textContent=JSON.stringify({cases,font,summary:{cases:cases.length,comparisons:rows.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:rows.length-stable.length,maxChangedPixels:Math.max(0,...mismatches.map(r=>r.changedPixels)),maxReferenceChangedPixels:Math.max(0,...rows.map(r=>r.referenceChangedPixels))}});
+ document.querySelector('#result').textContent=JSON.stringify({cases,mixed,font,summary:{cases:cases.length,comparisons:rows.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:rows.length-stable.length,maxChangedPixels:Math.max(0,...mismatches.map(r=>r.changedPixels)),maxReferenceChangedPixels:Math.max(0,...rows.map(r=>r.referenceChangedPixels))}});
  document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
 </script></body></html>
