@@ -359,7 +359,7 @@ const mutants=[
     "id": "radial-shared-boundary",
     "path": "src/radial.ts",
     "before": "const start=boundary;",
-    "after": "const start=boundary+(startAngle+previous-boundary);",
+    "after": "const start=boundary+(planned-boundary);",
     "tests": ["radial-boundaries.test.mjs"]
   },
   {
@@ -382,20 +382,6 @@ const mutants=[
     "before": "return bits.getFloat64(0);",
     "after": "return sweep-Math.max(Number.MIN_VALUE,sweep*2**-53);",
     "tests": ["radial-boundaries.test.mjs"]
-  },
-  {
-    "id": "radial-prefix-double-rounding",
-    "path": "src/radial.ts",
-    "before": "if(normalized<tinyPrefixLimit){offset=angle;exactTarget=absolute;}",
-    "after": "if(normalized<tinyPrefixLimit){offset=angle===0?0:(normalized/total)*TAU;exactTarget=startAngle+offset+(absolute===0?0:0);}",
-    "tests": ["radial-prefix.test.mjs"]
-  },
-  {
-    "id": "radial-prefix-handoff",
-    "path": "src/radial.ts",
-    "before": "offset=(running.add(normalized)/total)*TAU;",
-    "after": "offset=(running.add(weight)/total)*TAU;",
-    "tests": ["radial-prefix.test.mjs"]
   },
   {
     "id": "radial-index-upper-bound",
@@ -587,40 +573,41 @@ const mutants=[
     "tests": ["radial-layout-precision.test.mjs"]
   },
   {
-    "id": "radial-tail-admission",
+    "id": "radial-exact-admission",
     "path": "src/radial.ts",
-    "before": "if(index!==lastPositive&&end>=tailLimit)tail=createExactRadialTail(data,index,startAngle,TAU);",
-    "after": "if(index!==lastPositive&&end>tailLimit+TAU)tail=createExactRadialTail(data,index,startAngle,TAU);",
-    "tests": ["radial-tail.test.mjs"]
+    "before": "const exact=max>0&&min/max<=total*2**-39?createExactRadialBoundaries(data,startAngle,TAU):undefined;",
+    "after": "const exact=max>0&&min/max<=total*0-1?createExactRadialBoundaries(data,startAngle,TAU):undefined;",
+    "tests": ["radial-prefix.test.mjs","radial-tail.test.mjs"]
   },
   {
-    "id": "radial-tail-raw-prefix",
+    "id": "radial-exact-raw-total",
     "path": "src/affine-fallback.ts",
-    "before": "const total=add(prefix,parts[1]),base=multiply(decode(origin),total),angle=decode(turn);",
-    "after": "const total=add(prefix,parts[1]),base=multiply(decode(origin),total),angle=decode(turn);prefix=ZERO;",
-    "tests": ["radial-tail.test.mjs"]
+    "before": "total=add(total,decode(row.value));",
+    "after": "total=add(total,decode(row.value<2**-1000?0:row.value));",
+    "tests": ["radial-prefix.test.mjs"]
   },
   {
-    "id": "radial-tail-absolute-rounding",
+    "id": "radial-exact-absolute-rounding",
     "path": "src/affine-fallback.ts",
     "before": "return roundQuotient(numerator.n,total.n,numerator.e-total.e);",
     "after": "return origin+roundQuotient(multiply(angle,prefix).n,total.n,multiply(angle,prefix).e-total.e)+(numerator.n===0n?0:0);",
+    "tests": ["radial-prefix.test.mjs","radial-tail.test.mjs"]
+  },
+  {
+    "id": "radial-exact-prefix",
+    "path": "src/affine-fallback.ts",
+    "before": "prefix=add(prefix,decode(value));",
+    "after": "prefix=add({n:prefix.n-prefix.n,e:prefix.e},decode(value));",
     "tests": ["radial-tail.test.mjs"]
   },
   {
-    "id": "radial-leading-raw-total",
+    "id": "radial-exact-hidden-weight",
     "path": "src/affine-fallback.ts",
-    "before": "denominator=radialWeightParts(data,0)[1],angle=decode(turn)",
-    "after": "denominator=radialWeightParts(data.map(row=>({value:row.value,visible:row.visible&&row.value===max})),0)[1],angle=decode(turn)",
-    "tests": ["radial-prefix.test.mjs"]
-  },
-  {
-    "id": "radial-leading-absolute-rounding",
-    "path": "src/affine-fallback.ts",
-    "before": "origin===0?offset:roundQuotient(absolute.n,denominator.n,absolute.e-denominator.e)",
-    "after": "origin+offset+(absolute.n===0n?0:0)",
-    "tests": ["radial-prefix.test.mjs"]
+    "before": "if(!row.visible||row.value===0)continue;",
+    "after": "if(row.value===0)continue;",
+    "tests": ["radial-tail.test.mjs"]
   }
+
 ];
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const ids=process.argv.slice(2);

@@ -71,16 +71,17 @@ test('exact leading prefix handles the raw total, hidden rows and nonzero angula
     assert.equal(s.hitTargets.filter(h=>h.geometry.sweep===tau).length,s.marks.length===1?1:0);
   }
 });
-test('leaving the exact leading range seeds the ordinary accumulator with the whole prefix',()=>{
-  const a=2**-42,values=[a,a,2*a,4*a,2*a,1],total=1+10*a;
-  const s=buildRadialScene(cfg(values));
-  // The fourth row crosses the normalized 2^-40 gate; the fifth is
-  // an ordinary nonfinal row and must include the complete prefix.
-  for(const [i,weight] of [8*a,10*a].entries()){
-    const slice=s.slices[i+3];
-    assert.equal(slice.startAngle+slice.sweep,(weight/total)*tau);
+test('exact arithmetic remains active after the former leading handoff threshold',async()=>{
+  const {createExactRadialBoundaries}=await import('../dist/affine-fallback.js');
+  const a=2**-42,values=[a,a,2*a,4*a,2*a,1],spec=cfg(values),scene=buildRadialScene(spec);
+  // Whole-scene exact arithmetic no longer hands off to an ordinary
+  // accumulator halfway through this skewed input. The independent
+  // full-scene Fraction oracle separately validates the kernel.
+  const next=createExactRadialBoundaries(spec.data.map(d=>({...d,visible:true})),0,tau);
+  for(const [i,value] of values.entries()){
+    const slice=scene.slices[i],target=next(value);
+    assert.equal(slice.startAngle+slice.sweep,target);
   }
-  assert.equal(s.slices[5].startAngle,(10*a/total)*tau);
 });
 test('ordinary radial weights and provenance remain stable across hidden updates',()=>{
   const s=cfg([1,1,1,1],{kind:'pie'});

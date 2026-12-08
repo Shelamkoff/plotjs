@@ -7,7 +7,7 @@ import { nonempty, resolveTheme } from './theme.js';
 import { radialHit } from './hit.js';
 import type { HitTarget } from './hit.js';
 import {resolveHiddenIds} from './visibility.js';
-import {createExactRadialPrefix,createExactRadialTail,exactFittingRadius,sumResidual} from './affine-fallback.js';
+import {createExactRadialBoundaries,exactFittingRadius,sumResidual} from './affine-fallback.js';
 
 import {TAU} from './radial-angle.js';
 export interface RadialDatum {readonly id:string;readonly value:number;readonly label?:string;readonly color?:string}
@@ -72,7 +72,7 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
   if(!Array.isArray(spec.data))throw new TypeError('Expected radial data array');
   const hidden=resolveHiddenIds(spec.hiddenIds,spec.data);
   const ids=new Set<string>(),data: {id:string;label:string;color:string;value:number;visible:boolean}[]=[];
-  let max=0,lastPositive=-1;
+  let max=0,min=Infinity,lastPositive=-1;
   for(const [index,d] of spec.data.entries()){
     const id=nonempty(d.id),label=d.label??id,color=nonempty(d.color??theme.palette[index%theme.palette.length]!);
     if(ids.has(id))throw new TypeError('Duplicate radial datum ID: '+id);
@@ -80,58 +80,30 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     if(typeof label!=='string')throw new TypeError('Radial label must be a string');
     if(!Number.isFinite(d.value)||d.value<0)throw new RangeError('Radial value must be finite and nonnegative');
     const visible=!hidden.has(id);
-    if(visible&&d.value>0){max=Math.max(max,d.value);lastPositive=index;}
+    if(visible&&d.value>0){max=Math.max(max,d.value);min=Math.min(min,d.value);lastPositive=index;}
     data.push({id,label,color,value:d.value===0?0:d.value,visible});
   }
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
   const running=accumulator(),slices:RadialSlice[]=[],marks:Mark[]=[],hitTargets=spec.hitTesting?[] as HitTarget[]:undefined;
-  // Treat very small leading fractions symmetrically with the exact
-  // closing tail. Ordinary leading weights skip the extra raw-total pass.
-  // The normalized threshold only selects the exceptional path; its
-  // denominator and absolute boundaries use the original raw weights.
-  const tinyPrefixLimit=total*2**-40;
-  let leading=true,prefix:ReturnType<typeof createExactRadialPrefix>|undefined;
-  const closingAngle=startAngle+TAU,tailLimit=TAU*(1-2**-40);
-  let tail:ReturnType<typeof createExactRadialTail>|undefined;
+  // A small fraction can occur anywhere in the draw order. Select
+  // one arithmetic mode for the entire scene before emitting marks:
+  // a late handoff cannot repair an already rounded earlier boundary.
+  // The conservative 2^-39 gate includes the former 2^-40 leading
+  // and closing ranges with ample room for normalization rounding.
+  const exact=max>0&&min/max<=total*2**-39?createExactRadialBoundaries(data,startAngle,TAU):undefined;
+  const closingAngle=startAngle+TAU;
   let previous=0,boundary=startAngle,planned=startAngle;
   for(const [index,d] of data.entries()){
     let end=previous,target=planned,advance=false,final=false;
     if(d.visible&&d.value>0){
-      if(tail===undefined){
-        const weight=d.value/max;
-        let offset:number,exactTarget:number|undefined;
-        if(leading&&(prefix!==undefined||weight<tinyPrefixLimit)){
-          prefix??=createExactRadialPrefix(data,max,startAngle,TAU);
-          const [normalized,angle,absolute]=prefix(d.value);
-          if(normalized<tinyPrefixLimit){offset=angle;exactTarget=absolute;}
-          else{
-            // Seed the ordinary accumulator with the complete recovered
-            // prefix exactly once, rather than replaying rounded weights.
-            offset=(running.add(normalized)/total)*TAU;
-            prefix=undefined;leading=false;
-          }
-        }else{
-          leading=false;
-          offset=(running.add(weight)/total)*TAU;
-        }
+      if(exact!==undefined){
+        target=index===lastPositive?closingAngle:exact(d.value);
+        advance=target>planned;final=target===closingAngle;
+      }else{
+        const offset=(running.add(d.value/max)/total)*TAU;
         end=index===lastPositive?TAU:Math.max(previous,Math.min(TAU,offset));
         target=Math.max(planned,startAngle+end);advance=end>previous;final=end===TAU;
-        if(exactTarget!==undefined&&index!==lastPositive){
-          target=Math.max(planned,Math.min(closingAngle,exactTarget));
-          advance=target>planned;final=target===closingAngle;
-        }
-        // A rounded compensated denominator may swallow a small final
-        // weight. Enter a permanent exact tail before the last positive
-        // row; ordinary completed turns never need this extra pass.
-        if(index!==lastPositive&&end>=tailLimit)tail=createExactRadialTail(data,index,startAngle,TAU);
-      }
-      if(tail!==undefined){
-        target=index===lastPositive?closingAngle:tail(d.value);
-        // Keep the already planned boundary monotone at handoff.
-        // Equal rounded targets must not consume an encoding gap.
-        target=Math.max(planned,Math.min(closingAngle,target));
-        advance=target>planned;final=target===closingAngle;
       }
     }
     // Carry the actual encoded endpoint; a zero planned interval must

@@ -53,47 +53,19 @@ function roundQuotient(n:bigint,d:bigint,e:number):number {
   return negative?-value:value;
 }
 type RadialWeightRow={readonly value:number;readonly visible:boolean};
-/** One bounded exact pass over raw visible weights, partitioned at
- * the first row of an exceptional boundary calculation. */
-function radialWeightParts(data:readonly RadialWeightRow[],first:number):readonly [Dyadic,Dyadic] {
-  let prefix=ZERO,suffix=ZERO;
-  for(let i=0;i<data.length;i++){
-    const row=data[i]!;
+/** Exact raw-weight absolute boundary accumulator for an entire
+ * selected radial scene. The total is computed once; the prefix
+ * advances only for visible positive rows. Binary64 inputs and the
+ * maximum JS array length bound integer size independently of n.
+ * The final rational expression is rounded once, ties to even. */
+export function createExactRadialBoundaries(data:readonly RadialWeightRow[],origin:number,turn:number):(value:number)=>number {
+  let total=ZERO;
+  for(const row of data){
     if(!row.visible||row.value===0)continue;
-    if(i<first)prefix=add(prefix,decode(row.value));
-    else suffix=add(suffix,decode(row.value));
+    total=add(total,decode(row.value));
   }
-  return [prefix,suffix];
-}
-/** Exact leading radial weight accumulator. Use the actual raw total,
- * not max*roundedNormalizedTotal. Round the normalized prefix for the
- * ordinary handoff independently from the angular prefix and absolute
- * endpoint. The absolute endpoint has only one final rounding. */
-export function createExactRadialPrefix(data:readonly RadialWeightRow[],max:number,origin:number,turn:number):
-  (value:number)=>readonly [normalized:number,offset:number,absolute:number] {
-  const scale=decode(max),denominator=radialWeightParts(data,0)[1],angle=decode(turn),base=multiply(decode(origin),denominator);
-  let sum=ZERO;
-  return (value:number)=>{
-    sum=add(sum,decode(value));
-    const numerator=multiply(sum,angle),offset=roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e);
-    const absolute=add(base,numerator);
-    return [
-      roundQuotient(sum.n,scale.n,sum.e-scale.e),
-      offset,
-      origin===0?offset:roundQuotient(absolute.n,denominator.n,absolute.e-denominator.e)
-    ];
-  };
-}
-/** Near the closing seam, a normalized total can round away a
- * representable suffix. Reconstruct the raw denominator and the prefix
- * preceding the first exceptional row once. Each subsequent absolute
- * boundary rounds origin + turn*prefix/total in one operation. Only
- * array-length-bounded dyadic accumulators are retained. */
-export function createExactRadialTail(data:readonly RadialWeightRow[],
-  first:number,origin:number,turn:number):(value:number)=>number {
-  const parts=radialWeightParts(data,first);
-  let prefix=parts[0];
-  const total=add(prefix,parts[1]),base=multiply(decode(origin),total),angle=decode(turn);
+  const base=multiply(decode(origin),total),angle=decode(turn);
+  let prefix=ZERO;
   return (value:number)=>{
     prefix=add(prefix,decode(value));
     const numerator=add(base,multiply(angle,prefix));

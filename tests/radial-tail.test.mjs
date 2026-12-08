@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildRadialScene,createHitIndex,createRadialChartEngine} from '../dist/index.js';
-import {createExactRadialTail} from '../dist/affine-fallback.js';
+import {createExactRadialBoundaries} from '../dist/affine-fallback.js';
 
 const tau=2*Math.PI,m=Number.MIN_VALUE,M=Number.MAX_VALUE;
 const cfg=(values,extra={})=>({kind:'donut',width:400,height:400,startAngle:0,hitTesting:true,data:values.map((value,i)=>({id:String(i),value})),...extra});
@@ -26,7 +26,7 @@ function exactBoundary(origin,prefix,total){
  }
  bits.setBigUint64(0,lo);return bits.getFloat64(0);
 }
-function checkTail(config){
+function checkExact(config){
  const scene=buildRadialScene(config),hidden=new Set(config.hiddenIds),weights=config.data.map(d=>hidden.has(d.id)?0:d.value);
  const total=weights.reduce((sum,w)=>sum+units(w),0n);
  const origin=scene.slices[0].startAngle,closing=origin+tau;
@@ -59,7 +59,7 @@ test('representable final weights survive a normalized total that rounds to the 
  const tiny=2**-53;
  assert.equal(1+tiny,1);
  for(const origin of [0,1,1.5]){
-  const scene=checkTail(cfg([1,tiny],{startAngle:origin}));
+  const scene=checkExact(cfg([1,tiny],{startAngle:origin}));
   const closing=origin+tau,expected=adjacent(closing,-1);
   assert.equal(scene.slices[0].startAngle+scene.slices[0].sweep,expected);
   assert.equal(scene.slices[1].startAngle,expected);
@@ -69,14 +69,14 @@ test('representable final weights survive a normalized total that rounds to the 
  }
  // Absolute rather than intermediate relative-angle rounding is
  // authoritative: this origin cannot represent the same tiny suffix.
- const collapsed=checkTail(cfg([1,tiny],{startAngle:.1}));
+ const collapsed=checkExact(cfg([1,tiny],{startAngle:.1}));
  assert.equal(collapsed.slices[0].sweep,tau);assert.equal(collapsed.slices[1].sweep,0);
 });
 test('exact tail retains accumulated tiny weights, zero rows and hidden source provenance',()=>{
  for(const origin of [0,.1,1,2.4,6]){
   const values=[1,...Array(64).fill(2**-58),0,2**-53,2**-54,0];
   const hiddenIds=['2','9','14','31','66'];
-  const scene=checkTail(cfg(values,{startAngle:origin,hiddenIds}));
+  const scene=checkExact(cfg(values,{startAngle:origin,hiddenIds}));
   assert.ok(scene.marks.length>1);
   for(const id of hiddenIds)assert.equal(scene.slices[Number(id)].sweep,0);
   assert.equal(scene.slices.at(-1).sweep,0);
@@ -88,23 +88,20 @@ test('tail boundaries match independent rounding across finite exponent scales',
  for(let i=0;i<320;i++){
   const max=2**(Math.floor(random()*2040)-1020),origin=random()*tau;
   const values=[max,...Array.from({length:3+Math.floor(random()*12)},()=>max*2**(-50-Math.floor(random()*17)))];
-  checkTail(cfg(values,{startAngle:origin,hiddenIds:values.flatMap((_,j)=>j>0&&random()<.2?[String(j)]:[])}));
+  checkExact(cfg(values,{startAngle:origin,hiddenIds:values.flatMap((_,j)=>j>0&&random()<.2?[String(j)]:[])}));
  }
 });
-test('exact tail handoff reconstructs the complete raw prefix and excludes hidden weights',()=>{
+test('whole-scene exact accumulation retains the complete prefix and excludes hidden weights',()=>{
  const values=[3,17,5,11,2**-47,2**-51],data=values.map((value,i)=>({value,visible:i!==1&&i!==3}));
  const total=data.reduce((s,d)=>s+(d.visible?units(d.value):0n),0n);
- let prefix=units(3)+units(5);
- const next=createExactRadialTail(data,4,1.3,tau);
- for(const value of values.slice(4)){
-  prefix+=units(value);
-  assert.equal(next(value),exactBoundary(1.3,prefix,total));
+ let prefix=0n;
+ const next=createExactRadialBoundaries(data,1.3,tau);
+ for(const row of data){
+  if(!row.visible)continue;
+  prefix+=units(row.value);
+  assert.equal(next(row.value),exactBoundary(1.3,prefix,total));
  }
- // Ordinary leading boundaries keep their existing compensated
- // operation order. A tail correction must not rewrite them.
- const scene=buildRadialScene(cfg([1,1,1,1,2**-53]));
- for(let i=0;i<3;i++)assert.equal(scene.slices[i].startAngle+scene.slices[i].sweep,(i+1)*Math.PI/2);
- assert.ok(scene.slices[3].startAngle+scene.slices[3].sweep<=tau);
+ checkExact(cfg(values,{startAngle:1.3,hiddenIds:['1','3']}));
 });
 test('tail recovery keeps committed and standalone radial geometry consistent',()=>{
  const first=cfg([1,2**-53],{kind:'pie'}),chart=createRadialChartEngine(first,{render(){},destroy(){}});
@@ -119,4 +116,34 @@ test('tail recovery keeps committed and standalone radial geometry consistent',(
   assert.equal(oldIndex.hitTest(300,200,0)?.source.datum.id,'1','the closing seam belongs to the later sector');
   assert.equal(oldIndex.hitTest(200,300,0)?.source.datum.id,'0','the large sector still owns its interior');
  }finally{chart.destroy();}
+});
+
+test('small intermediate fractions survive, and false intermediate intervals disappear',()=>{
+ const recovered=checkExact(cfg([1,2**-54,2]));
+ assert.equal(recovered.slices[1].startAngle,2.0943951023931953);
+ assert.equal(recovered.slices[1].sweep,2**-51);
+ assert.deepEqual(recovered.hitTargets.map(t=>t.source.datumIndex),[0,1,2]);
+ const collapsed=checkExact(cfg([2,2**-52,9]));
+ assert.equal(collapsed.slices[1].startAngle,1.1423973285781066);
+ assert.equal(collapsed.slices[1].sweep,0);
+ assert.deepEqual(collapsed.hitTargets.map(t=>t.source.datumIndex),[0,2]);
+});
+test('whole-scene exact boundaries agree with the integer lattice for mixed intermediate fractions',()=>{
+ let state=0x109108;const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
+ for(let i=0;i<320;i++){
+  const scale=2**(Math.floor(random()*1960)-980);
+  const a=scale*(1+random()),b=scale*(1+random()),tiny=scale*2**(-45-Math.floor(random()*20));
+  const values=[a,tiny,0,scale*.5,tiny,b,tiny],hiddenIds=i%3===0?['3','4']:['4'];
+  checkExact(cfg(values,{startAngle:random()*tau,hiddenIds}));
+ }
+});
+test('ordinary balanced scenes retain the compensated calculation and hidden tiny rows do not select exact mode',()=>{
+ const tau=2*Math.PI,values=[64.33040909469128,97.80513828154653,21.404888527467847,95.68298070225865];
+ const origin=4.488436513122647,base=buildRadialScene(cfg(values,{startAngle:origin}));
+ assert.equal(base.slices[2].startAngle,8.136868659068018);
+ const next=buildRadialScene(cfg([...values,Number.MIN_VALUE,0],{startAngle:origin,hiddenIds:['4']}));
+ assert.deepEqual(next.slices.slice(0,4),base.slices);
+ assert.deepEqual(next.marks,base.marks);
+ assert.deepEqual(next.hitTargets,base.hitTargets);
+ assert.equal(next.slices[4].sweep,0);
 });
