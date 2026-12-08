@@ -1,4 +1,5 @@
 import type {ColumnarData} from './data.js';
+import {hasSegmentedRows,visitSegmentedRowIndices} from './data.js';
 import type {HitGeometry,HitTarget} from './hit.js';
 import type {Mark} from './series.js';
 import {NO_POINT} from './series.js';
@@ -164,12 +165,19 @@ function advanceDenseSelection(source:ColumnarData,data:ColumnarData,count:numbe
   const overlap=snapshotOverlap(source,data);
   if(!overlap)throw new Error('Invalid dense hit overlap');
   if(prior instanceof MaskedBarHitRange||prior instanceof MaskedScatterHitRange){
+    if(hasSegmentedRows(data)){
+      return compactRowSelection(prior.mask.advanceSelected(overlap.offset,overlap.count,data.length,add=>{
+        if(!visitSegmentedRowIndices(data,overlap.count,data.length,add))throw new Error('Expected segmented dense hit source');
+      }));
+    }
     return compactRowSelection(prior.mask.advance(overlap.offset,overlap.count,data.length,i=>data.yAt(i)!==null));
   }
   const lo=rankHitRows(prior,overlap.offset);
   return collectRowSelection(data.length,count,add=>{
     for(let i=lo;i<prior.length;i++)add(prior.rowAt(i)-overlap.offset);
-    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
+    if(!visitSegmentedRowIndices(data,overlap.count,data.length,add)){
+      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
+    }
   });
 }
 export function advanceBarHits(source:ColumnarData,data:ColumnarData,seriesId:string,mark:Rects,prior:HitRange):MaskedBarHitRange {

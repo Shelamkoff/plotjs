@@ -1,6 +1,6 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,countSegmentedVisibleRange,copySegmentedSuffixInto} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,visitSegmentedVisibleIndices,countSegmentedVisibleRange,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
@@ -87,6 +87,16 @@ export function visitSegmentedXRows(source:ColumnarData,start:number,end:number,
   if(!segments)return false;
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>segments.length)throw new RangeError('Invalid segmented X interval');
   visitSegmentedX(segments,start,end,visit);
+  return true;
+}
+
+/** Internal Y-only membership traversal. No coordinate or size is
+ * loaded, and no backing array or row object is exposed. */
+export function visitSegmentedRowIndices(source:ColumnarData,start:number,end:number,visit:(index:number)=>void|boolean):boolean {
+  const segments=segmentsOf(source);
+  if(!segments)return false;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>segments.length)throw new RangeError('Invalid segmented index interval');
+  visitSegmentedVisibleIndices(segments,start,end,visit);
   return true;
 }
 

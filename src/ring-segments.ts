@@ -68,6 +68,20 @@ export function visitSegmentedX(source:SegmentedColumns,start:number,end:number,
     pos=pos===capacity?0:pos;
   }
 }
+/** Enumerate nonmissing row ordinals without reading X or size. The
+ * logical interval is validated by the owning columnar facade. */
+export function visitSegmentedVisibleIndices(source:SegmentedColumns,start:number,end:number,visit:(index:number)=>void|boolean):void {
+  const {capacity,shift,mask,blocks}=source;
+  let index=start,pos=physical(source,start);
+  while(index<end){
+    const y=blocks[pos>>>shift]!.y,from=pos&mask,n=Math.min(end-index,y.length-from);
+    if(n<=0)throw new Error('Invalid segmented index extent');
+    for(let i=from,limit=from+n;i<limit;i++,index++){
+      if(!Number.isNaN(y[i]!)&&visit(index)===false)return;
+    }
+    pos=pos+n===capacity?0:pos+n;
+  }
+}
 /** Count an already validated half-open logical interval by scanning
  * only the immutable Y column, with no row objects or callback. */
 export function countSegmentedVisibleRange(source:SegmentedColumns,start:number,end:number):number {
