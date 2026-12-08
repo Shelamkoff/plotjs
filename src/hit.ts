@@ -552,6 +552,20 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
         if(probeDistance===0)return Object.freeze({...targets.at(probed),distance:0});
       }
     }
+    if(probed<0&&replicated&&packed){
+      // The probe established that both spill and center are empty.
+      // An entirely central query cannot admit any other bucket.
+      const extent=queryWindowTolerance(tolerance);
+      if(cell(Math.max(x-extent,plot.x),plot.x,plot.width)===cx&&
+        cell(Math.min(x+extent,right),plot.x,plot.width)===cx&&
+        cell(Math.max(y-extent,plot.y),plot.y,plot.height)===cy&&
+        cell(Math.min(y+extent,bottom),plot.y,plot.height)===cy)return undefined;
+    }
+    return search(x,y,tolerance,cx,cy,center,probed,probeDistance);
+  }});
+  // Keep the expensive per-query closures out of the exact-hit path.
+  // This function shares only index-owned state with the public wrapper.
+  function search(x:number,y:number,tolerance:number,cx:number,cy:number,center:number,probed:number,probeDistance:number):HitResult|undefined {
     let extent=queryWindowTolerance(tolerance);
     let l=cell(Math.max(x-extent,plot.x),plot.x,plot.width),r=cell(Math.min(x+extent,right),plot.x,plot.width);
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
@@ -626,7 +640,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
-  }});
+  }
 }
 
 export function validateQuery(x:number,y:number,tolerance:number):void {

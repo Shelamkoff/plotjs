@@ -168,3 +168,20 @@ test('zero tolerance without an incumbent is an exact miss on both grid strategi
   }
  }
 });
+
+test('packed fast miss cannot exclude a neighboring padded-window candidate',()=>{
+ const count=16384,raw=rangeOf(count,0,i=>i===count-1?{kind:'point',x:192,y:191}:disk(i));
+ const reads=[],range={...raw,geometryAt(i){reads.push(i);return raw.geometryAt(i);}};
+ const index=indexTargets(range,plot),scan=indexTargets(raw,plot,0);
+ const miss=observeQuery(index,[190,190,.25],reads);
+ assert.equal(miss.result,undefined);assert.equal(miss.reads.length,0);assert.equal(miss.stamps,0);
+ const distance=Math.hypot(192-190,191-190),query=[190,190,distance];
+ const expected=scan.hitTest(...query);
+ assert.equal(expected.source.pointIndex,count-1);
+ assert.deepEqual(index.hitTest(...query),expected);
+ assert.equal(index.hitTest(190,190,distance*(1-2**-52)),undefined);
+ for(const q of [[200,200,0],[200,200,M],[190,190,M],[NaN,190,1]]){
+  if(Number.isNaN(q[0]))assert.throws(()=>index.hitTest(...q),/Invalid hit query/);
+  else assert.deepEqual(index.hitTest(...q),scan.hitTest(...q));
+ }
+});

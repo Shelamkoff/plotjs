@@ -47,8 +47,12 @@ try{
     const expected=scan.hitTest(...q);
     assert.deepEqual(a.hitTest(...q),expected);assert.deepEqual(b.hitTest(...q),expected);
    }
-   for(const [queryKind,queries] of [['wide',wide],['narrow',narrow]]){
-    const repeat=queryKind==='wide'?3:1000;
+   const profiles=[['wide',wide],['narrow',narrow]];
+   if(process.argv.includes('--fast-path')&&kind!=='small-circle'){
+    profiles.push(['exact-hit',[[200,200,0]]],['short-miss',[[190,190,.25]]]);
+   }
+   for(const [queryKind,queries] of profiles){
+    const repeat=queryKind==='wide'?3:queryKind==='narrow'?1000:50000;
     const run=index=>{const t=performance.now();for(let i=0;i<repeat;i++)for(const q of queries)sink+=(index.hitTest(...q)?.source.pointIndex??-1)+1;return (performance.now()-t)/repeat;};
     const before=[],after=[],ratios=[];
     for(let j=0;j<7;j++){

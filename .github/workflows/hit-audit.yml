@@ -38,6 +38,7 @@ jobs:
       - run: node benchmarks/hit-dense-shapes.mjs
       - run: node benchmarks/hit-overlap.mjs
       - run: node benchmarks/hit-overlap.mjs 59bd7fc6375d07213f30ef8c63eca6b213168190
+      - run: node benchmarks/hit-overlap.mjs f08f99461f475859807794c4209cf36c92f409f9 --fast-path
       - run: node --expose-gc scripts/dense-grid-release-probe.mjs
   mutation:
     runs-on: ubuntu-latest
