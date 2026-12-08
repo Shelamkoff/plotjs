@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas raster alternatives audit</title></head>
+<body data-status="pending"><pre id="result"></pre><script type="module">
+import {ColumnarData} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
+
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const width=360,height=220,count=16384,tau=2*Math.PI;
+const clip={left:24,top:16,right:336,bottom:204};
+const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
+const rand=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+function makeRows(pattern){
+ const random=rand(913),rows=[],repeated=[];
+ for(let i=0;i<256;i++)repeated.push([40+random()*280,32+random()*156,.25+random()*5]);
+ for(let i=0;i<count;i++){
+  if(pattern==='duplicates'){rows.push(repeated[i%repeated.length]);continue;}
+  if(pattern==='offscreen'&&i%8!==0){
+   const side=i%4,x=24+random()*312,y=16+random()*188;
+   rows.push([side===0?-60-random()*200:side===1?420+random()*200:x,side===2?-60-random()*200:side===3?280+random()*200:y,.3+random()*6]);
+  }else if(pattern==='offscreen')rows.push([16+random()*328,8+random()*204,.25+random()*5]);
+  else rows.push([90+random()*180,45+random()*130,.2+random()*3.5]);
+ }
+ return rows;
+}
+function makePath(rows){
+ const path=new Path2D();
+ for(const [x,y,r] of rows){path.moveTo(x+r,y);path.arc(x,y,r,0,tau);}
+ return path;
+}
+function surface(ratio){
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+ const ctx=canvas.getContext('2d');
+ return {canvas,ctx,sx:canvas.width/width,sy:canvas.height/height};
+}
+function reset(s){if(typeof s.ctx.reset==='function')s.ctx.reset();else s.canvas.width=s.canvas.width;}
+function transform(s){s.ctx.setTransform(s.sx,0,0,s.sy,0,0);}
+function backdrop(s){
+ const ctx=s.ctx;
+ transform(s);ctx.fillStyle='rgba(244,239,231,.85)';ctx.fillRect(0,0,width,height);
+ ctx.fillStyle='rgba(115,170,208,.42)';ctx.fillRect(80,0,100,height);
+ ctx.fillStyle='rgba(240,175,82,.31)';ctx.fillRect(220,0,70,height);
+}
+function clippedFill(s,paths,color){
+ const ctx=s.ctx;
+ transform(s);ctx.save();
+ try{
+  ctx.beginPath();ctx.rect(clip.left,clip.top,clip.right-clip.left,clip.bottom-clip.top);ctx.clip();
+  ctx.fillStyle=color;
+  for(const path of paths)ctx.fill(path);
+ }finally{ctx.restore();}
+}
+function draw(s,paths,color){reset(s);backdrop(s);clippedFill(s,paths,color);}
+function bytes(s){return s.ctx.getImageData(0,0,s.canvas.width,s.canvas.height).data;}
+function flush(s){s.ctx.getImageData(0,0,1,1);}
+function difference(a,b){
+ assert(a.length===b.length,'Pixel length mismatch');
+ let pixels=0,channels=0,maxDelta=0,totalDelta=0;
+ for(let i=0;i<a.length;i+=4){
+  let changed=false;
+  for(let j=0;j<4;j++){const d=Math.abs(a[i+j]-b[i+j]);if(d){changed=true;channels++;maxDelta=Math.max(maxDelta,d);totalDelta+=d;}}
+  if(changed)pixels++;
+ }
+ return {changedPixels:pixels,changedChannels:channels,maxDelta,meanChannelDelta:totalDelta/a.length,exact:pixels===0};
+}
+function compare(pattern,ratio,color){
+ const rows=makeRows(pattern),reference=makePath(rows);
+ const unique=[...new Map(rows.map(row=>[row.join(','),row])).values()];
+ const margin=4/ratio,visible=rows.filter(([x,y,r])=>!(x+r<clip.left-margin||x-r>clip.right+margin||y+r<clip.top-margin||y-r>clip.bottom+margin));
+ const chunks=[];
+ for(let i=0;i<rows.length;i+=512)chunks.push(makePath(rows.slice(i,i+512)));
+ const dedup=makePath(unique),culled=makePath(visible),layer=surface(ratio);
+ reset(layer);clippedFill(layer,[reference],color);flush(layer);
+ const before=surface(ratio),after=surface(ratio);
+ draw(before,[reference],color);const expected=bytes(before);
+ const variants=[
+  {name:'exact-duplicate-removal',paths:1,primitives:unique.length,draw:()=>draw(after,[dedup],color)},
+  {name:'per-disk-culling',paths:1,primitives:visible.length,draw:()=>draw(after,[culled],color)},
+  {name:'split-compound-fill',paths:chunks.length,primitives:rows.length,draw:()=>draw(after,chunks,color)},
+  {name:'transparent-raster-layer',paths:0,primitives:0,draw:()=>{reset(after);backdrop(after);after.ctx.setTransform(1,0,0,1,0,0);after.ctx.drawImage(layer.canvas,0,0);}}
+ ];
+ const results=[];
+ for(const variant of variants){
+  variant.draw();const parity=difference(expected,bytes(after)),a=[],b=[];
+  const measure=fn=>{const start=performance.now();fn();return performance.now()-start;};
+  for(let i=0;i<9;i++){
+   let x,y;
+   if(i%2){y=measure(()=>{variant.draw();flush(after);});x=measure(()=>{draw(before,[reference],color);flush(before);});}
+   else{x=measure(()=>{draw(before,[reference],color);flush(before);});y=measure(()=>{variant.draw();flush(after);});}
+   if(i>=2){a.push(x);b.push(y);}
+  }
+  results.push({variant:variant.name,paths:variant.paths,primitives:variant.primitives,...parity,referenceMs:stats(a),candidateMs:stats(b)});
+ }
+ assert(difference(expected,bytes(before)).exact,'Reference rendering was not repeatable');
+ return {pattern,ratio,color,count,backingPixels:before.canvas.width*before.canvas.height,results};
+}
+function unchangedFrame(){
+ const target=document.createElement('canvas');
+ document.body.append(target);
+ const n=20000,data=new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i),y:Float64Array.from({length:n},(_,i)=>i%101/100)});
+ const spec={width:800,height:400,xAxis:{domain:[0,n]},yAxis:{domain:[0,1]},series:[{id:'a',kind:'scatter',data,style:{radius:2,fill:'rgba(30,90,170,.35)'}}]};
+ const chart=createChart(target,spec,{cachePaths:true});
+ const ctx=target.getContext('2d'),a=[],b=[],initial=ctx.getImageData(0,0,target.width,target.height).data;
+ try{
+  for(let i=0;i<9;i++){
+   let start=performance.now();chart.update(spec);ctx.getImageData(0,0,1,1);const render=performance.now()-start;
+   start=performance.now();ctx.getImageData(0,0,1,1);const readback=performance.now()-start;
+   if(i>=2){a.push(render);b.push(readback);}
+  }
+  const exact=difference(initial,ctx.getImageData(0,0,target.width,target.height).data).exact;
+  assert(exact,'Unchanged chart unexpectedly changed pixels');
+  return {count:n,fullUpdateAndReadbackMs:stats(a),readbackOnlyMs:stats(b),exact,diagnosticOnly:true};
+ }finally{chart.destroy();target.remove();}
+}
+function dynamicPaint(){
+ const target=document.createElement('canvas');target.style.color='rgb(200,40,20)';document.body.append(target);
+ const data=new ColumnarData({x:Float64Array.of(.5),y:Float64Array.of(.5)});
+ const spec={width:300,height:180,xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},series:[{id:'a',kind:'scatter',data,style:{radius:20,fill:'currentColor'}}]};
+ const chart=createChart(target,spec,{cachePaths:true});
+ try{
+  const ctx=target.getContext('2d'),before=ctx.getImageData(0,0,target.width,target.height).data;
+  target.style.color='rgb(20,40,200)';chart.update(spec);
+  const after=ctx.getImageData(0,0,target.width,target.height).data;
+  return {sameSpec:true,change:'CSS currentColor',...difference(before,after)};
+ }finally{chart.destroy();target.remove();}
+}
+function run(){
+ const cases=[];
+ for(const pattern of ['duplicates','offscreen','dense'])for(const ratio of [1,1.25])for(const color of ['#1e5aaa','rgba(30,90,170,.35)'])cases.push(compare(pattern,ratio,color));
+ const alternatives=cases.flatMap(c=>c.results);
+ const summaries=['exact-duplicate-removal','per-disk-culling','split-compound-fill','transparent-raster-layer'].map(variant=>{
+  const selected=alternatives.filter(r=>r.variant===variant);
+  return {variant,scenarios:selected.length,exact:selected.filter(r=>r.exact).length,nonexact:selected.filter(r=>!r.exact).length,worstChangedPixels:Math.max(...selected.map(r=>r.changedPixels)),worstChannelDelta:Math.max(...selected.map(r=>r.maxDelta))};
+ });
+ const stable=unchangedFrame(),paint=dynamicPaint();
+ assert(summaries.find(r=>r.variant==='split-compound-fill').nonexact>0,'Expected translucent overlapping fills to change composition');
+ return {cases,summaries,stable,paint,nativeRasterAudit:true,userAgent:navigator.userAgent};
+}
+try{document.querySelector('#result').textContent=JSON.stringify(run());document.body.dataset.status='pass';}
+catch(error){document.querySelector('#result').textContent=String(error.stack??error);document.body.dataset.status='fail';}
+</script></body></html>

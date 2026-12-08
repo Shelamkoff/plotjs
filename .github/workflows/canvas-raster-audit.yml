@@ -1,0 +1,50 @@
+name: Canvas raster audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/canvas-raster-audit.yml'
+      - 'benchmarks/canvas-raster-audit.html'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Native raster alternatives and exact pixel comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8766 --bind 127.0.0.1 > /tmp/plotjs-raster-http.log 2>&1 &
+          server=$!
+          profile=$(mktemp -d)
+          trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8766/benchmarks/canvas-raster-audit.html -o /dev/null; then break; fi
+            sleep .25
+          done
+          google-chrome --version
+          timeout 180s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+            --disable-background-networking --no-first-run --no-default-browser-check \
+            --user-data-dir="$profile" --dump-dom http://127.0.0.1:8766/benchmarks/canvas-raster-audit.html > /tmp/plotjs-raster-dom.html
+          python3 - <<'PY'
+          import html, json, re
+          from pathlib import Path
+          text = Path('/tmp/plotjs-raster-dom.html').read_text()
+          match = re.search(r'<pre id="result">(.*?)</pre>', text, re.S)
+          assert match, text[-4000:]
+          result = html.unescape(match.group(1))
+          assert 'data-status="pass"' in text, result
+          data = json.loads(result)
+          assert data['nativeRasterAudit'] and len(data['cases']) == 12
+          for case in data['cases']:
+              print('PLOTJS_RASTER_CASE ' + json.dumps(case))
+          print('PLOTJS_RASTER_SUMMARY ' + json.dumps({k:data[k] for k in ['summaries','stable','paint','userAgent']}))
+          PY
