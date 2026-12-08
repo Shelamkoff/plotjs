@@ -13,6 +13,8 @@ import {assembleDiskPath,DISK_PATH_MIN_COORDINATES,diskMarkCount,isDiskMark,prep
 import type {DiskBlocks,DiskMark} from './canvas-disk-path.js';
 import {RasterFrameReuse} from './canvas-raster.js';
 import type {RasterRevision} from './canvas-raster.js';
+import {captureRasterPrefix,restoreRasterPrefix} from './canvas-raster-prefix.js';
+import type {RasterPrefixDraw} from './canvas-raster-prefix.js';
 
 const MAX_AXIS = 8192;
 const MAX_PIXELS = 16_777_216;
@@ -332,7 +334,7 @@ function checkPaints(ctx:CanvasRenderingContext2D,s:RenderScene,resolved?:unknow
     resolved?.push(ctx.font);
   } finally {ctx.restore();}
 }
-function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cachePaths:boolean,previous?:PathCache):PathCache|undefined {
+function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cachePaths:boolean,previous?:PathCache,prefix?:RasterPrefixDraw):PathCache|undefined {
   const [width,height]=backingSize(scene,pixelRatio);
   const ctx=canvas.getContext('2d');
   if(!ctx) throw new Error('Canvas 2D context is unavailable');
@@ -343,20 +345,36 @@ function render(canvas:HTMLCanvasElement,scene:RenderScene,pixelRatio:number,cac
   else if(typeof ctx.reset==='function') ctx.reset();
   else canvas.width=width; // reset all state, including existing clipping
 
+  let start=0;
+  if(prefix?.image){
+    if(restoreRasterPrefix(ctx,prefix.image,width,height)){
+      start=prefix.end;prefix.captured=prefix.image;
+    }else{
+      // A host transfer might fail after touching the backing. Discard
+      // the checkpoint and start the ordinary complete draw from reset.
+      if(typeof ctx.reset==='function')ctx.reset();else canvas.width=width;
+    }
+  }
   ctx.save();
   try {
     ctx.setTransform(sx,0,0,sy,0,0);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.setLineDash([]);ctx.lineCap='butt';ctx.lineJoin='round';
     // Resizing, reset(), and the width-reset fallback all clear the
     // entire backing bitmap. A transformed clearRect here is redundant.
+    if(start===0){
     ctx.fillStyle=scene.theme.background;ctx.fillRect(0,0,scene.width,scene.height);
     if(scene.coordinateSystem==='cartesian')axes(ctx,scene);
+    }
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
-      for(const mark of scene.marks){
-        const path=candidate?.transient?.get(mark);
+      for(let i=start;i<scene.marks.length;i++){
+        const mark=scene.marks[i]!,path=candidate?.transient?.get(mark);
         renderMark(ctx,mark,path===undefined?candidate?.cache.paths.get(mark):path,clip);
+        if(prefix&&!prefix.image&&i+1===prefix.end){
+          const image=captureRasterPrefix(ctx,width,height);
+          if(image)prefix.captured=image;
+        }
       }
     } finally {ctx.restore();}
   } finally {
@@ -376,24 +394,29 @@ export interface CanvasChartOptions {
    * dependencies (fonts, host state); return undefined to force full draw.
    * The callback must be synchronous and must not mutate the target. */
   readonly rasterRevision?:RasterRevision;
+  /** Opt-in opaque sRGB prefix checkpoint, at most 4 MiB per chart.
+   * Requires rasterRevision. Unsupported scenes render completely. */
+  readonly cacheRasterPrefix?:boolean;
 }
 const ownedCanvases=new WeakSet<HTMLCanvasElement>();
-function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|undefined,rasterRevision?:RasterRevision):{render(scene:RenderScene):void;destroy():void} {
+function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|undefined,rasterRevision?:RasterRevision,cacheRasterPrefix?:boolean):{render(scene:RenderScene):void;destroy():void} {
   if(cachePaths!==undefined&&typeof cachePaths!=='boolean')throw new TypeError('Invalid cachePaths option');
   if(rasterRevision!==undefined&&typeof rasterRevision!=='function')throw new TypeError('Invalid rasterRevision option');
+  if(cacheRasterPrefix!==undefined&&typeof cacheRasterPrefix!=='boolean')throw new TypeError('Invalid cacheRasterPrefix option');
+  if(cacheRasterPrefix&&rasterRevision===undefined)throw new TypeError('cacheRasterPrefix requires rasterRevision');
   let committed:PathCache|undefined;
-  const raster=rasterRevision===undefined?undefined:new RasterFrameReuse(canvas,ratio,rasterRevision,checkPaints);
-  const draw=(scene:RenderScene):void=>{committed=render(canvas,scene,ratio,cachePaths??false,committed);};
+  const raster=rasterRevision===undefined?undefined:new RasterFrameReuse(canvas,ratio,rasterRevision,checkPaints,cacheRasterPrefix??false);
+  const draw=(scene:RenderScene,prefix?:RasterPrefixDraw):void=>{committed=render(canvas,scene,ratio,cachePaths??false,committed,prefix);};
   ownedCanvases.add(canvas);
   return {
-    render(scene){if(raster)raster.render(scene,()=>draw(scene));else draw(scene);},
+    render(scene){if(raster)raster.render(scene,prefix=>draw(scene,prefix));else draw(scene);},
     destroy(){committed=undefined;try{raster?.destroy();}finally{ownedCanvases.delete(canvas);}}
   };
 }
 export function createChart(canvas:HTMLCanvasElement,spec:ChartSpec,options:CanvasChartOptions={}):InspectableChart {
   if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
   const registry=options.registry??createRegistry(),ratio=options.pixelRatio??1;
-  return createChartEngine(spec,chartRenderer(canvas,ratio,options.cachePaths,options.rasterRevision),registry);
+  return createChartEngine(spec,chartRenderer(canvas,ratio,options.cachePaths,options.rasterRevision,options.cacheRasterPrefix),registry);
 }
 /** A single radial ring, using the same Canvas ownership as Cartesian charts. */
 export function createRadialChart(canvas:HTMLCanvasElement,spec:RadialChartSpec,options:Pick<CanvasChartOptions,'pixelRatio'|'cachePaths'>={}):InspectableChart<RadialChartSpec,RadialScene> {

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Public Canvas prefix cache audit</title></head>
+<body data-status="pending"><pre id="result"></pre><script type="module">
+import {ColumnarData} from '../dist/index.js';
+import {createChart} from '../dist/canvas.js';
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const stats=a=>{a.sort((x,y)=>x-y);return {p50:a[a.length>>1],p95:a[Math.ceil(a.length*.95)-1]};};
+const read=(canvas)=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+function parity(a,b,label){assert(a.length===b.length,label+' length');for(let i=0;i<a.length;i++)if(a[i]!==b[i])throw Error(label+' pixel '+(i>>2)+' channel '+(i%4)+': '+a[i]+' != '+b[i]);}
+const columns=(x,y,size)=>new ColumnarData({x:Float64Array.from(x),y:Float64Array.from(y),...(size?{size:Float64Array.from(size)}:{})});
+function fixture(kind,cachePaths,alpha,background){
+ const target=document.createElement('canvas'),control=document.createElement('canvas');
+ document.body.append(target,control);
+ const ctx=target.getContext('2d',{alpha}),reference=control.getContext('2d',{alpha});
+ const attr=ctx.getContextAttributes?.(),supported=attr?.colorSpace==='srgb'&&(attr.colorType===undefined||attr.colorType==='unorm8');
+ const expectReuse=!!supported&&(!alpha||background==='#ffffff');
+ const n=12000,data=columns(Array.from({length:n},(_,i)=>i),Array.from({length:n},(_,i)=>i%101),kind==='bubble'?Array.from({length:n},(_,i)=>1+i%30):undefined);
+ const stable={id:'stable',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,lineWidth:1.75,stroke:'rgba(30,90,170,.35)',fill:'rgba(30,90,170,.35)'}};
+ const cursor=i=>({id:'cursor',kind:'scatter',data:columns([n*.4+i*10],[40+i%5]),style:{radius:6,fill:'rgba(200,40,90,.5)'}});
+ const spec=i=>({width:401,height:241,hitTesting:true,xAxis:{domain:[0,n]},yAxis:{domain:[0,100]},theme:{background},series:[stable,cursor(i)]});
+ let token=0,puts=0,reads=0,full=0;
+ const put=ctx.putImageData,get=ctx.getImageData,fill=ctx.fillRect;
+ ctx.putImageData=function(...args){puts++;return put.apply(this,args);};
+ ctx.getImageData=function(...args){reads++;return get.apply(this,args);};
+ ctx.fillRect=function(...args){if(args[0]===0&&args[1]===0)full++;return fill.apply(this,args);};
+ const options={pixelRatio:1.25,cachePaths};
+ const chart=createChart(target,spec(0),{...options,rasterRevision:()=>token,cacheRasterPrefix:true});
+ const oracle=createChart(control,spec(0),options);
+ let lastPuts=0,checks=0;
+ try{
+  const verify=(i,wantRestore,label)=>{
+   const previous=puts;const cfg=spec(i);chart.update(cfg);oracle.update(cfg);
+   assert(puts-previous===Number(wantRestore),label+' unexpected restore '+JSON.stringify({kind,cachePaths,alpha,background,supported,puts,previous}));
+   parity(get.call(ctx,0,0,target.width,target.height).data,read(control),label);
+   assert(chart.getHitTargetCount()===oracle.getHitTargetCount(),label+' hits');
+   assert(chart.getHitTargetAt(n).source.point.x===n*.4+i*10,label+' provenance');
+   checks++;
+  };
+  verify(1,false,'capture');verify(2,expectReuse,'restore');verify(3,expectReuse,'restore again');
+  token++;verify(4,false,'revision');verify(5,false,'recapture');verify(6,expectReuse,'restored after revision');
+  const before=puts;
+  target.dispatchEvent(new Event('contextrestored'));
+  verify(7,false,'context invalidation');verify(8,false,'context recapture');verify(9,expectReuse,'context restored');
+  const timings={full:[],cached:[]},beforeFull=full;
+  // Flush both surfaces before each paired update; full backing readback
+  // is deliberately included on both paths.
+  for(let i=10;i<17;i++){
+   const cfg=spec(i),a=()=>{const t=performance.now();oracle.update(cfg);read(control);return performance.now()-t;},
+    b=()=>{const t=performance.now();chart.update(cfg);get.call(ctx,0,0,target.width,target.height);return performance.now()-t;};
+   let x,y;if(i%2){y=b();x=a();}else{x=a();y=b();}
+   if(i>=12){timings.full.push(x);timings.cached.push(y);}
+  }
+  parity(get.call(ctx,0,0,target.width,target.height).data,read(control),'final');
+  return {kind,cachePaths,alpha,background,supported:!!supported,expectReuse,count:n,checks,puts,reads,full,measuredFullDraws:full-beforeFull,fullMs:stats(timings.full),cachedMs:stats(timings.cached),exact:true};
+ }finally{chart.destroy();oracle.destroy();delete ctx.putImageData;delete ctx.getImageData;delete ctx.fillRect;target.remove();control.remove();}
+}
+try{
+ const cases=[];
+ for(const kind of ['scatter','bubble','line'])for(const cachePaths of [false,true])cases.push(fixture(kind,cachePaths,true,'#ffffff'));
+ cases.push(fixture('scatter',false,true,'transparent'));
+ cases.push(fixture('bubble',true,false,'rgba(244,239,231,.55)'));
+ document.querySelector('#result').textContent=JSON.stringify({cases,checks:cases.reduce((n,c)=>n+c.checks,0),admitted:cases.filter(c=>c.expectReuse).length});
+ document.body.dataset.status='pass';
+}catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
+</script></body></html>

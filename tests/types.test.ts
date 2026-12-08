@@ -123,6 +123,11 @@ radialScheduled.schedule(cart);
 canvasChart(canvas,cart,{cachePaths:true});
 canvasChart(canvas,cart,{rasterRevision:()=>0});
 canvasChart(canvas,cart,{cachePaths:true,rasterRevision:()=>undefined});
+canvasChart(canvas,cart,{cacheRasterPrefix:true,rasterRevision:()=>0});
+// @ts-expect-error prefix cache option is boolean
+canvasChart(canvas,cart,{cacheRasterPrefix:'true',rasterRevision:()=>0});
+// @ts-expect-error radial factory does not support a prefix cache
+canvasRadial(canvas,radial,{cacheRasterPrefix:true});
 // @ts-expect-error a raster revision is a synchronous primitive token or undefined
 canvasChart(canvas,cart,{rasterRevision:async()=>0});
 // @ts-expect-error arbitrary objects cannot become retained revision tokens

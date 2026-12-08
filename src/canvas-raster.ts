@@ -2,12 +2,16 @@ import type {RenderScene} from './radial.js';
 import type {Tick} from './scene.js';
 import type {AxisView} from './viewport.js';
 import {hasRasterSceneReuse} from './geometry-cache.js';
+import {rasterPrefixPlan} from './canvas-raster-prefix.js';
+import type {RasterPrefixDraw} from './canvas-raster-prefix.js';
 
 /** The application must change this token when external raster
  * dependencies change. Undefined requests a full draw without reuse. */
 export type RasterRevision=()=>string|number|undefined;
 type Key=readonly unknown[];
 type Certificate={readonly frame:Key;readonly environment:Key};
+// undefined image = probation; null = checkpoint rejected for this key.
+type PrefixCertificate=Certificate&{readonly image:ImageData|null|undefined};
 type CapturePaints=(ctx:CanvasRenderingContext2D,scene:RenderScene,key:unknown[])=>void;
 const MAX_MARKS=4096,MAX_FACES=128,MAX_KEY_VALUES=65536;
 const FONT_EVENTS=['loading','loadingdone','loadingerror'] as const;
@@ -56,10 +60,12 @@ export class RasterFrameReuse {
   readonly #ratio:number;
   #fonts:FontFaceSet|undefined;
   #previous:Certificate|undefined;
+  #prefix:PrefixCertificate|undefined;
+  readonly #cachePrefix:boolean;
   #generation=0;
-  readonly #invalidate=():void=>{this.#previous=undefined;this.#generation++;};
-  constructor(target:HTMLCanvasElement,ratio:number,revision:RasterRevision,capturePaints:CapturePaints){
-    this.#target=target;this.#ratio=ratio;this.#revision=revision;this.#capturePaints=capturePaints;
+  readonly #invalidate=():void=>{this.#previous=undefined;this.#prefix=undefined;this.#generation++;};
+  constructor(target:HTMLCanvasElement,ratio:number,revision:RasterRevision,capturePaints:CapturePaints,cachePrefix=false){
+    this.#target=target;this.#ratio=ratio;this.#revision=revision;this.#capturePaints=capturePaints;this.#cachePrefix=cachePrefix;
     target.addEventListener?.('contextlost',this.#invalidate);
     target.addEventListener?.('contextrestored',this.#invalidate);
   }
@@ -101,32 +107,50 @@ export class RasterFrameReuse {
       return undefined;
     }
   }
-  render(scene:RenderScene,draw:()=>void):void {
+  render(scene:RenderScene,draw:(prefix?:RasterPrefixDraw)=>void):void {
     const target=this.#target;
     if(!target)throw new Error('Raster frame reuse destroyed');
     this.#syncFonts(target);
-    const prior=this.#previous;
+    const prior=this.#previous,priorPrefix=this.#prefix;
     // Do not preserve a certificate if a callback or draw fails.
-    this.#previous=undefined;
+    this.#previous=undefined;this.#prefix=undefined;
     const token=this.#revision!();
     if(token!==undefined&&typeof token!=='string'&&(typeof token!=='number'||!Number.isFinite(token)))throw new TypeError('Invalid raster revision');
     const key=token===undefined?undefined:rasterFrameKey(scene,this.#ratio),generation=this.#generation;
-    if(key&&token!==undefined&&equalKey(prior?.frame,key)){
-      const environment=this.#environment(target,scene,token);
-      if(generation===this.#generation&&equalKey(prior?.environment,environment)){
-        this.#previous=prior;return;
+    const prefix=this.#cachePrefix&&key?rasterPrefixPlan(scene,key,this.#ratio):undefined;
+    let before:Key|undefined,compatiblePrefix:PrefixCertificate|undefined;
+    if(key&&token!==undefined&&(equalKey(prior?.frame,key)||prefix&&equalKey(priorPrefix?.frame,prefix.key))){
+      before=this.#environment(target,scene,token);
+      if(generation===this.#generation){
+        if(equalKey(prior?.frame,key)&&equalKey(prior?.environment,before)){
+          this.#previous=prior;this.#prefix=priorPrefix;return;
+        }
+        if(prefix&&equalKey(priorPrefix?.frame,prefix.key)&&equalKey(priorPrefix?.environment,before))compatiblePrefix=priorPrefix;
       }
     }
-    draw();
+    // Only the second compatible complete draw pays readback setup.
+    // Once rejected, do not repeatedly capture an unsupported/transparent
+    // checkpoint until the prefix or visual environment actually changes.
+    let plan:RasterPrefixDraw|undefined;
+    if(prefix&&compatiblePrefix&&compatiblePrefix.image!==null){
+      plan=compatiblePrefix.image?{end:prefix.end,image:compatiblePrefix.image}:{end:prefix.end};
+    }
+    draw(plan);
     if(key&&token!==undefined&&generation===this.#generation){
       const environment=this.#environment(target,scene,token);
-      if(environment&&generation===this.#generation)this.#previous={frame:key,environment};
+      if(environment&&generation===this.#generation){
+        this.#previous={frame:key,environment};
+        if(prefix){
+          const image=compatiblePrefix&&equalKey(before,environment)?plan?plan.captured??null:compatiblePrefix.image:undefined;
+          this.#prefix={frame:prefix.key,environment,image};
+        }
+      }
     }
   }
   destroy():void {
     const target=this.#target;
     if(!target)return;
-    this.#previous=undefined;this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;
+    this.#previous=undefined;this.#prefix=undefined;this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;
     target.removeEventListener?.('contextlost',this.#invalidate);
     target.removeEventListener?.('contextrestored',this.#invalidate);
     for(const event of FONT_EVENTS)this.#fonts?.removeEventListener(event,this.#invalidate);
