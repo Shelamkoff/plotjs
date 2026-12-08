@@ -1256,21 +1256,21 @@ const mutants=[
     "path": "src/canvas.ts",
     "before": "if(proof.expired===0&&proof.retained<diskMarkCount(mark)){",
     "after": "if(proof.expired===0&&proof.retained<diskMarkCount(mark)&&Boolean(0)){",
-    "tests": ["tests/retained-renderers.test.mjs"]
+    "tests": ["retained-renderers.test.mjs"]
   },
   {
     "id": "canvas-growth-clone",
     "path": "src/canvas.ts",
     "before": "const candidate=new Constructor(old.path);",
     "after": "const candidate=new Constructor();",
-    "tests": ["tests/retained-renderers.test.mjs"]
+    "tests": ["retained-renderers.test.mjs"]
   },
   {
     "id": "canvas-growth-tail",
     "path": "src/canvas.ts",
     "before": "traceDisks(candidate,mark,proof.retained);",
     "after": "traceDisks(candidate,mark,0);",
-    "tests": ["tests/retained-renderers.test.mjs"]
+    "tests": ["retained-renderers.test.mjs"]
   },
   {
     "id": "lttb-linear-form-anchor",
