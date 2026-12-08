@@ -11,6 +11,7 @@ import {sameProjectionKey} from './geometry-cache.js';
 import {DIRECTORY_BLOCK,buildBucketDirectory,refreshBucketDirectory,visitExpiredBuckets} from './hit-directory.js';
 import {DuplicateRunBuilder,createDuplicateSkipper,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
 import type {DuplicateRuns} from './hit-runs.js';
+import {DensePointCells,DENSE_POINT_MIN,DENSE_POINT_MAX} from './hit-dense.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
 import type { PlotRect } from './scene.js';
@@ -513,7 +514,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
   const right=plot.x+plot.width,bottom=plot.y+plot.height,cells=n*n;
   const cell=(value:number,start:number,span:number):number=>cellIndex(value,start,span,n);
   const hasMultiCell=packed?.hasMultiCell??ordinary!.hasMultiCell;
-  let visited:Uint32Array|undefined,stamp=0;
+  let visited:Uint32Array|undefined,stamp=0,dense:DensePointCells|undefined;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);
     if(!insidePlot(x,y,plot))return undefined;
@@ -538,12 +539,20 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     function scan(id:number):void {
       const dedup=dedupCells&&id!==cells;
       if(packed){
-        const start=packed.offsets[id]!;
-        for(let j=packed.offsets[id+1]!-1;j>=start;j--){
+        const start=packed.offsets[id]!,end=packed.offsets[id+1]!,count=end-start;
+        const eligible=id!==cells&&!skip&&count>=DENSE_POINT_MIN&&count<=DENSE_POINT_MAX;
+        const tree=eligible?dense?.get(id):undefined;
+        if(tree){
+          if(nearest!==0||packed.ids[end-1]!>best)tree.visit(x,y,nearest,queryWindowTolerance,i=>{consider(i,false);return nearest;});
+          return;
+        }
+        let j=end-1;
+        for(;j>=start;j--){
           const i=packed.ids[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
           if(skip)j-=skip(i);
         }
+        if(eligible&&end-1-j>=DENSE_POINT_MIN)(dense??=new DensePointCells()).record(id,packed.ids,start,end,0,targets);
       }else{
         const bucket=id===cells?ordinary!.spill:ordinary!.bins[id];
         if(bucket)for(let j=bucket.length-1;j>=0;j--){
@@ -848,6 +857,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
 // Do not close over the transition's previous grid or temporary bucket editors.
 function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
   const {base,n,bins,spill,targets}=stream,equalRuns=stream.duplicates.ranges;
+  let dense:DensePointCells|undefined;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
     const cell=(v:number,start:number,span:number)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
@@ -874,25 +884,33 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
       const d=distance(x,y,g);
       if(d<nearest||(d===nearest&&i>best)){nearest=d;best=i;}
     }
-    function scan(bucket:Uint32Array|undefined,mayRepeat:boolean):void {
+    function scan(bucket:Uint32Array|undefined,mayRepeat:boolean,cellId:number):void {
       if(!bucket)return;
-      for(let j=bucket.length-1;j>=0;j--){
+      const count=bucket.length,eligible=mayRepeat&&!skip&&count>=DENSE_POINT_MIN&&count<=DENSE_POINT_MAX;
+      const tree=eligible?dense?.get(cellId):undefined;
+      if(tree){
+        if(nearest!==0||bucket[count-1]!-base>best)tree.visit(x,y,nearest,queryWindowTolerance,id=>{consider(id,false);return nearest;});
+        return;
+      }
+      let j=count-1;
+      for(;j>=0;j--){
         const id=bucket[j]!;
         if(nearest===0&&id-base<=best)break;
         consider(id,mayRepeat);
         if(skip)j-=skip(id);
       }
+      if(eligible&&count-1-j>=DENSE_POINT_MIN)(dense??=new DensePointCells()).record(cellId,bucket,0,count,base,targets);
     }
-    scan(spill,false);
+    scan(spill,false,-1);
     const cx=cell(x,plot.x,plot.width),cy=cell(y,plot.y,plot.height);
-    scan(bins[cy*n+cx],true);
+    scan(bins[cy*n+cx],true,cy*n+cx);
     // Keep the same conservative broad-phase bound after improvement.
     if(nearest<tolerance&&multipleCells){
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
       t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
     }
-    for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true);
+    for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true,row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
   }});
 }

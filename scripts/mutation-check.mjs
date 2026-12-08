@@ -1091,6 +1091,34 @@ const mutants=[
     "tests": ["hit-duplicate-runs.test.mjs"]
   },
   {
+    "id": "dense-refine-mixed-guard",
+    "path": "src/hit-dense.ts",
+    "before": "if(g.kind!=='point'||!Number.isFinite(g.x)||!Number.isFinite(g.y))return undefined;",
+    "after": "if(!Number.isFinite(g.x)||!Number.isFinite(g.y))return undefined;",
+    "tests": ["dense-point-cell.test.mjs"]
+  },
+  {
+    "id": "dense-refine-pruning",
+    "path": "src/hit-dense.ts",
+    "before": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>pad(nearest))return;",
+    "after": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap<pad(nearest))return;",
+    "tests": ["dense-point-cell.test.mjs"]
+  },
+  {
+    "id": "dense-refine-ordinal",
+    "path": "src/hit-dense.ts",
+    "before": "ids[i]=id;xs[i]=g.x;ys[i]=g.y;",
+    "after": "ids[i]=i;xs[i]=g.x;ys[i]=g.y;",
+    "tests": ["dense-point-cell.test.mjs"]
+  },
+  {
+    "id": "dense-refine-admission",
+    "path": "src/hit-dense.ts",
+    "before": "if(entry!==1)return;",
+    "after": "if(entry!==1||Boolean(1))return;",
+    "tests": ["dense-point-cell.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
