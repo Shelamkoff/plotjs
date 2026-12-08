@@ -87,3 +87,24 @@ export function duplicateSkip(ranges:readonly number[],ordinal:number):number {
   const start=ranges[firstRunEndingAfter(ranges,ordinal)*2];
   return start!==undefined&&start<=ordinal?ordinal-start:0;
 }
+
+/** Query-local cursor, cached interval or its complementary gap. */
+export function createDuplicateSkipper(ranges:readonly number[]):(ordinal:number)=>number {
+  if(ranges.length===2){
+    const start=ranges[0]!,end=ranges[1]!;
+    return ordinal=>ordinal>=start&&ordinal<end?ordinal-start:0;
+  }
+  let lo=Infinity,hi=-Infinity,from=-1;
+  return ordinal=>{
+    if(ordinal<lo||ordinal>=hi){
+      const j=firstRunEndingAfter(ranges,ordinal)*2,start=ranges[j];
+      if(start!==undefined&&start<=ordinal){
+        lo=start;hi=ranges[j+1]!;from=start;
+      }else{
+        lo=j===0?-Infinity:ranges[j-1]!;
+        hi=start??Infinity;from=-1;
+      }
+    }
+    return from<0?0:ordinal-from;
+  };
+}

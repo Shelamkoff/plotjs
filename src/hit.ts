@@ -9,7 +9,7 @@ import {snapshotOverlap,snapshotPosition,positionOverlap} from './ring-buffer.js
 import type {SnapshotPosition} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import {DIRECTORY_BLOCK,buildBucketDirectory,refreshBucketDirectory,visitExpiredBuckets} from './hit-directory.js';
-import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
+import {DuplicateRunBuilder,createDuplicateSkipper,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from './hit-runs.js';
 import type {DuplicateRuns} from './hit-runs.js';
 import type { DataPoint, Mark, SeriesSpec } from './series.js';
 import { NO_POINT } from './series.js';
@@ -527,6 +527,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
       if(stamp===UINT32_MAX){visited.fill(0);stamp=0;}stamp++;
     }
     let best=-1,nearest=tolerance;
+    const skip=equalRuns.length?createDuplicateSkipper(equalRuns):undefined;
     function consider(i:number,dedup:boolean):void {
       if(dedup&&visited){if(visited[i]===stamp)return;visited[i]=stamp;}
       const d=distance(x,y,targets.geometryAt(i));
@@ -541,14 +542,14 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
         for(let j=packed.offsets[id+1]!-1;j>=start;j--){
           const i=packed.ids[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
-          if(equalRuns.length)j-=duplicateSkip(equalRuns,i);
+          if(skip)j-=skip(i);
         }
       }else{
         const bucket=id===cells?ordinary!.spill:ordinary!.bins[id];
         if(bucket)for(let j=bucket.length-1;j>=0;j--){
           const i=bucket[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
-          if(equalRuns.length)j-=duplicateSkip(equalRuns,i);
+          if(skip)j-=skip(i);
         }
       }
     }
@@ -855,6 +856,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
     let best=-1,nearest=tolerance;
     let seen:Set<number>|undefined;
+    const skip=equalRuns.length?createDuplicateSkipper(equalRuns):undefined;
     const multipleCells=l!==r||t!==b;
     const dedupCells=multipleCells&&stream.hasMultiCell;
     function consider(ordinal:number,mayRepeat:boolean):void {
@@ -878,7 +880,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
         const id=bucket[j]!;
         if(nearest===0&&id-base<=best)break;
         consider(id,mayRepeat);
-        if(equalRuns.length)j-=duplicateSkip(equalRuns,id);
+        if(skip)j-=skip(id);
       }
     }
     scan(spill,false);

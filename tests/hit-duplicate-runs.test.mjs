@@ -4,7 +4,7 @@ import {RingBuffer,ColumnarData,createRegistry,createHitIndex,buildScene,createC
 import {indexTargets,createCachedHitIndex,carryStreamGrids} from '../dist/hit.js';
 import {arrayHits} from '../dist/hit-storage.js';
 import {buildCachedScene} from '../dist/scene.js';
-import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from '../dist/hit-runs.js';
+import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN,createDuplicateSkipper} from '../dist/hit-runs.js';
 
 const plot={x:10,y:20,width:128,height:128};
 const target=(i,geometry)=>({source:{kind:'cartesian',seriesId:'a',pointIndex:i,point:{x:i,y:0}},geometry});
@@ -197,4 +197,34 @@ test('bulk duplicate resume skips expired prefix without reading every interval'
  assert.deepEqual(actual.ranges,values.slice(9500*2));
  assert.ok(reads<1200,'expired intervals must not be copied or scanned: '+reads);
  assert.notEqual(actual.ranges,values);
+});
+
+test('query-local duplicate cursor preserves half-open intervals, gaps and arbitrary ordinal order',()=>{
+ let seed=0x5ca83f;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const cases=[[],[0,32],[0,32,64,96],[0,32,32,64],[0xffffffff-31,0x100000000]];
+ for(let trial=0;trial<100;trial++){
+  const ranges=[],groups=2+Math.floor(rand()*64);
+  let end=trial%3===0?0xffffffff-20000:0;
+  for(let k=0;k<groups;k++){const start=end+Math.floor(rand()*100);end=start+32+Math.floor(rand()*64);ranges.push(start,end);}
+  cases.push(ranges);
+ }
+ for(const values of cases){
+  const ranges=Object.freeze(values),skip=createDuplicateSkipper(ranges);
+  const from=ranges[0]??0,end=ranges.at(-1)??0;
+  const ids=[0,0xffffffff,0x100000000,...ranges.flatMap(v=>[v-1,v,v+1]),...Array.from({length:100},()=>Math.floor(from+rand()*(end-from+100)))];
+  for(const order of [ids,ids.toSorted((a,b)=>a-b),ids.toSorted((a,b)=>b-a)])for(const id of order)assert.equal(skip(id),duplicateSkip(ranges,id));
+ }
+});
+test('query-local duplicate cursor reuses both interval and gap bounds instead of searching each ordinal',()=>{
+ const values=Object.freeze(Array.from({length:2000},(_,i)=>Math.floor(i/2)*128+(i%2?32:0)));
+ let reads=0;
+ const ranges=new Proxy(values,{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const skip=createDuplicateSkipper(ranges);
+ for(let id=127999;id>=0;id--)assert.equal(skip(id),duplicateSkip(values,id));
+ assert.ok(reads<30000,'expected interval and gap locality: '+reads);
+ // Separate query cursors have independent mutable locality hints.
+ const a=createDuplicateSkipper(values),b=createDuplicateSkipper(values);
+ for(let id=31;id>=0;id--){
+  assert.equal(a(id),id);assert.equal(b(127999-id),0);
+ }
 });

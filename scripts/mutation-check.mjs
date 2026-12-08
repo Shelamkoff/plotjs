@@ -1063,6 +1063,34 @@ const mutants=[
     "tests": ["grid-query-window.test.mjs"]
   },
   {
+    "id": "duplicate-skip-single-end",
+    "path": "src/hit-runs.ts",
+    "before": "ordinal=>ordinal>=start&&ordinal<end?ordinal-start:0",
+    "after": "ordinal=>ordinal>=start&&ordinal<=end?ordinal-start:0",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-skip-cursor-end",
+    "path": "src/hit-runs.ts",
+    "before": "if(ordinal<lo||ordinal>=hi){",
+    "after": "if(ordinal<lo||ordinal>hi){",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-skip-gap-reset",
+    "path": "src/hit-runs.ts",
+    "before": "hi=start??Infinity;from=-1;",
+    "after": "hi=start??Infinity;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-skip-cursor-disabled",
+    "path": "src/hit-runs.ts",
+    "before": "if(ordinal<lo||ordinal>=hi){",
+    "after": "if(true){",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
