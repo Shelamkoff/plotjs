@@ -1,6 +1,6 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,visitSegmentedVisible,countSegmentedVisible,copySegmentedSuffixInto} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,countSegmentedVisible,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
@@ -75,6 +75,15 @@ export function visitSegmentedRows(source:ColumnarData,start:number,end:number,v
   if(segments===undefined)return false;
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>segments.length)throw new RangeError('Invalid segmented row interval');
   visitSegmentedVisible(segments,start,end,visit);
+  return true;
+}
+/** Internal all-X scalar traversal. Unlike the visible-row visitor, this
+ * includes missing Y rows and preserves their original ordinals. */
+export function visitSegmentedXRows(source:ColumnarData,start:number,end:number,visit:(index:number,x:number)=>void|boolean):boolean {
+  const segments=segmentsOf(source);
+  if(!segments)return false;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>segments.length)throw new RangeError('Invalid segmented X interval');
+  visitSegmentedX(segments,start,end,visit);
   return true;
 }
 
@@ -156,6 +165,8 @@ export class ColumnarData implements Iterable<DataPoint> {
     return Number.isNaN(value)?undefined:value;
   }
   at(index:number):DataPoint|undefined{
+    const segments=this.#segments;
+    if(segments!==undefined)return Number.isInteger(index)?segmentedPoint(segments,index):undefined;
     const x=this.xAt(index);if(x===undefined)return undefined;
     const y=this.yAt(index)!,size=this.sizeAt(index);
     return size===undefined?{x,y}:{x,y,size};

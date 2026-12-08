@@ -159,12 +159,19 @@ const stepLine: SeriesDefinition = {
       const pointIndices=context.hitTesting?new Uint32Array(coordinates.length/2).fill(NO_POINT):undefined;
       if(pointIndices)pointIndices[0]=from;
       let out=2;
-      for(let i=from+1;i<end;i++){
-        const x=context.x.map(xAt(series.data,i)),y=context.y.map(yAt(series.data,i)!);
+      const data=series.data;
+      if(!(count>=64&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,end,(i,rawX,rawY)=>{
+        const x=context.x.map(rawX),y=context.y.map(rawY);
+        out=writeStep(coordinates,out,mode,x0,y0,x,y);
+        if(pointIndices)pointIndices[out/2-1]=i;
+        x0=x;y0=y;
+      })))for(let i=from+1;i<end;i++){
+        const x=context.x.map(xAt(data,i)),y=context.y.map(yAt(data,i)!);
         out=writeStep(coordinates,out,mode,x0,y0,x,y);
         if(pointIndices)pointIndices[out/2-1]=i;
         x0=x;y0=y;
       }
+      if(out!==coordinates.length)throw new Error('Invalid step contour run');
       marks.push({type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth,...(pointIndices?{pointIndices}:{})});
     };
     visitRuns(series.data,false,flush);return marks;

@@ -1,7 +1,7 @@
 import { baseline, isBuiltInBar, valueAxisId, nonNullIndices } from './series.js';
 import type { Rects, SeriesContext, SeriesDefinition, SeriesSpec } from './series.js';
 import { nonempty } from './theme.js';
-import {ColumnarData,columnarSummary} from './data.js';
+import {ColumnarData,columnarSummary,visitSegmentedRows} from './data.js';
 import {composedSummary} from './composed-summary.js';
 import type { ResolvedStyle } from './theme.js';
 import {StackTotals} from './stack-totals.js';
@@ -223,7 +223,20 @@ export function prepareBars(
         }
         const seed=prefixSeeds.get(slot);
         let out=0,min=Infinity,max=-Infinity;
-        for(let i=0;i<data.length;i++){
+        if(!visitSegmentedRows(data,0,data.length,(i,x,y)=>{
+          if(ordered){
+            const ordinal=ordinals?.[i]??INDEPENDENT_X;
+            if(ordinal===INDEPENDENT_X)writeIndependent(y,endpoints,out);
+            else totals.append(undefined,y,endpoints,out,ordinal);
+          }else if(totals.aligned)totals.append(undefined,y,endpoints,out,i);
+          else{
+            seed?.(x);
+            totals.append(x,y,endpoints,out);
+          }
+          min=Math.min(min,endpoints[out]!,endpoints[out+1]!);
+          max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
+          out+=2;
+        }))for(let i=0;i<data.length;i++){
           const y=data.yAt(i)!;
           if(y===null)continue;
           if(ordered){
@@ -240,6 +253,7 @@ export function prepareBars(
           max=Math.max(max,endpoints[out]!,endpoints[out+1]!);
           out+=2;
         }
+        if(out!==endpoints.length)throw new Error('Invalid stacked endpoint count');
         member={id:series.id,data,endpoints,extent:count?Object.freeze([min,max] as const):undefined,lineage:Object.freeze({})};
       }
       if(member.extent)includeExtent(extents,axis,...member.extent);
@@ -306,7 +320,15 @@ function buildGroupedMark(bar:GroupedColumnBar,context:SeriesContext,select?:(ro
   if(!count)return undefined;
   const coordinates=new Float64Array(count*4),indices=context.hitTesting&&!select?new Uint32Array(count):undefined;
   let out=0,from:number|undefined;
-  for(let i=0;i<data.length;i++){
+  if(!visitSegmentedRows(data,0,data.length,(i,rawX,y)=>{
+    const x=context.x.map(rawX)+slot.offset;
+    from??=context.y.map(baseline);
+    const to=context.y.map(y);
+    writeComposedRect(coordinates,out,x,from,to,slot.width);
+    if(indices)indices[out/4]=i;
+    select?.(i);
+    out+=4;
+  }))for(let i=0;i<data.length;i++){
     const y=data.yAt(i)!;if(y===null)continue;
     const x=context.x.map(data.xAt(i)!)+slot.offset;
     // Preserve the first actual row's x, baseline, y projection order.
@@ -357,7 +379,14 @@ function buildStackedMark(bar:StackedColumnBar,context:SeriesContext,select?:(ro
   if(!count)return undefined;
   const coordinates=new Float64Array(count*4),indices=context.hitTesting&&!select?new Uint32Array(count):undefined;
   let out=0,endpoint=0;
-  for(let i=0;i<data.length;i++){
+  if(!visitSegmentedRows(data,0,data.length,(i,rawX)=>{
+    const x=context.x.map(rawX)+slot.offset;
+    const from=context.y.map(endpoints[endpoint++]!),to=context.y.map(endpoints[endpoint++]!);
+    writeComposedRect(coordinates,out,x,from,to,slot.width);
+    if(indices)indices[out/4]=i;
+    select?.(i);
+    out+=4;
+  }))for(let i=0;i<data.length;i++){
     if(data.yAt(i)===null)continue;
     const x=context.x.map(data.xAt(i)!)+slot.offset;
     const from=context.y.map(endpoints[endpoint++]!),to=context.y.map(endpoints[endpoint++]!);

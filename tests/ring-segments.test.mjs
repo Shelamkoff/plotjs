@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,buildScene,createChartEngine,createHitIndex,appendSeriesData} from '../dist/index.js';
-import {columnarSummary,visitSegmentedRows,countNonNull} from '../dist/data.js';
+import {columnarSummary,visitSegmentedRows,visitSegmentedXRows,countNonNull} from '../dist/data.js';
 import {columnarBubbleSizes,columnarBubbleVisibility} from '../dist/bubble-size.js';
 import {snapshotOverlap} from '../dist/ring-buffer.js';
-import {visitSegmentedVisible} from '../dist/ring-segments.js';
+import {visitSegmentedVisible,visitSegmentedX} from '../dist/ring-segments.js';
+import {composedSummary} from '../dist/composed-summary.js';
 
 const row=i=>({x:i%113===0?-0:i,y:i%19===0?null:i%71===0?-0:i%101-50,...(i%13===0?{}:{size:i%41===0?-0:i%31})});
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
@@ -216,4 +217,102 @@ test('segmented traversal fails rather than looping on an impossible block exten
  assert.throws(()=>visitSegmentedVisible(invalid,0,1,()=>{throw Error('unexpected row');}),/Invalid segmented row extent/);
  const negative={...invalid,start:2};
  assert.throws(()=>visitSegmentedVisible(negative,0,1,()=>{}),/Invalid segmented row extent/);
+});
+
+test('complete segmented row reads use one private lookup and return independent records',()=>{
+ const b=segmented(2051);
+ b.appendMany(columns(Array.from({length:3100},(_,i)=>row(i))));
+ const source=b.snapshot(),oracle=[...source];
+ const original={};
+ try{
+  for(const name of ['xAt','yAt','sizeAt']){
+   original[name]=ColumnarData.prototype[name];
+   ColumnarData.prototype[name]=()=>{throw Error('Unexpected scalar dispatch');};
+  }
+  assert.deepEqual([...source],oracle);
+  for(const i of [0,1,1023,1024,2050]){
+   const p=source.at(i);assert.deepEqual(p,oracle[i]);p.x=99;assert.deepEqual(source.at(i),oracle[i]);
+  }
+  for(const i of [-1,0.5,NaN,Infinity,'0',2051,2**32])assert.equal(source.at(i),undefined);
+ }finally{for(const name of Object.keys(original))ColumnarData.prototype[name]=original[name];}
+});
+test('all-X segmented traversal includes missing rows and validates intervals',()=>{
+ const b=segmented(2051);
+ b.appendMany(columns(Array.from({length:3100},(_,i)=>row(i))));
+ const data=b.snapshot(),oracle=[...data];
+ for(const [from,to] of [[0,0],[0,2051],[0,31],[1000,1040],[2045,2051],[2051,2051]]){
+  const actual=[];
+  assert.equal(visitSegmentedXRows(data,from,to,(...args)=>{actual.push(args);}),true);
+  assert.deepEqual(actual,oracle.slice(from,to).map((r,i)=>[from+i,r.x]));
+  const prefix=[];visitSegmentedXRows(data,from,to,(i,x)=>{prefix.push([i,x]);return prefix.length<3;});
+  assert.deepEqual(prefix,actual.slice(0,3));
+ }
+ for(const [start,end] of [[-1,2],[0,2052],[2,1],[0.5,2],[0,NaN]])assert.throws(()=>visitSegmentedXRows(data,start,end,()=>{}),RangeError);
+ assert.equal(visitSegmentedXRows(columns(oracle),0,1,()=>{throw Error('Unexpected visit');}),false);
+ const bad={capacity:1024,start:1,length:1024,shift:10,mask:1023,blocks:[{x:Float64Array.of(1),y:Float64Array.of(2),size:Float64Array.of(3)}]};
+ assert.throws(()=>visitSegmentedX(bad,0,1,()=>{}),/Invalid segmented X extent/);
+});
+test('long segmented step contours preserve all three modes, viewport and original hits',()=>{
+ const n=4099,b=segmented(n);
+ const make=i=>({x:i,y:i%997===0?null:i%2===0?-0:i%101});
+ b.appendMany(columns(Array.from({length:n},(_,i)=>make(i))));
+ b.appendMany(columns(Array.from({length:1025},(_,i)=>make(n+i))));
+ const data=b.snapshot(),oracle=[...data];
+ for(const step of ['before','after','middle'])for(const orientation of ['vertical','horizontal'])for(const viewportCulling of [false,true]){
+  const cfg=input=>({width:800,height:400,orientation,hitTesting:true,xAxis:{domain:[0,6000],...(viewportCulling?{viewport:[1900,3800]}:{})},yAxis:{domain:[0,101]},series:[{id:'a',kind:'step-line',step,viewportCulling,data:input}]});
+  assert.deepEqual(buildScene(cfg(data)),buildScene(cfg(oracle)));
+  const oldX=ColumnarData.prototype.xAt,oldY=ColumnarData.prototype.yAt;
+  let reads=0,scene;
+  try{
+   ColumnarData.prototype.xAt=function(i){reads++;return oldX.call(this,i);};
+   ColumnarData.prototype.yAt=function(i){reads++;return oldY.call(this,i);};
+   scene=buildScene({...cfg(data),hitTesting:false});
+  }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
+  if(!viewportCulling)assert.ok(reads<=2*columnarSummary(data).runs.length,'Unexpected scalar step reads '+reads);
+  assert.deepEqual(scene,buildScene({...cfg(oracle),hitTesting:false}));
+ }
+});
+test('segmented composed uniqueness includes missing Y, signed zero, nonmonotone X and FIFO suffixes',()=>{
+ const capacity=2051;
+ for(const direction of ['ascending','descending','unordered','duplicate','zero-sign']){
+  const rows=Array.from({length:capacity},(_,i)=>({x:direction==='descending'?-i:direction==='unordered'?(i*17)%capacity:i,y:i%2?null:i%31}));
+  if(direction==='duplicate')rows[1025].x=rows[15].x;
+  if(direction==='zero-sign'){rows[0].x=-0;rows[1025].x=0;}
+  const b=segmented(capacity);b.appendMany(columns(rows));
+  const data=b.snapshot(),fresh=columns(rows);
+  assert.deepEqual(composedSummary(data),composedSummary(fresh));
+  const old=ColumnarData.prototype.xAt;
+  // Warm metadata, then test a new source and require only the initial
+  // adjacent-order anchor read (unordered uniqueness still visits all X).
+  const a=segmented(capacity);a.appendMany(columns(rows));const other=a.snapshot();
+  let reads=0;
+  try{ColumnarData.prototype.xAt=function(i){reads++;return old.call(this,i);};assert.deepEqual(composedSummary(other),composedSummary(fresh));}
+  finally{ColumnarData.prototype.xAt=old;}
+  assert.ok(reads<=1);
+  const next=Array.from({length:100},(_,i)=>({x:capacity+i,y:i}));
+  b.appendMany(columns(next));const changed=b.snapshot();
+  assert.deepEqual(composedSummary(changed,data),composedSummary(columns(rows.concat(next).slice(-capacity))));
+ }
+});
+test('segmented grouped and stacked geometry preserve exact endpoint and row provenance',()=>{
+ const n=2051,make=(i,member,pattern)=>({x:pattern==='reversed'&&member===1?10000-i:pattern==='shifted'&&member===1?i+1:i,y:(i+member)%17===0?null:(i*17+member)%31-15});
+ for(const pattern of ['aligned','reversed','shifted'])for(const barLayout of ['grouped','stacked']){
+  const rings=[segmented(n),segmented(n)],rows=[[],[]];
+  for(let j=0;j<2;j++){rows[j]=Array.from({length:n},(_,i)=>make(i,j,pattern));rings[j].appendMany(columns(rows[j]));}
+  const cfg=(input,orientation='vertical')=>({width:800,height:400,barLayout,orientation,hitTesting:true,xAxis:{domain:[0,11000]},yAxis:{domain:[-50,50]},series:input.map((data,i)=>({id:String(i),kind:'bar',data,style:{barWidth:2}}))});
+  let scene;
+  const chart=createChartEngine(cfg(rings.map(r=>r.snapshot())),{render(s){scene=s;},destroy(){scene=undefined;}});
+  try{
+   for(let iteration=0;iteration<3;iteration++){
+    const batch=Array.from({length:31},(_,i)=>n+iteration*31+i);
+    for(let j=0;j<2;j++){const next=batch.map(i=>make(i,j,pattern));rings[j].appendMany(columns(next));rows[j]=rows[j].concat(next).slice(-n);}
+    const snapshots=rings.map(r=>r.snapshot()),orientation=iteration%2?'horizontal':'vertical';
+    chart.update(cfg(snapshots,orientation));const expected=buildScene(cfg(rows,orientation));
+    assert.deepEqual(chart.getScene(),expected);
+    assert.deepEqual(buildScene(cfg(snapshots,orientation)),expected);
+    const index=createHitIndex(expected),p=scene.plot;
+    for(const q of [[p.x,p.y,0],[p.x+p.width*.4,p.y+p.height*.6,5],[p.x+p.width/2,p.y+p.height/2,Number.MAX_VALUE]])assert.deepEqual(chart.hitTest(...q),index.hitTest(...q));
+   }
+  }finally{chart.destroy();}
+ }
 });

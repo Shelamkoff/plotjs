@@ -1,4 +1,4 @@
-import {columnarSummary} from './data.js';
+import {columnarSummary,countNonNull,visitSegmentedXRows} from './data.js';
 import type {ColumnarData} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 
@@ -15,6 +15,12 @@ const summaries=new WeakMap<ColumnarData,ComposedSummary>();
 function scanOrder(data:ColumnarData,start=0,order:Order='trivial'):Order {
   if(start>=data.length-1)return order;
   let previous=data.xAt(start)!;
+  if(data.length-start>=64&&visitSegmentedXRows(data,start+1,data.length,(_i,x)=>{
+    if(x===previous){order='duplicate';return false;}
+    const direction=x>previous?'ascending':'descending';
+    if(order!=='trivial'&&order!==direction){order='unordered';return false;}
+    order=direction;previous=x;return true;
+  }))return order;
   for(let i=start+1;i<data.length;i++){
     const x=data.xAt(i)!;
     if(x===previous)return 'duplicate';
@@ -28,6 +34,11 @@ function fullOrder(data:ColumnarData):Order {
   const order=scanOrder(data);
   if(order!=='unordered')return order;
   const seen=new Set<number>();
+  let duplicate=false;
+  if(visitSegmentedXRows(data,0,data.length,(_i,x)=>{
+    if(seen.has(x)){duplicate=true;return false;}
+    seen.add(x);return true;
+  }))return duplicate?'duplicate':'unordered';
   for(let i=0;i<data.length;i++){
     const x=data.xAt(i)!;
     if(seen.has(x))return 'duplicate';
@@ -46,9 +57,7 @@ function visibleCount(data:ColumnarData,previous:ColumnarData|undefined,old:Comp
     count=old.count;
     for(let i=0;i<overlap.offset;i++)if(previous.yAt(i)!==null)count--;
     for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)count++;
-  }else{
-    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)count++;
-  }
+  }else count=countNonNull(data);
   return count;
 }
 /** Prove uniqueness only from actual immutable snapshots. A retained

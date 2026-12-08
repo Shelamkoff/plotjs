@@ -1518,6 +1518,41 @@ const mutants=[
     "tests": ["ring-segments.test.mjs"]
   },
   {
+    "id": "ring-segment-row-point",
+    "path": "src/ring-segments.ts",
+    "before": "const y=Number.isNaN(rawY)?null:rawY;",
+    "after": "const y=Number.isNaN(rawY)?0:rawY;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-all-x-stop",
+    "path": "src/ring-segments.ts",
+    "before": "if(visit(index,x[i]!)===false)return;",
+    "after": "void visit(index,x[i]!);",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-all-x-wrap",
+    "path": "src/ring-segments.ts",
+    "before": "pos=pos===capacity?0:pos;",
+    "after": "pos=pos===capacity?1:pos;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-step-admission",
+    "path": "src/series.ts",
+    "before": "count>=64&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,end",
+    "after": "count>=64&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,end",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-composed-all-x",
+    "path": "src/composed-summary.ts",
+    "before": "if(visitSegmentedXRows(data,0,data.length,(_i,x)=>{",
+    "after": "if(visitSegmentedXRows(data,1,data.length,(_i,x)=>{",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

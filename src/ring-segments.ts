@@ -52,6 +52,31 @@ export function visitSegmentedVisible(source:SegmentedColumns,start:number,end:n
     if(pos===capacity)pos=0;
   }
 }
+/** Iterate all X values, including missing Y rows. Used by composed
+ * uniqueness validation, not visible geometry traversal. */
+export function visitSegmentedX(source:SegmentedColumns,start:number,end:number,visit:(index:number,x:number)=>void|boolean):void {
+  const {capacity,shift,mask,blocks}=source;
+  let index=start,pos=physical(source,start);
+  while(index<end){
+    const block=blocks[pos>>>shift]!,from=pos&mask;
+    const x=block.x,count=Math.min(end-index,x.length-from);
+    if(count<=0)throw new Error('Invalid segmented X extent');
+    for(let i=from,limit=from+count;i<limit;i++,index++){
+      if(visit(index,x[i]!)===false)return;
+    }
+    pos+=count;
+    pos=pos===capacity?0:pos;
+  }
+}
+/** One directory lookup for a complete row rather than three independent
+ * scalar addresses. No internal array or row alias escapes. */
+export function segmentedPoint(source:SegmentedColumns,index:number):{x:number;y:number|null;size?:number}|undefined {
+  if(index<0||index>=source.length)return undefined;
+  const pos=physical(source,index),block=source.blocks[pos>>>source.shift]!,offset=pos&source.mask;
+  const x=block.x[offset]!,rawY=block.y[offset]!,size=block.size[offset]!;
+  const y=Number.isNaN(rawY)?null:rawY;
+  return Number.isNaN(size)?{x,y}:{x,y,size};
+}
 export function countSegmentedVisible(source:SegmentedColumns):number {
   let count=0;
   // Counting is insensitive to FIFO order. Each initialized physical
