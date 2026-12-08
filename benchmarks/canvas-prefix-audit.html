@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Canvas retained prefix raster audit</title></head>
+<body data-status="pending"><pre id="result"></pre><script type="module">
+import {ColumnarData,buildScene} from '../dist/index.js';
+import {renderCanvas} from '../dist/canvas.js';
+import {dirtyRegion} from './canvas-prefix-region.mjs';
+
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
+const pixels=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+const diff=(a,b)=>{
+ assert(a.length===b.length,'RGBA length mismatch');
+ let changedPixels=0,maxDelta=0;
+ for(let i=0;i<a.length;i+=4){
+  let changed=false;
+  for(let j=0;j<4;j++){const d=Math.abs(a[i+j]-b[i+j]);changed||=d!==0;maxDelta=Math.max(maxDelta,d);}
+  changedPixels+=Number(changed);
+ }
+ return {changedPixels,maxDelta,exact:changedPixels===0};
+};
+function makeScene(kind,background){
+ const n=20000,random=i=>((Math.imul(i+1,2654435761)>>>0)/2**32);
+ const data=new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i/n),y:Float64Array.from({length:n},(_,i)=>.15+.7*random(i)),size:Float64Array.from({length:n},(_,i)=>1+i%30)});
+ return buildScene({width:401,height:241,insets:{left:36.25,right:16.5,top:14.75,bottom:32.25},xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},
+  theme:{background},series:[{id:'stable',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,lineWidth:1.75,stroke:'rgba(30,90,170,.35)',fill:'rgba(30,90,170,.35)'}}]});
+}
+function suffix(plot,state){
+ if(state===3)return [];
+ const {x,y,width,height}=plot;
+ // Movement includes overlap, a disjoint move, and a clipped edge.
+ const cx=state===2?x+width-1.25:x+width*.35+state*3.125,cy=y+height*.48+state*5.25;
+ return [
+  {type:'rects',color:'rgba(240,175,82,.35)',coordinates:Float64Array.of(cx-9.375,cy-5.5,14.75,10.25,cx-3.125,cy-3.25,10,9.25)},
+  {type:'dots',color:'rgba(200,40,90,.5)',radius:7.625,coordinates:Float64Array.of(cx,cy,cx+3.25,cy+1.5)},
+  {type:'circles',color:'rgba(30,190,90,.45)',coordinates:Float64Array.of(cx+4.75,cy-2.125,4.5)}
+ ];
+}
+function drawSuffix(canvas,scene,marks){
+ const ctx=canvas.getContext('2d');
+ ctx.save();
+ try{
+  ctx.setTransform(canvas.width/scene.width,0,0,canvas.height/scene.height,0,0);
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.setLineDash([]);ctx.lineCap='butt';ctx.lineJoin='round';
+  ctx.beginPath();ctx.rect(scene.plot.x,scene.plot.y,scene.plot.width,scene.plot.height);ctx.clip();
+  for(const mark of marks){
+   const c=mark.coordinates;ctx.fillStyle=mark.color;
+   if(mark.type==='rects'){
+    for(let i=0;i<c.length;i+=4)ctx.fillRect(c[i],c[i+1],c[i+2],c[i+3]);
+   }else{
+    const stride=mark.type==='dots'?2:3;
+    ctx.beginPath();
+    for(let i=0;i<c.length;i+=stride){
+     const x=c[i],y=c[i+1],r=stride===2?mark.radius:c[i+2];ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,2*Math.PI);
+    }
+    ctx.fill();
+   }
+  }
+ }finally{try{ctx.beginPath();}finally{ctx.restore();}}
+}
+function compare(kind,ratio,alpha,background){
+ const prefix=makeScene(kind,background),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha});
+ document.body.append(canvas);
+ const states=Array.from({length:4},(_,i)=>suffix(prefix.plot,i)),scenes=states.map(marks=>({...prefix,marks:[...prefix.marks,...marks]}));
+ const sequence=[1,2,0,3,1,0,2,3],render=i=>renderCanvas(canvas,scenes[i],ratio),flush=()=>ctx.getImageData(0,0,1,1);
+ let image,copy;
+ try{
+  // Compare all alternatives to actual full renderer output on the same
+  // target and check the reference again after each candidate sequence.
+  const expected=scenes.map((_,i)=>{render(i);return pixels(canvas).data;});
+  let start=performance.now();renderCanvas(canvas,prefix,ratio);image=pixels(canvas);const imageSetupMs=performance.now()-start;
+  copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;
+  start=performance.now();
+  const copyCtx=copy.getContext('2d',{alpha});copyCtx.globalCompositeOperation='copy';copyCtx.drawImage(canvas,0,0);copyCtx.getImageData(0,0,1,1);
+  const copySetupMs=performance.now()-start;
+  const W=canvas.width,H=canvas.height,sx=W/prefix.width,sy=H/prefix.height;
+  const regions=sequence.map((i,k)=>dirtyRegion(states[k===0?0:sequence[k-1]],states[i],W,H,sx,sy));
+  assert(regions.every(r=>r!==undefined),'Unexpected dirty region rejection');
+  const results=[];
+  for(const variant of ['put-full','copy-full','put-dirty']){
+   const samples=[],referenceSamples=[],checks=[],control=[];
+   function prepare(){render(0);}
+   function update(previous,next,region){
+    if(variant==='put-full')ctx.putImageData(image,0,0);
+    else if(variant==='copy-full'){
+     ctx.save();try{
+      ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='copy';
+      ctx.imageSmoothingEnabled=false;ctx.drawImage(copy,0,0);
+     }finally{ctx.restore();}
+    }else if(region)ctx.putImageData(image,0,0,region.x,region.y,region.width,region.height);
+    drawSuffix(canvas,prefix,states[next]);
+   }
+   // The uninterrupted parity sequence must not rely on full redraw
+   // between candidate frames, including hiding and re-showing the tail.
+   prepare();let previous=0;
+   for(let k=0;k<sequence.length;k++){
+    const i=sequence[k];update(previous,i,regions[k]);checks.push({step:k,state:i,...diff(expected[i],pixels(canvas).data)});previous=i;
+   }
+   for(let i=0;i<scenes.length;i++){render(i);control.push(diff(expected[i],pixels(canvas).data));}
+   // Timing excludes scene construction and checkpoint creation. Alternate
+   // complete sequences so the dirty variant starts with the correct old tail.
+   const runFull=()=>{prepare();const t=performance.now();for(const i of sequence){render(i);flush();}return (performance.now()-t)/sequence.length;};
+   const runCandidate=()=>{prepare();let prior=0;const t=performance.now();for(let k=0;k<sequence.length;k++){const i=sequence[k];update(prior,i,regions[k]);flush();prior=i;}return (performance.now()-t)/sequence.length;};
+   for(let round=0;round<4;round++){
+    let a,b;
+    if(round%2){b=runCandidate();a=runFull();}else{a=runFull();b=runCandidate();}
+    if(round>=1){referenceSamples.push(a);samples.push(b);}
+   }
+   const stable=control.every(x=>x.exact);
+   results.push({variant,comparisons:checks.length,exact:stable&&checks.every(x=>x.exact),referenceStable:stable,checks,
+    referenceChangedPixels:Math.max(...control.map(x=>x.changedPixels)),maxChangedPixels:Math.max(...checks.map(x=>x.changedPixels)),maxDelta:Math.max(...checks.map(x=>x.maxDelta)),referenceMs:stats(referenceSamples),candidateMs:stats(samples),
+    restoredPixels:variant==='put-dirty'?regions.reduce((sum,r)=>sum+(r?r.width*r.height:0),0)/regions.length:W*H});
+  }
+  return {kind,ratio,alpha,background,count:20000,backingPixels:W*H,imageBytes:image.data.byteLength,imageSetupMs,copySetupMs,results};
+ }finally{canvas.remove();if(copy){copy.width=1;copy.height=1;}}
+}
+try{
+ const cases=[];
+ for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha,background] of [[1,true,'#ffffff'],[1.25,true,'rgba(244,239,231,.55)'],[1.25,false,'rgba(244,239,231,.55)']])cases.push(compare(kind,ratio,alpha,background));
+ const rows=cases.flatMap(c=>c.results);
+ const summaries=['put-full','copy-full','put-dirty'].map(variant=>{
+  const selected=rows.filter(r=>r.variant===variant),stable=selected.filter(r=>r.referenceStable);
+  return {variant,scenarios:selected.length,exact:stable.filter(r=>r.exact).length,nonexact:stable.filter(r=>!r.exact).length,inconclusive:selected.length-stable.length,maxChangedPixels:Math.max(0,...stable.map(r=>r.maxChangedPixels)),maxDelta:Math.max(0,...stable.map(r=>r.maxDelta))};
+ });
+ document.querySelector('#result').textContent=JSON.stringify({cases,summaries});
+ document.body.dataset.status='pass';
+}catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
+</script></body></html>
