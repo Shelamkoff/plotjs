@@ -881,6 +881,34 @@ const mutants=[
     "tests": ["sampling.test.mjs"]
   },
   {
+    "id": "dense-prefix-clip",
+    "path": "src/stream-geometry.ts",
+    "before": "count+=Math.min(run.end,cutoff)-run.start;",
+    "after": "count+=run.end-run.start;",
+    "tests": ["stream-scatter.test.mjs"]
+  },
+  {
+    "id": "dense-tail-clip",
+    "path": "src/stream-geometry.ts",
+    "before": "count+=run.end-Math.max(run.start,cutoff);",
+    "after": "count+=run.end-run.start;",
+    "tests": ["stream-scatter.test.mjs"]
+  },
+  {
+    "id": "dense-tail-first",
+    "path": "src/stream-geometry.ts",
+    "before": "return {count,firstRun};",
+    "after": "return {count,firstRun:0};",
+    "tests": ["stream-scatter.test.mjs"]
+  },
+  {
+    "id": "dense-boundary-admission",
+    "path": "src/stream-geometry.ts",
+    "before": "overlap.offset+data.length-overlap.count<=(oldRuns.length+runs.length)/4;",
+    "after": "overlap.offset+data.length-overlap.count<0;",
+    "tests": ["stream-scatter.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

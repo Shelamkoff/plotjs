@@ -1,4 +1,5 @@
 import {ColumnarData,columnarSummary} from './data.js';
+import type {DataRun} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
 import type {GeometryEntry} from './geometry-cache.js';
@@ -133,6 +134,27 @@ function runCounts(runs:readonly {readonly start:number;readonly end:number}[],c
   }
   return {total,before};
 }
+/** Count only the nonmissing rows intersecting the expired prefix. */
+export function countRunPrefix(runs:readonly DataRun[],cutoff:number):number {
+  let count=0;
+  for(let i=0;i<runs.length;i++){
+    const run=runs[i]!;
+    if(run.start>=cutoff)break;
+    count+=Math.min(run.end,cutoff)-run.start;
+  }
+  return count;
+}
+/** Count the appended suffix backwards and retain its first run index. */
+export function countRunTail(runs:readonly DataRun[],cutoff:number):{count:number;firstRun:number} {
+  let count=0,firstRun=runs.length;
+  while(firstRun>0){
+    const run=runs[firstRun-1]!;
+    if(run.end<=cutoff)break;
+    firstRun--;
+    count+=run.end-Math.max(run.start,cutoff);
+  }
+  return {count,firstRun};
+}
 /** Dense native marks have one primitive per nonmissing observation. */
 export function tryExtendScatter(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,previous:Scene,context:SeriesContext,horizontal:boolean):readonly Dots[]|undefined {
   return extendDense(data,key,old,previous,context,horizontal,'dots');
@@ -156,20 +178,31 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
   const overlap=snapshotOverlap(source,data);
   if(!overlap)return undefined;
   const oldRuns=columnarSummary(source).runs,runs=columnarSummary(data).runs;
-  let prior:{total:number;before:number},current:{total:number;before:number};
-  if(oldRuns!==undefined&&runs!==undefined){
+  let prior:{total:number;before:number},current:{total:number;before:number},firstTailRun=0;
+  // Each changed row intersects at most one run. Bound the boundary
+  // traversal by churn; keep the established full count for large edits.
+  const smallChurn=oldRuns!==undefined&&runs!==undefined&&
+    overlap.offset+data.length-overlap.count<=(oldRuns.length+runs.length)/4;
+  if(oldRuns!==undefined&&runs!==undefined&&!smallChurn){
     prior=runCounts(oldRuns,overlap.offset);current=runCounts(runs,overlap.count);
   }else{
     // Scatter, overlay and grouped bars are independent per nonmissing
     // row once the projection and slot dependencies match. Stacked bars
     // additionally require matching composition lineage and endpoint count.
-    // Count only expired and appended rows when bounded runs are unavailable.
+    // A validated committed native mark certifies the old visible count.
+    // Count only changed rows, using boundary runs on the small-churn path.
     const oldMark=previous.marks[old.markStart],stride=kind==='dots'?2:4;
     const total=old.markStart===old.markEnd?0:oldMark?.type===kind?oldMark.coordinates.length/stride:-1;
-    if(total<0)return undefined;
+    if(!Number.isSafeInteger(total)||total<0)return undefined;
     let expired=0,added=0;
-    for(let i=0;i<overlap.offset;i++)if(source.yAt(i)!==null)expired++;
-    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)added++;
+    if(smallChurn){
+      expired=countRunPrefix(oldRuns,overlap.offset);
+      const tail=countRunTail(runs,overlap.count);
+      added=tail.count;firstTailRun=tail.firstRun;
+    }else{
+      for(let i=0;i<overlap.offset;i++)if(source.yAt(i)!==null)expired++;
+      for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)added++;
+    }
     if(expired>total||total-expired>overlap.count)return undefined;
     prior={total,before:expired};current={total:total-expired+added,before:total-expired};
   }
@@ -191,7 +224,10 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
       coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;
     };
     if(runs!==undefined){
-      for(const {start,end} of runs)for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+      for(let r=firstTailRun;r<runs.length;r++){
+        const {start,end}=runs[r]!;
+        for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+      }
     }else{
       for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
     }
@@ -221,7 +257,10 @@ function extendDense(data:ColumnarData,key:readonly unknown[],old:GeometryEntry,
     out+=4;
   }
   if(runs!==undefined){
-    for(const {start,end} of runs)for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+    for(let r=firstTailRun;r<runs.length;r++){
+      const {start,end}=runs[r]!;
+      for(let i=Math.max(start,overlap.count);i<end;i++)project(i);
+    }
   }else{
     for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)project(i);
   }

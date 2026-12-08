@@ -2,6 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,LinearScale,buildScene,createChartEngine,createHitIndex,SeriesRegistry} from '../dist/index.js';
 import {scatterHits} from '../dist/hit-storage.js';
+import {countRunPrefix,countRunTail,tryExtendScatter} from '../dist/stream-geometry.js';
+import {columnarSummary} from '../dist/data.js';
 const row=i=>({x:i%100,y:i%19===18?null:(i*17)%100,size:i});
 const config=(data,extra={},series={})=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind:'scatter',data,...series}],...extra});
 const recorder=()=>({scene:undefined,fail:false,render(scene){if(this.fail)throw Error('device');this.scene=scene;},destroy(){}});
@@ -87,4 +89,78 @@ test('fragmented stream uses explicit mapping, then safely returns to compact ro
  const data=new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(2)});
  assert.throws(()=>scatterHits(data,'a',[{start:0,end:1}],[]),/Invalid native scatter geometry/);
  assert.throws(()=>scatterHits(data,'a',[],[{type:'dots',coordinates:Float64Array.of(1,2),radius:2,color:'red'}]),/Invalid native scatter run count/);
+});
+
+test('dense FIFO run deltas visit only affected boundaries and match scalar row counts',()=>{
+ let seed=0x51920;const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ function runsOf(rows){
+  const runs=[];let i=0;
+  while(i<rows.length){
+   if(!rows[i]){i++;continue;}
+   const start=i;while(i<rows.length&&rows[i])i++;
+   runs.push({start,end:i,ascending:true});
+  }
+  return runs;
+ }
+ for(let t=0;t<1000;t++){
+  const n=1+Math.floor(random()*512),old=Array.from({length:n},()=>random()>.35),expired=Math.floor(random()*n);
+  const retained=old.slice(expired),tail=Array.from({length:Math.floor(random()*512)},()=>random()>.35),next=[...retained,...tail];
+  const a=countRunPrefix(runsOf(old),expired),runs=runsOf(next),b=countRunTail(runs,retained.length);
+  assert.equal(a,old.slice(0,expired).filter(Boolean).length);
+  assert.equal(b.count,tail.filter(Boolean).length);
+  const selected=[];
+  for(let j=b.firstRun;j<runs.length;j++)for(let i=Math.max(runs[j].start,retained.length);i<runs[j].end;i++)selected.push(i);
+  assert.deepEqual(selected,next.flatMap((v,i)=>v&&i>=retained.length?[i]:[]));
+  assert.equal(old.filter(Boolean).length-a+b.count,next.filter(Boolean).length);
+ }
+ const runs=Array.from({length:10000},(_,i)=>({start:4*i,end:4*i+3,ascending:true}));
+ let reads=0;
+ const watched=new Proxy(runs,{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ assert.equal(countRunPrefix(watched,2),2);
+ assert.deepEqual(countRunTail(watched,39998),{count:1,firstRun:9999});
+ assert.equal(reads,4);
+ assert.equal(countRunPrefix([],0),0);
+ assert.deepEqual(countRunTail([],0),{count:0,firstRun:0});
+ assert.deepEqual(countRunTail(runs,40000),{count:0,firstRun:10000});
+ assert.deepEqual(countRunTail(runs,0),{count:30000,firstRun:0});
+});
+test('small-churn native scatter uses boundary run counts without full metadata traversal',()=>{
+ const n=16000,ring=new RingBuffer(n);
+ const row=i=>({x:i%100,y:i%32===31?null:i%100});
+ ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+ const source=ring.snapshot(),oldRuns=columnarSummary(source).runs;
+ assert.ok(oldRuns&&oldRuns.length>100);
+ const coordinates=Float64Array.from(Array.from(source).flatMap(p=>p.y===null?[]:[p.x,p.y]));
+ const mark=Object.freeze({type:'dots',coordinates,color:'red',radius:2}),old={key:[source],markStart:0,markEnd:1,hitStart:0,hitEnd:0},previous={marks:[mark]};
+ const context={x:{map:x=>x},y:{map:y=>y},style:{fill:'red',radius:2}};
+ ring.appendMany([row(n),row(n+1),{x:3,y:null},row(n+3)]);
+ const data=ring.snapshot(),runs=columnarSummary(data).runs;
+ assert.ok(runs&&runs.length>100);
+ const expected=Float64Array.from(Array.from(data).flatMap(p=>p.y===null?[]:[p.x,p.y]));
+ // The full-count lane iterates both run arrays. Observe it directly,
+ // outside unrelated scene preparation and hit range construction.
+ const original=Array.prototype[Symbol.iterator];let iterations=0,extended;
+ Array.prototype[Symbol.iterator]=function(){
+  if(this===oldRuns||this===runs)iterations++;
+  return original.call(this);
+ };
+ try{extended=tryExtendScatter(data,[data],old,previous,context,false);}
+ finally{Array.prototype[Symbol.iterator]=original;}
+ assert.equal(iterations,0);assert.ok(extended);
+ assert.deepEqual(extended[0].coordinates,expected);
+ assert.deepEqual(mark.coordinates,coordinates);
+});
+test('bounded-run dense FIFO retains exact scatter and bar geometry across small and large updates',()=>{
+ for(const kind of ['scatter','bar'])for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
+  const n=1536,ring=new RingBuffer(n),row=i=>({x:i%100,y:i%32===31?null:i%100});
+  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const make=()=>config(ring.snapshot(),{orientation,hitTesting},{kind}),r=recorder(),chart=createChartEngine(make(),r);
+  for(const size of [1,3,7,1000,1]){
+   const before=r.scene,old=chart.getScene();
+   ring.appendMany(Array.from({length:size},(_,i)=>row(i+size)));
+   const next=make();chart.update(next);assert.deepEqual(chart.getScene(),buildScene(next));assert.deepEqual(before,old);
+   if(hitTesting){const p=old.plot,q=[p.x+p.width*.42,p.y+p.height*.64,6];assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(next)).hitTest(...q));}
+  }
+  chart.destroy();
+ }
 });
