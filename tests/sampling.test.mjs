@@ -286,6 +286,13 @@ test('collinear certification rejects off-lattice fractional candidates before m
  assert.ok(Number.isSafeInteger(dx));
  assert.deepEqual(exactLttb(data,3),[0,2,3]);
  assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,3]);
+ // Isolate the coordinate guard from the product guard: the entire
+ // endpoint direction reduces to (1,1), so every rounded product
+ // is safe. Only the original off-lattice coordinate rejects this.
+ const m=Number.MIN_VALUE,translated=[{x:-2,y:-2},{x:-2,y:-2},{x:m,y:0},{x:2,y:2}];
+ assert.equal(m-(-2),0-(-2));
+ assert.deepEqual(exactLttb(translated,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(translated,opts('lttb',3))],[0,2,3]);
 });
 test('collinear and near-collinear selection agrees with the exact lattice across grids and gaps',()=>{
  let state=0x113112;const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2**32);
