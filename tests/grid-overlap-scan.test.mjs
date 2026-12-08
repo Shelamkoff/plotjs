@@ -156,3 +156,15 @@ test('zero-hit probe rebases absolute FIFO ordinals and retains the old index',(
  assert.equal(actual.result.source.point.x,count);
  assert.deepEqual(old.index.hitTest(...query),previous);
 });
+
+test('zero tolerance without an incumbent is an exact miss on both grid strategies',()=>{
+ for(const count of [64,16384]){
+  const raw=rangeOf(count,0,i=>({kind:'point',x:200+i%31/100,y:200+i%37/100}));
+  const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
+  for(const index of [indexTargets(raw,plot),indexStream('scatter',source,raw,plot).index]){
+   assert.equal(index.hitTest(190,190,0),undefined);
+   assert.equal(index.hitTest(200.003,200.004,0),undefined);
+   assert.deepEqual(index.hitTest(200,200,0),indexTargets(raw,plot,0).hitTest(200,200,0));
+  }
+ }
+});

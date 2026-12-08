@@ -611,7 +611,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     // the same padded admission window, including its rounded ties.
     scan(cells);
     scan(center);
-    if(nearest===0)return Object.freeze({...targets.at(best),distance:0});
+    if(nearest===0)return best<0?undefined:Object.freeze({...targets.at(best),distance:0});
     if(multipleCells&&nearest<tolerance){
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,right),plot.x,plot.width);
@@ -973,7 +973,7 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
     }
     scan(spill,false,-1);
     scan(bins[center],true,center);
-    if(nearest===0)return Object.freeze({...targets.at(best),distance:0});
+    if(nearest===0)return best<0?undefined:Object.freeze({...targets.at(best),distance:0});
     // Keep the same conservative broad-phase bound after improvement.
     if(nearest<tolerance&&multipleCells){
       extent=queryWindowTolerance(nearest);
