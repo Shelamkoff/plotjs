@@ -28,10 +28,12 @@ try{
  const result=await page.evaluate(()=>({status:document.body.dataset.status,text:document.querySelector('#result').textContent}));
  assert.deepEqual(errors,[]);assert.equal(result.status,'pass',result.text);
  const data=JSON.parse(result.text);
- assert.equal(data.cases.length,9);assert.equal(data.summaries.length,3);
+ assert.equal(data.cases.length,data.p3?13:12);assert.equal(data.summaries.length,3);
+ assert.equal(data.readback,'full');assert.equal(data.preparedFrameFlushed,true);
+ assert.ok(data.cases.every(c=>c.readback==='full'));
  assert.ok(data.cases.every(c=>c.results.length===3&&c.results.every(r=>r.comparisons===8)));
  for(const row of data.cases)console.log('PLOTJS_PREFIX_CASE '+JSON.stringify(row));
- console.log('PLOTJS_PREFIX_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),summaries:data.summaries,comparisons:216}));
+ console.log('PLOTJS_PREFIX_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),summaries:data.summaries,comparisons:data.cases.length*3*8,p3:data.p3,readback:data.readback,preparedFrameFlushed:data.preparedFrameFlushed}));
  // Deliberately diagnostic: a raster mismatch is recorded, not silently
  // accepted as a production rendering change.
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

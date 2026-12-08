@@ -7,7 +7,7 @@ import {dirtyRegion} from './canvas-prefix-region.mjs';
 
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
-const pixels=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+const pixels=(canvas,colorSpace='srgb')=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height,...(colorSpace==='srgb'?[]:[{colorSpace}]));
 const diff=(a,b)=>{
  assert(a.length===b.length,'RGBA length mismatch');
  let changedPixels=0,maxDelta=0;
@@ -18,11 +18,11 @@ const diff=(a,b)=>{
  }
  return {changedPixels,maxDelta,exact:changedPixels===0};
 };
-function makeScene(kind,background){
- const n=20000,random=i=>((Math.imul(i+1,2654435761)>>>0)/2**32);
+function makeScene(kind,background,n,colorSpace){
+ const random=i=>((Math.imul(i+1,2654435761)>>>0)/2**32);
  const data=new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i/n),y:Float64Array.from({length:n},(_,i)=>.15+.7*random(i)),size:Float64Array.from({length:n},(_,i)=>1+i%30)});
  return buildScene({width:401,height:241,insets:{left:36.25,right:16.5,top:14.75,bottom:32.25},xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},
-  theme:{background},series:[{id:'stable',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,lineWidth:1.75,stroke:'rgba(30,90,170,.35)',fill:'rgba(30,90,170,.35)'}}]});
+  theme:{background},series:[{id:'stable',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,lineWidth:1.75,stroke:colorSpace==='display-p3'?'color(display-p3 0.05 0.75 0.2 / .41)':'rgba(30,90,170,.35)',fill:colorSpace==='display-p3'?'color(display-p3 0.05 0.75 0.2 / .41)':'rgba(30,90,170,.35)'}}]});
 }
 function suffix(plot,state){
  if(state===3)return [];
@@ -57,28 +57,47 @@ function drawSuffix(canvas,scene,marks){
   }
  }finally{try{ctx.beginPath();}finally{ctx.restore();}}
 }
-function compare(kind,ratio,alpha,background){
- const prefix=makeScene(kind,background),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha});
+function compare(kind,ratio,alpha,background,count=20000,colorSpace='srgb'){
+ const prefix=makeScene(kind,background,count,colorSpace),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha,colorSpace});
+ assert(ctx,'Missing Canvas 2D context');
+ const read=()=>pixels(canvas,colorSpace);
+ const attributes=ctx.getContextAttributes?.();
+ if(colorSpace!=='srgb')assert(attributes?.colorSpace===colorSpace,'Requested context color space unavailable');
  document.body.append(canvas);
  const states=Array.from({length:4},(_,i)=>suffix(prefix.plot,i)),scenes=states.map(marks=>({...prefix,marks:[...prefix.marks,...marks]}));
- const sequence=[1,2,0,3,1,0,2,3],render=i=>renderCanvas(canvas,scenes[i],ratio),flush=()=>ctx.getImageData(0,0,1,1);
+ // A one-pixel readback is not a full backing-buffer completion witness.
+ // Every timed frame includes the same complete RGBA readback.
+ let sink=0;
+ const sequence=[1,2,0,3,1,0,2,3],render=i=>renderCanvas(canvas,scenes[i],ratio),flush=()=>{const image=read();sink^=image.data[image.data.length-1];};
  let image,copy;
  try{
   // Compare all alternatives to actual full renderer output on the same
   // target and check the reference again after each candidate sequence.
-  const expected=scenes.map((_,i)=>{render(i);return pixels(canvas).data;});
-  let start=performance.now();renderCanvas(canvas,prefix,ratio);image=pixels(canvas);const imageSetupMs=performance.now()-start;
+  const expected=scenes.map((_,i)=>{render(i);return read().data;});
+  let start=performance.now();renderCanvas(canvas,prefix,ratio);image=read();const imageSetupMs=performance.now()-start;
+  if(colorSpace!=='srgb')assert(image.colorSpace===colorSpace,'Unexpected ImageData color space');
   copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;
   start=performance.now();
-  const copyCtx=copy.getContext('2d',{alpha});copyCtx.globalCompositeOperation='copy';copyCtx.drawImage(canvas,0,0);copyCtx.getImageData(0,0,1,1);
+  const copyCtx=copy.getContext('2d',{alpha,colorSpace});copyCtx.globalCompositeOperation='copy';copyCtx.drawImage(canvas,0,0);pixels(copy,colorSpace);
   const copySetupMs=performance.now()-start;
+  // A checkpoint is not necessarily a lossless representation of a
+  // translucent native backing. Inspect the prefix before and after each
+  // transfer, then test composition with the changing suffix separately.
+  ctx.putImageData(image,0,0);
+  const imageRoundTrip=diff(image.data,read().data);
+  renderCanvas(canvas,prefix,ratio);
+  ctx.save();try{
+   ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='copy';
+   ctx.imageSmoothingEnabled=false;ctx.drawImage(copy,0,0);
+  }finally{ctx.restore();}
+  const copyRoundTrip=diff(image.data,read().data);
   const W=canvas.width,H=canvas.height,sx=W/prefix.width,sy=H/prefix.height;
   const regions=sequence.map((i,k)=>dirtyRegion(states[k===0?0:sequence[k-1]],states[i],W,H,sx,sy));
   assert(regions.every(r=>r!==undefined),'Unexpected dirty region rejection');
   const results=[];
   for(const variant of ['put-full','copy-full','put-dirty']){
    const samples=[],referenceSamples=[],checks=[],control=[];
-   function prepare(){render(0);}
+   function prepare(){render(0);flush();}
    function update(previous,next,region){
     if(variant==='put-full')ctx.putImageData(image,0,0);
     else if(variant==='copy-full'){
@@ -93,14 +112,15 @@ function compare(kind,ratio,alpha,background){
    // between candidate frames, including hiding and re-showing the tail.
    prepare();let previous=0;
    for(let k=0;k<sequence.length;k++){
-    const i=sequence[k];update(previous,i,regions[k]);checks.push({step:k,state:i,...diff(expected[i],pixels(canvas).data)});previous=i;
+    const i=sequence[k];update(previous,i,regions[k]);checks.push({step:k,state:i,...diff(expected[i],read().data)});previous=i;
    }
-   for(let i=0;i<scenes.length;i++){render(i);control.push(diff(expected[i],pixels(canvas).data));}
+   for(let i=0;i<scenes.length;i++){render(i);control.push(diff(expected[i],read().data));}
    // Timing excludes scene construction and checkpoint creation. Alternate
    // complete sequences so the dirty variant starts with the correct old tail.
    const runFull=()=>{prepare();const t=performance.now();for(const i of sequence){render(i);flush();}return (performance.now()-t)/sequence.length;};
    const runCandidate=()=>{prepare();let prior=0;const t=performance.now();for(let k=0;k<sequence.length;k++){const i=sequence[k];update(prior,i,regions[k]);flush();prior=i;}return (performance.now()-t)/sequence.length;};
-   for(let round=0;round<4;round++){
+   const rounds=count>=20000?4:3;
+   for(let round=0;round<rounds;round++){
     let a,b;
     if(round%2){b=runCandidate();a=runFull();}else{a=runFull();b=runCandidate();}
     if(round>=1){referenceSamples.push(a);samples.push(b);}
@@ -110,18 +130,30 @@ function compare(kind,ratio,alpha,background){
     referenceChangedPixels:Math.max(...control.map(x=>x.changedPixels)),maxChangedPixels:Math.max(...checks.map(x=>x.changedPixels)),maxDelta:Math.max(...checks.map(x=>x.maxDelta)),referenceMs:stats(referenceSamples),candidateMs:stats(samples),
     restoredPixels:variant==='put-dirty'?regions.reduce((sum,r)=>sum+(r?r.width*r.height:0),0)/regions.length:W*H});
   }
-  return {kind,ratio,alpha,background,count:20000,backingPixels:W*H,imageBytes:image.data.byteLength,imageSetupMs,copySetupMs,results};
+  return {kind,ratio,alpha,background,count,colorSpace,actualColorSpace:attributes?.colorSpace??'unknown',imageColorSpace:image.colorSpace??'unknown',backingPixels:W*H,imageBytes:image.data.byteLength,imageSetupMs,copySetupMs,imageRoundTrip,copyRoundTrip,readback:'full',sink,results};
  }finally{canvas.remove();if(copy){copy.width=1;copy.height=1;}}
 }
 try{
  const cases=[];
  for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha,background] of [[1,true,'#ffffff'],[1.25,true,'rgba(244,239,231,.55)'],[1.25,false,'rgba(244,239,231,.55)']])cases.push(compare(kind,ratio,alpha,background));
+ // Additional low-alpha, transparent, high-DPR and wide-gamut fixtures.
+ // Keep these stress cases smaller so they remain useful on CI.
+ cases.push(compare('scatter',1.25,true,'transparent',4096));
+ cases.push(compare('bubble',.75,true,'rgba(249,1,125,.02)',4096));
+ cases.push(compare('line',2,true,'transparent',4096));
+ let p3=false;
+ try{
+  const c=document.createElement('canvas'),ctx=c.getContext('2d',{colorSpace:'display-p3'});
+  p3=ctx?.getContextAttributes?.().colorSpace==='display-p3'&&CSS.supports('color','color(display-p3 1 0 .5 / .1)')&&
+    ctx.getImageData(0,0,1,1,{colorSpace:'display-p3'}).colorSpace==='display-p3';
+ }catch{}
+ if(p3)cases.push(compare('scatter',1.25,true,'color(display-p3 1 0 .5 / .1)',4096,'display-p3'));
  const rows=cases.flatMap(c=>c.results);
  const summaries=['put-full','copy-full','put-dirty'].map(variant=>{
   const selected=rows.filter(r=>r.variant===variant),stable=selected.filter(r=>r.referenceStable);
   return {variant,scenarios:selected.length,exact:stable.filter(r=>r.exact).length,nonexact:stable.filter(r=>!r.exact).length,inconclusive:selected.length-stable.length,maxChangedPixels:Math.max(0,...stable.map(r=>r.maxChangedPixels)),maxDelta:Math.max(0,...stable.map(r=>r.maxDelta))};
  });
- document.querySelector('#result').textContent=JSON.stringify({cases,summaries});
+ document.querySelector('#result').textContent=JSON.stringify({cases,summaries,p3,readback:'full',preparedFrameFlushed:true});
  document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
 </script></body></html>
