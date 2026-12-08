@@ -10,6 +10,7 @@ on:
       - 'tests/retained-renderers.test.mjs'
       - 'benchmarks/browser-load.html'
       - 'scripts/browser-load.mjs'
+      - 'scripts/mutation-check.mjs'
       - 'tests/svg-path-cache.test.mjs'
       - 'benchmarks/svg-command-serialization.mjs'
 permissions:
