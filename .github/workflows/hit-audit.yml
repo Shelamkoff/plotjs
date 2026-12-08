@@ -10,6 +10,7 @@ on:
       - 'benchmarks/hit-overlap.mjs'
       - 'src/hit.ts'
       - 'tests/grid-overlap-scan.test.mjs'
+      - 'scripts/dense-grid-release-probe.mjs'
       - 'src/hit-dense.ts'
 permissions:
   contents: read
@@ -37,6 +38,7 @@ jobs:
       - run: node benchmarks/hit-dense-shapes.mjs
       - run: node benchmarks/hit-overlap.mjs
       - run: node benchmarks/hit-overlap.mjs 59bd7fc6375d07213f30ef8c63eca6b213168190
+      - run: node --expose-gc scripts/dense-grid-release-probe.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
