@@ -41,18 +41,59 @@ function normalizer(lo:number,hi:number):(v:number)=>number {
   if(Number.isFinite(span))return v=>(v-lo)/span;
   const half=hi/2-lo/2;return v=>(v/2-lo/2)/half;
 }
+/** Choose a small exact power-of-two lattice for the endpoints of
+ * one axis. Scaling upwards by a power of two is exact when finite.
+ * Unsupported exponents or unsafe integers disable the certificate. */
+function lineAxis(a:number,b:number):readonly [scale:number,anchor:number,delta:number]|undefined {
+  const max=Number.MAX_SAFE_INTEGER;
+  for(let i=0,scale=1;i<=52;i++,scale*=2){
+    const first=a*scale,last=b*scale;
+    if(Math.abs(first)>max||Math.abs(last)>max)return undefined;
+    if(Number.isSafeInteger(first)&&Number.isSafeInteger(last)){
+      const delta=last-first;
+      return Number.isSafeInteger(delta)?[scale,first,delta]:undefined;
+    }
+  }
+  return undefined;
+}
+/** Prove zero original-coordinate cross product without rounded
+ * cancellation. Independent exact axis scales preserve collinearity.
+ * A failed certificate says nothing about geometric collinearity;
+ * the usual LTTB ranking remains authoritative in that case. */
+function lineCertificate(ax:number,ay:number,bx:number,by:number):((x:number,y:number)=>boolean)|undefined {
+  // A constant axis is handled by the ordinary extent scan. Coincident
+  // endpoints cannot define a nonconstant line.
+  if(ax===bx||ay===by)return undefined;
+  const xs=lineAxis(ax,bx),ys=lineAxis(ay,by);
+  if(xs===undefined||ys===undefined)return undefined;
+  const [scaleX,anchorX,dx]=xs,[scaleY,anchorY,dy]=ys;
+  // Reduce the direction by its positive integer gcd. All operands
+  // and remainders are exact safe integers, so the line is unchanged.
+  let a=Math.abs(dx),b=Math.abs(dy);
+  while(b!==0){const r=a%b;a=b;b=r;}
+  const ux=dx/a,uy=dy/a;
+  return (x:number,y:number)=>{
+    const sx=x*scaleX,sy=y*scaleY,u=sx-anchorX,v=sy-anchorY;
+    if(!Number.isSafeInteger(sx)||!Number.isSafeInteger(sy)||!Number.isSafeInteger(u)||!Number.isSafeInteger(v))return false;
+    const p=u*uy,q=v*ux;
+    return Number.isSafeInteger(p)&&Number.isSafeInteger(q)&&p===q;
+  };
+}
 function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  let line=lineCertificate(xAt(data,start),yAt(data,start)!,xAt(data,end-1),yAt(data,end-1)!);
   for(let i=start;i<end;i++){
     const x=xAt(data,i),y=yAt(data,i)!;
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    if(line!==undefined&&!line(x,y))line=undefined;
   }
   const buckets=budget-2,inner=end-start-2;
   const boundary=(b:number)=>b>=buckets?end-1:start+1+bucketOffset(b,buckets,inner);
   const result=new Uint32Array(budget);result[0]=start;result[budget-1]=end-1;
-  // A constant axis gives exact zero triangle area for every candidate.
-  // Avoid normalizing or running an exact tie comparison per source row.
-  if(minX===maxX||minY===maxY){
+  // Every original row on one certified line, including every exact
+  // next-bucket mean, gives zero area. Constant axes imply the same
+  // result. Preserve the earliest candidate of each existing bucket.
+  if(minX===maxX||minY===maxY||line!==undefined){
     for(let b=0;b<buckets;b++)result[b+1]=boundary(b);
     return result;
   }

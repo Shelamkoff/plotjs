@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
 import {createExactTriangleRank} from '../dist/affine-fallback.js';
+import {sampleSegment} from '../dist/sampling.js';
 const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
 const make=ys=>ys.map((y,x)=>({x,y}));
 const spec=(data,kind,sampling,extra={})=>({width:400,height:300,hitTesting:true,series:[{id:'a',kind,data,...(sampling===undefined?{}:{sampling})}],...extra});
@@ -243,4 +244,68 @@ test('linear-form ranking agrees with the independent lattice for signed wide-ex
    if(score>best)best=score;
   }
  }
+});
+
+test('certified integer and fractional collinear segments select in one extent pass',()=>{
+ const n=4096,budget=73,options=opts('lttb',budget);
+ const expected=[0,...Array.from({length:budget-2},(_,i)=>1+Math.floor(i*(n-2)/(budget-2))),n-1];
+ for(const [sx,sy,ax,ay] of [[1,2,3,-7],[.125,-.25,10,.5],[1,.125,0,.5],[-.5,3,-20,17],[2**-30,2**-28,0,0]]){
+  let reads=0;
+  const rows=Array.from({length:n},(_,i)=>({get x(){reads++;return ax+sx*i;},get y(){reads++;return ay+sy*i;}}));
+  assert.deepEqual([...sampleSegment(rows,0,n,options)],expected);
+  assert.ok(reads<=2*n+4,JSON.stringify({reads,n,sx,sy}));
+  const plain=Array.from({length:n},(_,i)=>({x:ax+sx*i,y:ay+sy*i}));
+  const columns=new ColumnarData({x:Float64Array.from(plain,p=>p.x),y:Float64Array.from(plain,p=>p.y)});
+  assert.deepEqual([...sampleIndices(columns,options)],expected);
+ }
+});
+test('a late off-line point invalidates the certificate even when endpoint slope is exact',()=>{
+ const data=Array.from({length:256},(_,i)=>({x:i,y:.125*i+.5}));
+ const last=data.length-2;
+ data[last].y+=2**-45;
+ assert.deepEqual(exactLttb(data,3),[0,last,data.length-1]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,last,data.length-1]);
+ // The endpoint-defined line is also not a valid certificate for a
+ // nonmonotone run or an outlier between otherwise coincident rows.
+ for(const rows of [
+  [{x:0,y:0},{x:2,y:2},{x:1,y:3},{x:-1,y:-1},{x:3,y:3}],
+  [{x:0,y:0},{x:1,y:1},{x:2,y:3},{x:0,y:0}]
+ ])assert.deepEqual([...sampleIndices(rows,opts('lttb',3))],exactLttb(rows,3));
+});
+test('collinear certification rejects rounded integer product cancellation',()=>{
+ const K=2**27;
+ const data=[{x:0,y:0},{x:0,y:0},{x:K,y:K-1},{x:K+1,y:K}];
+ assert.equal(K*K,(K+1)*(K-1));
+ assert.deepEqual(exactLttb(data,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,3]);
+});
+test('collinear certification rejects off-lattice fractional candidates before multiplying',()=>{
+ const dx=6755399441055746,dy=4503599627370497;
+ const data=[{x:0,y:0},{x:0,y:0},{x:1.5,y:1},{x:dx,y:dy}];
+ assert.equal(1.5*dy,dx);
+ assert.ok(Number.isSafeInteger(dx));
+ assert.deepEqual(exactLttb(data,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,3]);
+});
+test('collinear and near-collinear selection agrees with the exact lattice across grids and gaps',()=>{
+ let state=0x113112;const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2**32);
+ for(let i=0;i<240;i++){
+  const n=5+Math.floor(rand()*45),sx=2**(-Math.floor(rand()*35)),sy=(rand()<.5?-1:1)*2**(-Math.floor(rand()*35));
+  const ax=Math.floor(rand()*64)-32,ay=Math.floor(rand()*64)-32;
+  const rows=Array.from({length:n},(_,j)=>({x:ax+sx*j,y:ay+sy*j}));
+  if(i%2===0){
+   const j=1+Math.floor(rand()*(n-2)),v=rows[j].y;
+   bits.setFloat64(0,v);
+   const raw=bits.getBigUint64(0);
+   bits.setBigUint64(0,v<0?raw-1n:raw+1n);
+   rows[j].y=bits.getFloat64(0);
+  }
+  const budget=3+Math.floor(rand()*(n-3));
+  assert.deepEqual([...sampleIndices(rows,opts('lttb',budget))],exactLttb(rows,budget));
+ }
+ const rows=[...Array.from({length:20},(_,i)=>({x:i,y:2*i})),{x:20,y:null},{x:21,y:null},...Array.from({length:20},(_,i)=>({x:i+22,y:.25*i+3}))];
+ const expected=[...exactLttb(rows.slice(0,20),4),20,...exactLttb(rows.slice(22),4).map(i=>i+22)];
+ assert.deepEqual([...sampleIndices(rows,opts('lttb',4))],expected);
+ const columns=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
+ assert.deepEqual([...sampleIndices(columns,opts('lttb',4))],expected);
 });

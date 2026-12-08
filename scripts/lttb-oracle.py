@@ -81,6 +81,22 @@ for _ in range(300):
     scale=math.ldexp(1.,e)
     rows=[(scale*rng.uniform(-1,1),scale*rng.uniform(-1,1)) for i in range(n)]
     add(rows,rng.randrange(3,n),"matched-exponents")
+# Exact power-of-two grids, near-collinear perturbations and unsafe
+# product witnesses exercise the additional segment certificate.
+for i in range(240):
+    n=rng.randrange(5,65)
+    sx=math.ldexp(1.,-rng.randrange(0,35))
+    sy=math.ldexp(rng.choice([-1.,1.]),-rng.randrange(0,35))
+    ax,ay=rng.randrange(-32,33),rng.randrange(-32,33)
+    rows=[(ax+sx*j,ay+sy*j) for j in range(n)]
+    if i%2==0:
+        j=rng.randrange(1,n-1)
+        x,y=rows[j]
+        rows[j]=(x,math.nextafter(y,math.inf))
+    add(rows,rng.randrange(3,n),"certificate-grid")
+K=2.**27
+add([(0.,0.),(0.,0.),(K,K-1),(K+1,K)],3,"certificate-cancellation")
+add([(0.,0.),(0.,0.),(1.5,1.),(6755399441055746.,4503599627370497.)],3,"certificate-cancellation")
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
