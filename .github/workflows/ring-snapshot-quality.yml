@@ -1,0 +1,45 @@
+name: Ring snapshot quality
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ring-snapshot-quality.yml'
+      - 'src/data.ts'
+      - 'src/ring-buffer.ts'
+      - 'src/ring-summary.ts'
+      - 'tests/ring-buffer.test.mjs'
+      - 'tests/columnar.test.mjs'
+      - 'tests/ring-summary.test.mjs'
+      - 'benchmarks/ring-snapshot-validation.mjs'
+      - 'scripts/mutation-check.mjs'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node --test tests/ring-buffer.test.mjs tests/columnar.test.mjs tests/ring-summary.test.mjs
+      - run: node benchmarks/ring-snapshot-validation.mjs
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- ring-snapshot-revalidation ring-snapshot-untrusted-window ring-snapshot-public-validation

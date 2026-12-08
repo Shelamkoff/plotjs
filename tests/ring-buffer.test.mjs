@@ -150,3 +150,39 @@ test('unbranded columnar lookalikes retain row validation and atomic failure',()
  const fake=Object.create(ColumnarData.prototype,{length:{value:4},at:{value:i=>row(i+2)}});
  b.appendMany(fake);assert.deepEqual([...b.snapshot()],[row(3),row(4),row(5)]);
 });
+
+test('ring publication does not revalidate owned numeric values, and still allocates independent snapshots',()=>{
+ const b=ring(4099),initial=Array.from({length:4099},(_,i)=>({x:i===0?-0:i,y:i%19===0?null:i%97===0?-0:i,size:i%3===0?undefined:i%5===0?-0:Number.MIN_VALUE}));
+ b.appendMany(columns(initial));
+ const first=b.snapshot(),saved=[...first],batch=[{x:-0,y:-0,size:-0},{x:Number.MAX_VALUE,y:null},{x:Number.MIN_VALUE,y:Number.MIN_VALUE,size:Number.MAX_VALUE}];
+ b.appendMany(batch);
+ const finite=Number.isFinite,original=globalThis.Float64Array;let validations=0,allocations=[];
+ let after;
+ try{
+  Number.isFinite=function(value){validations++;return finite(value);};
+  globalThis.Float64Array=new Proxy(original,{construct(target,args){const a=Reflect.construct(target,args,target);allocations.push(a.length);return a;}});
+  after=b.snapshot();
+  assert.equal(b.snapshot(),after);
+ }finally{Number.isFinite=finite;globalThis.Float64Array=original;}
+ assert.equal(validations,0,'Trusted ring values must not be rescanned by ColumnarData');
+ assert.deepEqual(allocations,[4099,4099,4099]);
+ assert.deepEqual([...after],[...saved,...batch].slice(-4099));
+ b.clear();b.appendMany([{x:1,y:2,size:3}]);
+ assert.deepEqual([...first],saved);
+ assert.deepEqual([...after],[...saved,...batch].slice(-4099));
+ assert.deepEqual([...b.snapshot()],[{x:1,y:2,size:3}]);
+});
+test('cold, empty and partially filled ring publications preserve exact values without a second validation pass',()=>{
+ for(const capacity of [1,17,1025]){
+  const b=ring(capacity);let rows=[];
+  for(const n of [0,1,Math.floor(capacity/2),capacity+3,0]){
+   const batch=Array.from({length:n},(_,i)=>({x:i===0?-0:i,y:i%2===0?null:-0,...(i%3===0?{size:Number.MIN_VALUE}:{})}));
+   b.appendMany(columns(batch));rows=[...rows,...batch].slice(-capacity);
+   const finite=Number.isFinite;let validations=0,actual;
+   try{Number.isFinite=function(value){validations++;return finite(value);};actual=b.snapshot();}
+   finally{Number.isFinite=finite;}
+   assert.equal(validations,0);assert.deepEqual([...actual],rows);
+  }
+  b.clear();assert.deepEqual([...b.snapshot()],[]);
+ }
+});

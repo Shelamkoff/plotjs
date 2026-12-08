@@ -82,3 +82,19 @@ test('ordinary column constructors never inspect private copy descriptors on use
  const proxy=new Proxy(source,{get(target,key){if(typeof key==='symbol')throw Error('unexpected property');return Reflect.get(target,key);}});
  assert.deepEqual([...new ColumnarData(proxy)],[{x:1,y:3},{x:2,y:4}]);
 });
+
+test('ordinary column constructors and arbitrary circular copies cannot opt out of numeric validation',async()=>{
+ const {copyColumnarWindow,columnarSummary}=await import('../dist/data.js');
+ const valid=new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(2)});
+ const summary=columnarSummary(valid);
+ for(const [x,y,size] of [[NaN,0,0],[Infinity,0,0],[0,Infinity,0],[0,0,-Infinity]]){
+  const source={x:Float64Array.of(x),y:Float64Array.of(y),size:Float64Array.of(size),validated:true};
+  assert.throws(()=>new ColumnarData(source),/Invalid numeric column value/);
+  assert.throws(()=>copyColumnarWindow(source,0,1,summary),/Invalid numeric column value/);
+ }
+ // The ordinary circular copy only validates the selected window,
+ // not discarded borrowed storage. It never trusts a provided summary.
+ const source={x:Float64Array.of(Infinity,-0),y:Float64Array.of(Infinity,NaN)};
+ assert.deepEqual([...copyColumnarWindow(source,1,1)],[{x:-0,y:null}]);
+ assert.throws(()=>copyColumnarWindow(source,1,2,summary),RangeError);
+});

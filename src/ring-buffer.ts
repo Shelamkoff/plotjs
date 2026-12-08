@@ -1,4 +1,4 @@
-import {ColumnarData,copyColumnarWindow,copyColumnarSuffixInto} from './data.js';
+import {ColumnarData,createRingColumnStorage,copyColumnarSuffixInto} from './data.js';
 import type {SeriesData} from './data.js';
 import type {DataPoint} from './series.js';
 import {RingSummaryCache} from './ring-summary.js';
@@ -36,6 +36,7 @@ export class RingBuffer {
   readonly #x:Float64Array;
   readonly #y:Float64Array;
   readonly #size:Float64Array;
+  readonly #publish:ReturnType<typeof createRingColumnStorage>['publish'];
   #next=0;
   #length=0;
   #busy=false;
@@ -47,9 +48,8 @@ export class RingBuffer {
   constructor(capacity:number){
     if(new.target!==RingBuffer)throw new TypeError('RingBuffer does not support subclassing');
     if(!Number.isSafeInteger(capacity)||capacity<=0||capacity>0xffffffff)throw new RangeError('Invalid ring capacity');
-    this.#x=new Float64Array(capacity);
-    this.#y=new Float64Array(capacity);
-    this.#size=new Float64Array(capacity);
+    const storage=createRingColumnStorage(capacity);
+    this.#x=storage.x;this.#y=storage.y;this.#size=storage.size;this.#publish=storage.publish;
     Object.freeze(this);
   }
   get capacity():number{return this.#x.length;}
@@ -122,7 +122,7 @@ export class RingBuffer {
     const start=this.#physical(0);
     this.#summaries??=new RingSummaryCache(this.capacity);
     const summary=this.#summaries.summarize(this.#x,this.#y,start,this.#length);
-    this.#snapshot=copyColumnarWindow({x:this.#x,y:this.#y,size:this.#size},start,this.#length,summary);
+    this.#snapshot=this.#publish(start,this.#length,summary);
     positions.set(this.#snapshot,Object.freeze({epoch:this.#epoch,end:this.#end,length:this.#length}));
     return this.#snapshot;
   }

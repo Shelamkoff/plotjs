@@ -9,9 +9,10 @@ export interface NumericColumns {
   readonly size?:Float64Array;
 }
 
-// A module-private copy descriptor is used only for the ring's borrowed
-// circular storage. No internal path adopts or exposes a caller buffer.
-interface CopyWindow {readonly start:number;readonly length:number}
+// A module-private copy descriptor selects the bounded circular window.
+// Only a bound ring-owned storage publisher may certify validated values.
+// No internal path adopts or exposes a caller buffer in ColumnarData.
+interface CopyWindow {readonly start:number;readonly length:number;readonly validated?:true}
 const copyWindows=new WeakMap<NumericColumns,CopyWindow>();
 function copyColumn(source:Float64Array,window:CopyWindow|undefined):Float64Array {
   if(window===undefined)return new Float64Array(source);
@@ -21,18 +22,33 @@ function copyColumn(source:Float64Array,window:CopyWindow|undefined):Float64Arra
   if(first<length)out.set(source.subarray(0,length-first),first);
   return out;
 }
-/** Internal: copy a logical circular window directly into its owned snapshot. */
-export function copyColumnarWindow(columns:NumericColumns,start:number,length:number,summary?:ColumnarSummary):ColumnarData {
+function copyWindow(columns:NumericColumns,window:CopyWindow,summary?:ColumnarSummary):ColumnarData {
   const request:NumericColumns={...columns};
-  copyWindows.set(request,{start,length});
+  copyWindows.set(request,window);
   try{
     const data=new ColumnarData(request);
     if(summary!==undefined)summaries.set(data,summary);
     return data;
   }finally{copyWindows.delete(request);}
 }
+/** Internal: arbitrary borrowed windows still validate their copied values,
+ * even when a caller supplies a summary. */
+export function copyColumnarWindow(columns:NumericColumns,start:number,length:number,summary?:ColumnarSummary):ColumnarData {
+  return copyWindow(columns,{start,length},summary);
+}
 
 type RingColumns=Required<NumericColumns>;
+interface RingColumnStorage extends RingColumns {
+  readonly publish:(start:number,length:number,summary:ColumnarSummary)=>ColumnarData;
+}
+/** Internal capability: allocate the three columns exclusively for a
+ * RingBuffer. Its private writer must validate every retained write.
+ * The bound publisher accepts no replacement columns and cannot certify
+ * any arbitrary caller array. Each publication still owns a fresh copy. */
+export function createRingColumnStorage(capacity:number):RingColumnStorage {
+  const columns:RingColumns={x:new Float64Array(capacity),y:new Float64Array(capacity),size:new Float64Array(capacity)};
+  return {...columns,publish:(start,length,summary)=>copyWindow(columns,{start,length,validated:true},summary)};
+}
 let copyOwnedSuffix:(source:ColumnarData,target:RingColumns,next:number,count:number)=>boolean;
 /** Internal: transfer a validated owned suffix into the ring's private
  * columns. The friend function never returns or retains a source buffer.
@@ -87,7 +103,7 @@ export class ColumnarData implements Iterable<DataPoint> {
     }
     this.#x=copyColumn(x,window);this.#y=copyColumn(y,window);this.#size=size===undefined?undefined:copyColumn(size,window);
     if(this.#x.length!==this.#y.length||(this.#size!==undefined&&this.#size.length!==this.#x.length))throw new RangeError('Column lengths must match');
-    for(let i=0;i<this.#x.length;i++){
+    if(!window?.validated)for(let i=0;i<this.#x.length;i++){
       if(!Number.isFinite(this.#x[i]!)||!finiteOrMissing(this.#y[i]!)||(this.#size!==undefined&&!finiteOrMissing(this.#size[i]!)))throw new RangeError('Invalid numeric column value');
     }
     Object.freeze(this);

@@ -1427,6 +1427,27 @@ const mutants=[
     "tests": ["ring-buffer.test.mjs"]
   },
   {
+    "id": "ring-snapshot-revalidation",
+    "path": "src/data.ts",
+    "before": "if(!window?.validated)for(let i=0;i<this.#x.length;i++){",
+    "after": "if(!window?.validated||Boolean(1))for(let i=0;i<this.#x.length;i++){",
+    "tests": ["ring-buffer.test.mjs", "columnar.test.mjs"]
+  },
+  {
+    "id": "ring-snapshot-untrusted-window",
+    "path": "src/data.ts",
+    "before": "if(!window?.validated)for(let i=0;i<this.#x.length;i++){",
+    "after": "if(window===undefined)for(let i=0;i<this.#x.length;i++){",
+    "tests": ["ring-buffer.test.mjs", "columnar.test.mjs"]
+  },
+  {
+    "id": "ring-snapshot-public-validation",
+    "path": "src/data.ts",
+    "before": "if(!window?.validated)for(let i=0;i<this.#x.length;i++){",
+    "after": "if(window!==undefined&&!window.validated)for(let i=0;i<this.#x.length;i++){",
+    "tests": ["ring-buffer.test.mjs", "columnar.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
