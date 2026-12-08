@@ -55,7 +55,7 @@ test('large fragmented Line, Step Line and Area detach old geometry across skipp
  const n=84004;
  for(const kind of ['line','step-line','area']){
   const ring=new RingBuffer(n,{snapshotStorage:'segmented'}),registry=createRegistry(),cache=new WeakMap();
-  const row=i=>({x:i===1?20:50,y:i%12===2||i%12===4?null:50,size:i});
+  const row=i=>({x:i<2?20:50,y:i!==n&&(i%12===2||i%12===4)?null:50,size:i});
   let rows=Array.from({length:n},(_,i)=>row(i)),cursor=n;
   ring.appendMany(rows);
   const cfg=data=>({width:800,height:450,xAxis:{domain:[0,100],viewport:[25,75]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind,data,...(kind==='step-line'?{step:'middle'}:{}),style:{radius:100}}]});
