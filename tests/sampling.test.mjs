@@ -163,15 +163,17 @@ test('LTTB retains the same exact picks for row and column scenes, gaps and deta
  }
 });
 
-test('integer LTTB determinants avoid decoding BigInts while operations stay exact',()=>{
- const original=DataView.prototype.getBigUint64;
- let reads=0;
+test('integer LTTB determinants avoid BigInt arithmetic while operations stay exact',()=>{
+ const original=DataView.prototype.getBigUint64,originalBigInt=globalThis.BigInt;
+ let reads=0,conversions=0;
  DataView.prototype.getBigUint64=function(...args){reads++;return original.apply(this,args);};
+ globalThis.BigInt=new Proxy(originalBigInt,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
  try{
   const rank=createExactTriangleRank(3,7,[[4,9],[5,11],[6,13]]);
   assert.deepEqual([[4,9],[5,11],[6,14],[7,15],[8,18]].map(([x,y])=>rank(x,y)),[true,false,true,false,false]);
   assert.equal(reads,0,'safe integer sums and products need no dyadic decoding');
- }finally{DataView.prototype.getBigUint64=original;}
+  assert.equal(conversions,0,'safe integer ranking needs no explicit BigInt conversion');
+ }finally{DataView.prototype.getBigUint64=original;globalThis.BigInt=originalBigInt;}
 });
 test('integer ranking promotes before losing a tiny determinant in large product cancellation',()=>{
  const K=2**27;
