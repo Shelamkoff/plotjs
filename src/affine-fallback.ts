@@ -151,6 +151,38 @@ function dyadicTriangleRank(anchorX:Dyadic,anchorY:Dyadic,dx:Dyadic,dy:Dyadic,in
     return false;
   };
 }
+/** Rank the exact absolute displacement on one axis. A nonzero common
+ * determinant factor cannot affect the order. Correctly rounded absolute
+ * differences are monotone, even when they overflow to Infinity. Only
+ * rounded ties on opposite sides require exact dyadic comparison. */
+function axisTriangleRank(anchor:number):(value:number)=>boolean {
+  let best=anchor,bestGap=-1,exactAnchor:Dyadic|undefined;
+  return (value:number)=>{
+    const gap=Math.abs(value-anchor);
+    if(gap<bestGap)return false;
+    if(gap===bestGap){
+      if(value===best)return false;
+      if((value>=anchor)===(best>=anchor)){
+        if(value>=anchor?value<=best:value>=best)return false;
+      }else{
+        const a=exactAnchor??=triangleCoordinate(anchor);
+        if(subtract(absDyadic(subtract(triangleCoordinate(value),a)),absDyadic(subtract(triangleCoordinate(best),a))).n<=0n)return false;
+      }
+    }
+    best=value;bestGap=gap;return true;
+  };
+}
+/** An exact zero displacement makes every candidate a true tie. */
+function zeroTriangleRank():(x:number,y:number)=>boolean {
+  let first=true;
+  return ()=>{const result=first;first=false;return result;};
+}
+function axisAlignedTriangleRank(ax:number,ay:number,zeroX:boolean,zeroY:boolean):((x:number,y:number)=>boolean)|undefined {
+  if(zeroX&&zeroY)return zeroTriangleRank();
+  if(zeroX){const rank=axisTriangleRank(ax);return x=>rank(x);}
+  if(zeroY){const rank=axisTriangleRank(ay);return (_x,y)=>rank(y);}
+  return undefined;
+}
 /** A safe integer input and a safe integer result prove each
  * individual integer arithmetic operation is exact in binary64.
  * Check both products before subtraction, even when they cancel. */
@@ -204,11 +236,11 @@ export function createExactTriangleRank(ax:number,ay:number,points:Iterable<read
   if(integer){
     if(Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)){
       const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
-      if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
+      if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return axisAlignedTriangleRank(ax,ay,dx===0,dy===0)??integerTriangleRank(ax,ay,dx,dy);
     }
   }
   const anchorX=triangleCoordinate(ax),anchorY=triangleCoordinate(ay),n=triangleCoordinate(count),dx=subtract(sumX??triangleCoordinate(sx),multiply(n,anchorX)),dy=subtract(sumY??triangleCoordinate(sy),multiply(n,anchorY));
-  return dyadicTriangleRank(anchorX,anchorY,dx,dy);
+  return axisAlignedTriangleRank(ax,ay,dx.n===0n,dy.n===0n)??dyadicTriangleRank(anchorX,anchorY,dx,dy);
 }
 
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {

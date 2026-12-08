@@ -309,3 +309,51 @@ test('LTTB independently promotes an unsafe partial sum after the opposite axis 
   assert.deepEqual([[0,1],[3,1],[4,1],[5,1]].map(p=>rank(...orient(p))),[true,false,false,true]);
  }
 });
+
+test('zero centroid displacement retains the first candidate without arithmetic',()=>{
+ const m=Number.MIN_VALUE,M=Number.MAX_VALUE;
+ for(const [ax,ay,rows] of [[3,5,[[2,4],[4,6]]],[.5,-.5,[[.25,0],[.75,-1]]],[m,-m,[[m,-m],[m,-m]]]]){
+  const rank=createExactTriangleRank(ax,ay,rows);
+  const original=DataView.prototype.getBigUint64,originalBigInt=globalThis.BigInt;
+  let reads=0,conversions=0;
+  DataView.prototype.getBigUint64=function(...args){reads++;return original.apply(this,args);};
+  globalThis.BigInt=new Proxy(originalBigInt,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
+  try{
+   assert.deepEqual([[0,0],[M,-M],[m,-m],[ax,ay],[-M,M]].map(([x,y])=>rank(x,y)),[true,false,false,false,false]);
+   assert.equal(reads+conversions,0);
+  }finally{DataView.prototype.getBigUint64=original;globalThis.BigInt=originalBigInt;}
+ }
+});
+test('axis-aligned LTTB ranking resolves rounded ties, overflow and transposition exactly',()=>{
+ const m=Number.MIN_VALUE,M=Number.MAX_VALUE;
+ for(const transpose of [false,true]){
+  const orient=([x,y])=>transpose?[y,x]:[x,y];
+  const rank=(anchor,rows)=>createExactTriangleRank(...orient(anchor),rows.map(orient));
+  const run=(r,candidates)=>candidates.map(p=>r(...orient(p)));
+  assert.deepEqual(run(rank([m,0],[[m,1]]),[[1,0],[-1,M],[1,-M],[-1,0]]),[true,true,false,false]);
+  assert.deepEqual(run(rank([-m,0],[[-m,-1]]),[[-1,0],[1,M],[-1,-M],[1,0]]),[true,true,false,false]);
+  assert.deepEqual(run(rank([0,0],[[0,1]]),[[1,0],[-1,M],[1,-M],[2,0]]),[true,false,false,true]);
+  assert.equal(M-(-M/2),Infinity);
+  assert.deepEqual(run(rank([M,0],[[M,1]]),[[-M/2,0],[-M,0],[-M/2,0],[-M,1]]),[true,true,false,false]);
+  assert.deepEqual(run(rank([-M,0],[[-M,1]]),[[M/2,0],[M,0],[M/2,0],[M,1]]),[true,true,false,false]);
+ }
+});
+test('axis-aligned ranking avoids exact arithmetic for strict rounded comparisons',()=>{
+ const rank=createExactTriangleRank(.5,.5,[[.5,1.25],[.5,2.5]]);
+ const original=DataView.prototype.getBigUint64,originalBigInt=globalThis.BigInt;
+ let reads=0,conversions=0;
+ DataView.prototype.getBigUint64=function(...args){reads++;return original.apply(this,args);};
+ globalThis.BigInt=new Proxy(originalBigInt,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
+ try{
+  for(let i=1;i<=1024;i++)assert.equal(rank(.5+i/8,i),true);
+  assert.equal(reads+conversions,0);
+ }finally{DataView.prototype.getBigUint64=original;globalThis.BigInt=originalBigInt;}
+});
+test('non-axis-aligned rank preserves the integer incumbent through dyadic promotion',()=>{
+ const rank=createExactTriangleRank(0,0,[[1,1]]);
+ assert.deepEqual([2,1.5,Number.MIN_VALUE,-2,2.5,-2.5,3].map(y=>rank(0,y)),[true,false,false,false,true,false,true]);
+});
+test('non-axis-aligned rank retains the translated offset on a finer lattice',()=>{
+ const m=Number.MIN_VALUE,rank=createExactTriangleRank(.5,.5,[[1.5,2.5]]);
+ assert.deepEqual([-1,-m,m,-1,0,2].map(y=>rank(0,y)),[true,false,true,false,false,true]);
+});

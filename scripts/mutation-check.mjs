@@ -741,6 +741,48 @@ const mutants=[
     "tests": ["sampling.test.mjs"]
   },
   {
+    "id": "lttb-zero-displacement",
+    "path": "src/affine-fallback.ts",
+    "before": "if(zeroX&&zeroY)return zeroTriangleRank();",
+    "after": "if(zeroX&&zeroY)return undefined;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-axis-x",
+    "path": "src/affine-fallback.ts",
+    "before": "if(zeroX){const rank=axisTriangleRank(ax);return x=>rank(x);}",
+    "after": "if(zeroX){const rank=axisTriangleRank(ax);return (_x,y)=>rank(y);}",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-axis-y",
+    "path": "src/affine-fallback.ts",
+    "before": "if(zeroY){const rank=axisTriangleRank(ay);return (_x,y)=>rank(y);}",
+    "after": "if(zeroY){const rank=axisTriangleRank(ay);return x=>rank(x);}",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-axis-rounded-tie",
+    "path": "src/affine-fallback.ts",
+    "before": "if(gap<bestGap)return false;",
+    "after": "if(gap<=bestGap)return false;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-axis-same-side",
+    "path": "src/affine-fallback.ts",
+    "before": "if(value>=anchor?value<=best:value>=best)return false;",
+    "after": "return false;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-axis-exact-tie",
+    "path": "src/affine-fallback.ts",
+    "before": "absDyadic(subtract(triangleCoordinate(best),a))).n<=0n",
+    "after": "absDyadic(subtract(triangleCoordinate(best),a))).n<0n",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
