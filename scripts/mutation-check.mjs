@@ -936,6 +936,12 @@ const mutants=[
     "after": "range.rowRank!(row)",
     "tests": ["compact-hits.test.mjs"]
   },
+  {"id":"stream-tail-singleton","path":"src/hit.ts","before":"if(!edit){edits.set(id,{tail:ordinal});return;}","after":"if(!edit){edits.set(id,{});return;}","tests":["stream-tail-membership.test.mjs"]},
+  {"id":"stream-tail-promotion","path":"src/hit.ts","before":"else if(typeof tail==='number')edit.tail=[tail,ordinal];","after":"else if(typeof tail==='number')edit.tail=[ordinal];","tests":["stream-tail-membership.test.mjs"]},
+  {"id":"stream-tail-single-copy","path":"src/hit.ts","before":"if(typeof tail==='number')next[out]=tail;","after":"if(typeof tail==='number')next[out]=0;","tests":["stream-tail-membership.test.mjs"]},
+  {"id":"stream-tail-spill","path":"src/hit.ts","before":"if(code===1){appendBucketTail(edits,-1,ordinal);return;}","after":"if(code===1){return;}","tests":["stream-tail-membership.test.mjs"]},
+  {"id":"stream-tail-coverage","path":"src/hit.ts","before":"for(let y=t;y<=b;y++)for(let x=l;x<=r;x++)appendBucketTail(edits,y*n+x,ordinal);","after":"for(let y=t;y<=b;y++)for(let x=l;x<r;x++)appendBucketTail(edits,y*n+x,ordinal);","tests":["stream-tail-membership.test.mjs"]},
+  {"id":"stream-empty-cell-allocation","path":"src/hit.ts","before":"if(length===0)return undefined;\n  const next=new Uint32Array(length);","after":"if(length===0){new Uint32Array(0);return undefined;}\n  const next=new Uint32Array(length);","tests":["stream-tail-membership.test.mjs"]},
   {"id":"stream-expiry-bucket-admission","path":"src/hit.ts","before":"if('position' in old||removed>=Math.max(32,old.bins.length)){","after":"if('position' in old||removed>=Math.max(32,old.bins.length)&&Boolean(0)){","tests":["stream-expiry-membership.test.mjs"]},
   {"id":"stream-expiry-prefix-reuse","path":"src/hit.ts","before":"const first=edit.expired??0;","after":"const first=(edit.expired??0)*0;","tests":["stream-expiry-membership.test.mjs"]},
   {"id":"stream-expiry-budget-prefix","path":"src/hit.ts","before":"edit.expired=expired;memberships-=expired;","after":"edit.expired=expired;memberships-=0;","tests":["stream-expiry-membership.test.mjs"]},

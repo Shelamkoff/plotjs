@@ -767,7 +767,25 @@ function lowerBound(bucket:Uint32Array,value:number,start=0):number {
   return lo;
 }
 interface BoundaryEdit {readonly ordinal:number;readonly add:boolean}
-interface BucketEdit {expired?:number;boundary?:BoundaryEdit[];tail?:number[]}
+interface BucketEdit {expired?:number;boundary?:BoundaryEdit[];tail?:number|number[]}
+/** A single appended ordinal requires no temporary list. Promote only
+ * when another ordinal reaches the same bucket, preserving tail order. */
+function appendBucketTail(edits:Map<number,BucketEdit>,id:number,ordinal:number):void {
+  const edit=edits.get(id);
+  if(!edit){edits.set(id,{tail:ordinal});return;}
+  const tail=edit.tail;
+  if(tail===undefined)edit.tail=ordinal;
+  else if(typeof tail==='number')edit.tail=[tail,ordinal];
+  else tail.push(ordinal);
+}
+/** Append from the already computed coverage code, without allocating
+ * a per-primitive callback or loading geometry again. */
+function appendTailCoverage(edits:Map<number,BucketEdit>,code:number,n:number,ordinal:number):void {
+  if(code===0)return;
+  if(code===1){appendBucketTail(edits,-1,ordinal);return;}
+  const k=code-2,l=k&127,r=(k>>>7)&127,t=(k>>>14)&127,b=(k>>>21)&127;
+  for(let y=t;y<=b;y++)for(let x=l;x<=r;x++)appendBucketTail(edits,y*n+x,ordinal);
+}
 /** Expired IDs form a prefix. At most two retained boundaries may change
  * membership, in ascending ordinal order. New tail IDs are also sorted.
  * Copy surviving spans in bulk, never sort or mutate an old bucket. */
@@ -775,11 +793,12 @@ function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Arr
   // The budget preflight already counted this exact immutable prefix.
   // Tail-only edits were not present in the expiry discovery pass.
   const first=edit.expired??0;
-  const boundaries=edit.boundary,tail=edit.tail,tailLength=tail?.length??0;
+  const boundaries=edit.boundary,tail=edit.tail,tailLength=typeof tail==='number'?1:tail?.length??0;
   if(first===0&&!boundaries?.length&&!tailLength)return previous;
   let length=(previous?.length??0)-first+tailLength;
   if(boundaries)for(const change of boundaries)length+=change.add?1:-1;
   if(length<0)throw new Error('Invalid streaming bucket edit');
+  if(length===0)return undefined;
   const next=new Uint32Array(length);
   let from=first,out=0;
   if(boundaries)for(const {ordinal,add} of boundaries){
@@ -789,9 +808,10 @@ function replaceBucket(previous:Uint32Array|undefined,edit:BucketEdit):Uint32Arr
     if(at>from){next.set(previous!.subarray(from,at),out);out+=at-from;}
     if(add){next[out++]=ordinal;from=at;}else from=at+1;
   }
-  if(previous&&from<previous.length){next.set(previous.subarray(from),out);out+=previous.length-from;}
-  if(tailLength)next.set(tail!,out);
-  return length?next:undefined;
+  if(previous&&from<previous.length){next.set(from===0?previous:previous.subarray(from),out);out+=previous.length-from;}
+  if(typeof tail==='number')next[out]=tail;
+  else if(tailLength)next.set(tail!,out);
+  return next;
 }
 /** Cold construction can choose a lower resolution without dropping any
  * hits. A coarsened stream retains its reference resolution separately so
@@ -847,7 +867,10 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
         if(old.spill.length&&old.spill[0]!<base)editFor(-1);
       }
     }else{
-      for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,id=>{editFor(id);});
+      if(removed>0){
+        const markExpired=(id:number):void=>{editFor(id);};
+        for(let i=0;i<removed;i++)visitCoverage(code(old.targets.geometryAt(i)),n,markExpired);
+      }
     }
     let firstChanged=false,lastChanged=false;
     if(old.kind==='line'){
@@ -902,7 +925,7 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
         // construction. Rebuild before retaining more than this scratch cap.
         if(tailMemberships>MAX_STREAM_TAIL_MEMBERSHIPS)return coldStream(kind,source,targets,plot,ideal,n,limit);
         duplicates.add(ordinal,g);
-        visitCoverage(k,n,id=>{(editFor(id).tail??=[]).push(ordinal);});
+        appendTailCoverage(edits,k,n,ordinal);
       }
       duplicateRuns=duplicates.finish(base+targets.length);
     }
