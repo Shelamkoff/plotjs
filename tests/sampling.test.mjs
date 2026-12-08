@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ColumnarData,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
+import {ColumnarData,RingBuffer,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
 import {createExactTriangleRank} from '../dist/affine-fallback.js';
+import {cachedColumnarRuns,columnarSummary} from '../dist/data.js';
 const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
 const make=ys=>ys.map((y,x)=>({x,y}));
 const spec=(data,kind,sampling,extra={})=>({width:400,height:300,hitTesting:true,series:[{id:'a',kind,data,...(sampling===undefined?{}:{sampling})}],...extra});
@@ -402,5 +403,50 @@ test('sampling never discards earlier or later segments when a run touches a sou
   const rows=ys.map((y,x)=>({x,y})),columns=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
   const expected=ys.flatMap((y,i)=>y===null&&i>0&&ys[i-1]===null?[]:[i]);
   for(const d of [rows,columns])for(const a of ['min-max','lttb'])assert.deepEqual([...sampleIndices(d,opts(a,12))],expected);
+ }
+});
+
+const samplingColumns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
+test('cached bounds avoid scalar gap scans, and do not warm cold columns',()=>{
+ const rows=make([null,null,1,2,null,null,3,4,null,null]),cold=samplingColumns(rows),warm=samplingColumns(rows);columnarSummary(warm);
+ const original=ColumnarData.prototype.yAt;let reads=0;
+ ColumnarData.prototype.yAt=function(i){reads++;return original.call(this,i);};
+ try{
+  const expected=[0,2,3,4,6,7,8];
+  for(const a of ['min-max','lttb']){
+   assert.deepEqual([...sampleIndices(cold,opts(a,12))],expected);assert.ok(reads>0);assert.equal(cachedColumnarRuns(cold),undefined);reads=0;
+   const first=sampleIndices(warm,opts(a,12)),second=sampleIndices(warm,opts(a,12));assert.deepEqual([...first],expected);assert.equal(reads,0);
+   assert.equal(first.byteLength,first.buffer.byteLength);first[0]=99;assert.equal(second[0],0);
+  }
+ }finally{ColumnarData.prototype.yAt=original;}
+});
+test('cached empty, missing, single and multi-run min-max output is compact and exact',()=>{
+ for(const ys of [[],[null,null,null],[3],[1,1,1,1,1,1,1,1],[null,null,...Array(12).fill(1),null,null,...Array(15).fill(2),null,null],[1,null,2,null,3]]){
+  const rows=make(ys),warm=samplingColumns(rows);columnarSummary(warm);
+  for(const a of ['min-max','lttb'])for(const budget of [4,5,6,32]){
+   const o=opts(a,budget),expected=sampleIndices(rows,o),actual=sampleIndices(warm,o);
+   assert.deepEqual(actual,expected);assert.equal(actual.byteOffset,0);assert.equal(actual.byteLength,actual.buffer.byteLength);
+  }
+ }
+});
+test('over-fragmented cached columns retain the scalar fallback',()=>{
+ const rows=make(Array.from({length:32772},(_,i)=>i%2===0?1:null)),warm=samplingColumns(rows);columnarSummary(warm);assert.equal(cachedColumnarRuns(warm),undefined);
+ for(const a of ['min-max','lttb'])assert.deepEqual(sampleIndices(warm,opts(a,4)),sampleIndices(rows,opts(a,4)));
+});
+test('FIFO snapshots sample current logical runs after append, wrap, clear and reverse access',()=>{
+ const ring=new RingBuffer(31);let seed=0x5ca1ed,saved=[];
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ for(let t=0;t<100;t++){
+  if(t%13===0)ring.clear();
+  else ring.appendMany(Array.from({length:1+Math.floor(rand()*45)},(_,i)=>({x:t*50+i,y:rand()<.25?null:Math.floor(rand()*7)})));
+  const current=ring.snapshot();assert.notEqual(cachedColumnarRuns(current),undefined);
+  saved.push(current);if(saved.length>5)saved.shift();
+  for(const data of [current,saved[0]]){
+   const rows=Array.from(data);
+   for(const a of ['min-max','lttb'])for(const budget of [4,7,40]){
+    const o=opts(a,budget),expected=sampleIndices(rows,o),actual=sampleIndices(data,o);
+    assert.deepEqual(actual,expected);assert.equal(actual.byteLength,actual.buffer.byteLength);
+   }
+  }
  }
 });

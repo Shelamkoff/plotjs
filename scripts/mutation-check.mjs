@@ -846,6 +846,41 @@ const mutants=[
     "tests": ["sampling.test.mjs"]
   },
   {
+    "id": "sampling-cached-runs",
+    "path": "src/sampling.ts",
+    "before": "if(runs!==undefined)return sampleCachedRuns(data,runs,options);",
+    "after": "if(runs!==undefined&&Number.isNaN(data.length))return sampleCachedRuns(data,runs,options);",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-cached-gap",
+    "path": "src/sampling.ts",
+    "before": "if(start>previous)result[out++]=previous;",
+    "after": "if(start>previous)result[out++]=start;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-cached-tail",
+    "path": "src/sampling.ts",
+    "before": "if(previous<length)result[out++]=previous;",
+    "after": "if(previous<length)result[out++]=length-1;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-cached-trim",
+    "path": "src/sampling.ts",
+    "before": "return out===capacity?result:result.slice(0,out);",
+    "after": "return result;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "sampling-cached-empty",
+    "path": "src/sampling.ts",
+    "before": "return length===0?new Uint32Array(0):Uint32Array.of(0);",
+    "after": "return new Uint32Array(0);",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

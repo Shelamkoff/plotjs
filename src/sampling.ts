@@ -1,5 +1,5 @@
-import {ColumnarData,xAt,yAt} from './data.js';
-import type {SeriesData} from './data.js';
+import {ColumnarData,cachedColumnarRuns,xAt,yAt} from './data.js';
+import type {DataRun,SeriesData} from './data.js';
 import {createExactTriangleRank} from './affine-fallback.js';
 
 export interface SamplingOptions {
@@ -102,12 +102,47 @@ export function sampleSegment(data:SeriesData,start:number,end:number,options:Sa
   if(options===undefined||end-start<=options.maxPointsPerSegment)return undefined;
   return options.algorithm==='min-max'?minMax(data,start,end,options.maxPointsPerSegment):lttb(data,start,end,options.maxPointsPerSegment);
 }
+/** Reuse existing bounded run metadata without populating a cold cache.
+ * LTTB and unpruned runs have known output lengths; min-max may shrink. */
+function sampleCachedRuns(data:ColumnarData,runs:readonly DataRun[],options:SamplingOptions):Uint32Array {
+  const length=data.length;
+  if(runs.length===0)return length===0?new Uint32Array(0):Uint32Array.of(0);
+  const first=runs[0]!;
+  if(runs.length===1&&first.start===0&&first.end===length)return wholeSegmentIndices(length,sampleSegment(data,0,length,options));
+  let capacity=0,previous=0;
+  for(const {start,end} of runs){
+    if(start>previous)capacity++;
+    capacity+=Math.min(end-start,options.maxPointsPerSegment);previous=end;
+  }
+  if(previous<length)capacity++;
+  const result=new Uint32Array(capacity);let out=0;
+  previous=0;
+  for(const {start,end} of runs){
+    if(start>previous)result[out++]=previous;
+    const indices=sampleSegment(data,start,end,options);
+    if(indices){result.set(indices,out);out+=indices.length;}
+    else for(let j=start;j<end;j++)result[out++]=j;
+    previous=end;
+  }
+  if(previous<length)result[out++]=previous;
+  return out===capacity?result:result.slice(0,out);
+}
+function wholeSegmentIndices(length:number,indices:Uint32Array|undefined):Uint32Array {
+  if(indices)return indices.byteLength===indices.buffer.byteLength?indices:indices.slice();
+  const result=new Uint32Array(length);
+  for(let j=0;j<result.length;j++)result[j]=j;
+  return result;
+}
 /** Original source indices in order, including one null per missing run. */
 export function sampleIndices(data:SeriesData,options:SamplingOptions):Uint32Array {
   validateSampling(options);
   if(!(data instanceof ColumnarData)&&!Array.isArray(data))throw new TypeError('Expected point array or ColumnarData');
   if(data.length>0xffffffff)throw new RangeError('Source exceeds index capacity');
   if(!(data instanceof ColumnarData))for(const p of data){if(!p||!Number.isFinite(p.x)||(p.y!==null&&!Number.isFinite(p.y)))throw new RangeError('Invalid sample row');}
+  if(data instanceof ColumnarData){
+    const runs=cachedColumnarRuns(data);
+    if(runs!==undefined)return sampleCachedRuns(data,runs,options);
+  }
   const selected:number[]=[];
   let i=0;
   while(i<data.length){
@@ -120,10 +155,7 @@ export function sampleIndices(data:SeriesData,options:SamplingOptions):Uint32Arr
       // A single segment already owns its sampled indices. Retain the
       // public tightly sized buffer contract (min-max may return a view).
       if(start===0&&i===data.length){
-        if(indices)return indices.byteLength===indices.buffer.byteLength?indices:indices.slice();
-        const result=new Uint32Array(i);
-        for(let j=0;j<i;j++)result[j]=j;
-        return result;
+        return wholeSegmentIndices(i,indices);
       }
       if(indices)for(const index of indices)selected.push(index);
       else for(let j=start;j<i;j++)selected.push(j);

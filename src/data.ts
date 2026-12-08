@@ -151,6 +151,10 @@ export function columnarSummary(data:ColumnarData):ColumnarSummary {
   const summary=scanSummary(0,data.length,i=>data.xAt(i)!,i=>data.yAt(i)!);
   summaries.set(data,summary);return summary;
 }
+/** Internal: inspect already computed bounded runs without forcing a summary scan. */
+export function cachedColumnarRuns(data:ColumnarData):readonly DataRun[]|undefined {
+  return summaries.get(data)?.runs;
+}
 /** Internal count. Reuse bounded gap metadata when available, otherwise scan scalar Y values. */
 export function countNonNull(data:SeriesData):number {
   let count=0;
