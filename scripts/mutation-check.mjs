@@ -652,8 +652,8 @@ const mutants=[
   {
     "id": "lttb-earliest-exact-tie",
     "path": "src/affine-fallback.ts",
-    "before": "if(best===undefined||subtract(score,best).n>0n)",
-    "after": "if(best===undefined||subtract(score,best).n>=0n)",
+    "before": "if(score>best){\n      best=score;return true;",
+    "after": "if(score>=best){\n      best=score;return true;",
     "tests": ["sampling.test.mjs"]
   },
   {
@@ -680,8 +680,29 @@ const mutants=[
   {
     "id": "lttb-integer-incumbent",
     "path": "src/affine-fallback.ts",
-    "before": "best<0?undefined:decode(best)",
+    "before": "best<0?undefined:triangleCoordinate(best)",
     "after": "best<0?undefined:ZERO",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-lattice-incumbent",
+    "path": "src/affine-fallback.ts",
+    "before": "if(best>0n)best<<=shift;",
+    "after": "if(best>0n)best<<=0n;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-lattice-offset",
+    "path": "src/affine-fallback.ts",
+    "before": "constant<<=shift;",
+    "after": "constant<<=0n;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-linear-form-anchor",
+    "path": "src/affine-fallback.ts",
+    "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
+    "after": "const offset=subtract(multiply(anchorX,dy),multiply(dx,anchorY));",
     "tests": ["sampling.test.mjs"]
   }
 

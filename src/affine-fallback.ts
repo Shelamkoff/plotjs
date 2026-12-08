@@ -115,11 +115,39 @@ export function createExactRadialBoundaries(data:readonly RadialWeightRow[],orig
 }
 /** Exact dyadic ranking, optionally seeded by the previous integer
  * incumbent. Both lanes compare the same unscaled determinant. */
+/** Small integral coordinates need no binary64 significand padding.
+ * This is an exact alternative encoding, not an arithmetic shortcut. */
+function triangleCoordinate(value:number):Dyadic {
+  return Number.isSafeInteger(value)?(value===0?ZERO:{n:BigInt(value),e:0}):decode(value);
+}
+/** Compare the same exact determinant as a linear form. Keep the
+ * anchor-dependent constant and incumbent on one integer lattice.
+ * Its exponent only decreases when a finer candidate term arrives. */
 function dyadicTriangleRank(anchorX:Dyadic,anchorY:Dyadic,dx:Dyadic,dy:Dyadic,initial?:Dyadic):(x:number,y:number)=>boolean {
-  let best=initial;
+  const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));
+  let exponent=Math.min(offset.n===0n?Infinity:offset.e,initial===undefined||initial.n===0n?Infinity:initial.e);
+  let constant=offset.n===0n?0n:offset.n<<BigInt(offset.e-exponent);
+  let best=initial===undefined?-1n:initial.n===0n?0n:initial.n<<BigInt(initial.e-exponent);
   return (x:number,y:number)=>{
-    const score=absDyadic(subtract(multiply(subtract(decode(x),anchorX),dy),multiply(dx,subtract(decode(y),anchorY))));
-    if(best===undefined||subtract(score,best).n>0n){best=score;return true;}
+    const a=dy.n===0n?ZERO:triangleCoordinate(x),b=dx.n===0n?ZERO:triangleCoordinate(y);
+    const p=a.n*dy.n,q=b.n*dx.n,pe=a.e+dy.e,qe=b.e+dx.e;
+    const lower=Math.min(exponent,p===0n?Infinity:pe,q===0n?Infinity:qe);
+    if(lower<exponent){
+      if(exponent!==Infinity){
+        const shift=BigInt(exponent-lower);
+        constant<<=shift;
+        if(best>0n)best<<=shift;
+      }
+      exponent=lower;
+    }
+    // Zero terms need no exponent conversion, including the initial
+    // all-zero lattice. Exact cancellation remains ordinary BigInt
+    // subtraction, regardless of the magnitudes of the terms.
+    const cross=constant+(p===0n?0n:p<<BigInt(pe-exponent))-(q===0n?0n:q<<BigInt(qe-exponent));
+    const score=cross<0n?-cross:cross;
+    if(score>best){
+      best=score;return true;
+    }
     return false;
   };
 }
@@ -138,7 +166,7 @@ function integerTriangleRank(ax:number,ay:number,dx:number,dy:number):(x:number,
       return false;
     }
     // Promote exactly once, retaining the already ranked incumbent.
-    fallback=dyadicTriangleRank(decode(ax),decode(ay),decode(dx),decode(dy),best<0?undefined:decode(best));
+    fallback=dyadicTriangleRank(triangleCoordinate(ax),triangleCoordinate(ay),triangleCoordinate(dx),triangleCoordinate(dy),best<0?undefined:triangleCoordinate(best));
     return fallback(x,y);
   };
 }
@@ -159,16 +187,16 @@ export function createExactTriangleRank(ax:number,ay:number,points:Iterable<read
       }
       // Promote the exact preceding partial sums, not the failed
       // rounded addition. Continue with the current original row.
-      integer=false;sumX=decode(sx);sumY=decode(sy);
+      integer=false;sumX=triangleCoordinate(sx);sumY=triangleCoordinate(sy);
     }
-    sumX=add(sumX,decode(x));sumY=add(sumY,decode(y));
+    sumX=add(sumX,triangleCoordinate(x));sumY=add(sumY,triangleCoordinate(y));
   }
   if(integer){
     const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
     if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
-    sumX=decode(sx);sumY=decode(sy);
+    sumX=triangleCoordinate(sx);sumY=triangleCoordinate(sy);
   }
-  const anchorX=decode(ax),anchorY=decode(ay),n=decode(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
+  const anchorX=triangleCoordinate(ax),anchorY=triangleCoordinate(ay),n=triangleCoordinate(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
   return dyadicTriangleRank(anchorX,anchorY,dx,dy);
 }
 

@@ -208,3 +208,37 @@ test('integer rank and all promotion paths agree with independent raw-coordinate
   }
  }
 });
+
+test('dyadic rank preserves the incumbent on successively finer integer lattices',()=>{
+ const m=Number.MIN_VALUE,rank=createExactTriangleRank(0,0,[[1,0]]);
+ // Starts with an integral winner, then promotes through .5 and the
+ // subnormal lattice. Neither smaller candidate may replace it.
+ assert.deepEqual([2,1.5,m,-2,2.5,-2.5,3].map(y=>rank(0,y)),[true,false,false,false,true,false,true]);
+ const zero=createExactTriangleRank(0,0,[[m,m]]);
+ assert.equal(zero(0,0),true);assert.equal(zero(1,1),false);
+ assert.equal(zero(1,0),true);assert.equal(zero(0,-1),false);
+});
+test('linear-form determinant retains the exact translated offset when the lattice changes',()=>{
+ const m=Number.MIN_VALUE,rank=createExactTriangleRank(.5,.5,[[1.5,.5]]);
+ // The exact scores are |.5-y|, not |y|. The tiny negative y beats
+ // the old winner even though their rounded scalar areas coincide.
+ assert.deepEqual([1,m,-m,1,0,-2].map(y=>rank(0,y)),[true,false,true,false,false,true]);
+ const diagonal=createExactTriangleRank(3,5,[[5,8]]);
+ assert.deepEqual([[3,5],[5,8],[4,7],[4,6],[1,1],[9,0]].map(([x,y])=>diagonal(x,y)),[true,false,true,false,true,true]);
+});
+test('linear-form ranking agrees with the independent lattice for signed wide-exponent coordinates',()=>{
+ let state=0x112111;const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2**32);
+ const values=[0,1,-1,.5,-.5,Number.MIN_VALUE,-Number.MIN_VALUE,Number.MAX_SAFE_INTEGER,-Number.MAX_SAFE_INTEGER,2**53,2**27,-(2**27),2**52+1];
+ const finite=()=>rand()<.4?values[Math.floor(rand()*values.length)]:Math.min(Number.MAX_VALUE,2**(Math.floor(rand()*2098)-1074)*(1+rand()))*(rand()<.5?-1:1);
+ const point=()=>[finite(),finite()];
+ for(let i=0;i<320;i++){
+  const [ax,ay]=point(),points=Array.from({length:1+Math.floor(rand()*8)},point),candidates=Array.from({length:20},point);
+  const a=lattice(ax),b=lattice(ay),dx=points.reduce((s,p)=>s+lattice(p[0])-a,0n),dy=points.reduce((s,p)=>s+lattice(p[1])-b,0n);
+  const rank=createExactTriangleRank(ax,ay,points);let best=-1n;
+  for(const [x,y] of candidates){
+   const cross=(lattice(x)-a)*dy-(lattice(y)-b)*dx,score=cross<0n?-cross:cross;
+   assert.equal(rank(x,y),score>best,JSON.stringify({ax,ay,points,x,y}));
+   if(score>best)best=score;
+  }
+ }
+});

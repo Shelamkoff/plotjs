@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.111, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.112, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -194,6 +194,10 @@ Optimize exact radial boundaries using one fixed numerator lattice and cached ex
 
 Control audit of the radial subsystem retained alpha.110 behavior. LTTB uses a conservative normalized-area filter and exact raw-coordinate triangle ranking when candidates cannot be separated, preserving true earliest ties. See [sampling contracts](sampling-contract.md#exact-ambiguous-lttb-ranking-alpha111).
 
+## Alpha.112 changes
+
+Optimize exact LTTB ranking with a shared integer determinant lattice, cached anchor offset and exact integral-coordinate encoding. Retain the same earliest-tie selection and conservative candidate admission. See [sampling contracts](sampling-contract.md#shared-integer-lattice-determinant-ranking-alpha112).
+
 ## Latest fully extended candidate
 
-Alpha.110 (170a8a1376437b9c2f85a4b33a1c8bfc62cb0db7) passed the full 45-job extended matrix and 817 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+Alpha.111 (e4bba5d3088826ea67e42f8eb0037dea17a85542) passed the full 47-job extended matrix and 826 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
