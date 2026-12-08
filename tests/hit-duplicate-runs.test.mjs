@@ -4,7 +4,7 @@ import {RingBuffer,ColumnarData,createRegistry,createHitIndex,buildScene,createC
 import {indexTargets,createCachedHitIndex,carryStreamGrids} from '../dist/hit.js';
 import {arrayHits} from '../dist/hit-storage.js';
 import {buildCachedScene} from '../dist/scene.js';
-import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns} from '../dist/hit-runs.js';
+import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN} from '../dist/hit-runs.js';
 
 const plot={x:10,y:20,width:128,height:128};
 const target=(i,geometry)=>({source:{kind:'cartesian',seriesId:'a',pointIndex:i,point:{x:i,y:0}},geometry});
@@ -155,4 +155,46 @@ test('seeded resume metadata never groups different geometries or leaves stale o
   }
   for(let i=runs.tailStart;i<base+next.length;i++)assert.deepEqual(next[i-base],next.at(-1));
  }
+});
+
+function referenceResume(old,base,retained,firstChanged,lastChanged,last){
+ const end=base+retained,lo=base+(firstChanged?1:0);
+ const start=lastChanged||(firstChanged&&retained===1)?end-1:Math.max(lo,old.tailStart);
+ const ranges=[];
+ for(let i=0;i<old.ranges.length;i+=2){
+  const from=Math.max(lo,old.ranges[i]),to=Math.min(start,old.ranges[i+1]);
+  if(to-from>=MIN_DUPLICATE_RUN)ranges.push(from,to);
+ }
+ return new DuplicateRunBuilder(ranges,start,last);
+}
+test('bulk duplicate resume exactly matches scalar clipping at both boundaries',()=>{
+ let seed=0x5ca92;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const g=i=>({kind:'point',x:i,y:i});
+ for(let trial=0;trial<180;trial++){
+  const widths=Array.from({length:64},(_,i)=>trial===0?32:trial===1?40:1+Math.floor(rand()*96));
+  const length=widths.reduce((sum,n)=>sum+n,0),origin=trial%3===0?0x100000000-length:trial*7;
+  const builder=new DuplicateRunBuilder();let end=origin;
+  for(const [i,width] of widths.entries())for(let j=0;j<width;j++)builder.add(end++,g(i));
+  const old=builder.finish(end),saved=[...old.ranges];
+  const removals=[0,1,7,8,31,32,length-1,...Array.from({length:8},()=>Math.floor(rand()*length))];
+  for(const removed of removals)for(const firstChanged of [false,true])for(const lastChanged of [false,true]){
+   const last=lastChanged?g(-1):g(63),base=origin+removed,retained=end-base;
+   const expected=referenceResume(old,base,retained,firstChanged,lastChanged,last),actual=resumeDuplicateRuns(old,base,retained,firstChanged,lastChanged,last);
+   const tail=Math.min(40,0x100000000-end);
+   for(let j=0;j<tail;j++){const next=j<35?last:g(-2);expected.add(end+j,next);actual.add(end+j,next);}
+   assert.deepEqual(actual.finish(end+tail),expected.finish(end+tail));
+  }
+  assert.deepEqual(old.ranges,saved);
+ }
+});
+test('bulk duplicate resume skips expired prefix without reading every interval',()=>{
+ const groups=10000,width=40,end=groups*width,base=9500*width,values=[];
+ for(let i=0;i<groups;i++)values.push(i*width,(i+1)*width);
+ Object.freeze(values);let reads=0;
+ const ranges=new Proxy(values,{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const old={ranges,tailStart:end-width},last={kind:'point',x:0,y:0};
+ const actual=resumeDuplicateRuns(old,base,end-base,false,false,last).finish(end);
+ assert.deepEqual(actual.ranges,values.slice(9500*2));
+ assert.ok(reads<1200,'expired intervals must not be copied or scanned: '+reads);
+ assert.notEqual(actual.ranges,values);
 });

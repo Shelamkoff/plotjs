@@ -958,6 +958,41 @@ const mutants=[
     "tests": ["stream-scatter-grid.test.mjs"]
   },
   {
+    "id": "duplicate-resume-prefix-search",
+    "path": "src/hit-runs.ts",
+    "before": "let first=firstRunEndingAfter(ranges,lo),last=ranges.length/2;",
+    "after": "let first=0,last=ranges.length/2;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-resume-first-threshold",
+    "path": "src/hit-runs.ts",
+    "before": "if(Math.min(hi,ranges[first*2+1]!)-Math.max(lo,ranges[first*2]!)<MIN_DUPLICATE_RUN)first++;",
+    "after": "if(Math.min(hi,ranges[first*2+1]!)-Math.max(lo,ranges[first*2]!)<=MIN_DUPLICATE_RUN)first++;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-resume-last-threshold",
+    "path": "src/hit-runs.ts",
+    "before": "if(first<last&&Math.min(hi,ranges[last*2-1]!)-Math.max(lo,ranges[last*2-2]!)<MIN_DUPLICATE_RUN)last--;",
+    "after": "if(first<last&&Math.min(hi,ranges[last*2-1]!)-Math.max(lo,ranges[last*2-2]!)<=MIN_DUPLICATE_RUN)last--;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-resume-first-clip",
+    "path": "src/hit-runs.ts",
+    "before": "result[0]=Math.max(lo,result[0]!);",
+    "after": "result[0]=result[0]!;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
+    "id": "duplicate-resume-last-clip",
+    "path": "src/hit-runs.ts",
+    "before": "result[result.length-1]=Math.min(hi,result[result.length-1]!);",
+    "after": "result[result.length-1]=result[result.length-1]!;",
+    "tests": ["hit-duplicate-runs.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
