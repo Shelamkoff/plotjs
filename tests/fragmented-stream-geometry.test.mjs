@@ -67,7 +67,7 @@ test('direct fragmented matching rejects inconsistent prior mark layout and vali
  const n=1025,ring=new RingBuffer(n,{snapshotStorage:'segmented'});
  const rows=Array.from({length:n},(_,i)=>row(i));ring.appendMany(rows);
  const source=ring.snapshot(),spec=cfg(source,'line'),built=buildCachedScene(spec,createRegistry()),old=built.geometry.get('a');
- ring.append(row(n));const data=ring.snapshot(),context={x:{map:x=>x},y:{map:y=>y},style:{stroke:'red',fill:'red',radius:2,lineWidth:2}};
+ ring.append({x:n,y:null});const data=ring.snapshot(),context={x:{map:x=>x},y:{map:y=>y},style:{stroke:'red',fill:'red',radius:2,lineWidth:2}};
  const key=[data,...old.key.slice(1)];
  assert.equal(tryExtendLine(data,key,{...old,markEnd:old.markEnd-1},built.scene,context,false),undefined);
  assert.equal(tryExtendLine(data,key,old,{...built.scene,marks:[]},context,false),undefined);
