@@ -11,6 +11,9 @@ on:
       - 'src/bubble-size.ts'
       - 'src/bar-layout.ts'
       - 'src/composed-summary.ts'
+      - 'src/sampling.ts'
+      - 'tests/sampling.test.mjs'
+      - 'benchmarks/ring-segment-sampling.mjs'
       - 'benchmarks/ring-segment-composed.mjs'
       - 'benchmarks/ring-segment-access.mjs'
       - 'tests/ring-segments.test.mjs'
@@ -40,6 +43,8 @@ jobs:
       - run: node benchmarks/ring-segments.mjs
       - run: node benchmarks/ring-segment-access.mjs
       - run: node benchmarks/ring-segment-composed.mjs
+      - run: node --test tests/sampling.test.mjs
+      - run: node benchmarks/ring-segment-sampling.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -49,7 +54,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x
+      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x ring-segment-sampling-minmax ring-segment-sampling-extents ring-segment-sampling-centroid ring-segment-sampling-candidates
   ownership:
     runs-on: ubuntu-latest
     timeout-minutes: 10

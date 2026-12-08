@@ -450,3 +450,69 @@ test('FIFO snapshots sample current logical runs after append, wrap, clear and r
   }
  }
 });
+
+test('segmented sampling preserves exact lattice winners across long buckets and physical wrap',()=>{
+ let seed=0x9a73e1;
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
+ const finite=()=>Math.min(Number.MAX_VALUE,2**(Math.floor(rand()*2098)-1074)*(1+rand()))*(rand()<.5?-1:1);
+ const n=2051,ring=new RingBuffer(n,{snapshotStorage:'segmented'});
+ const cases=[
+  Array.from({length:n},(_,i)=>({x:i-1000,y:(i*17)%137-68})),
+  Array.from({length:n},(_,i)=>({x:i-1000,y:i-1000})),
+  Array.from({length:n},(_,i)=>({x:i%2?-0:0,y:i%19-9})),
+  Array.from({length:n},(_,i)=>({x:i%37-18,y:i%4?-0:0})),
+  Array.from({length:n},()=>({x:finite(),y:finite()})),
+  Array.from({length:n},(_,i)=>({x:i%5===0?Number.MAX_VALUE:i%5===1?-Number.MAX_VALUE:i%5===2?Number.MIN_VALUE:i%5===3?-0:0,
+    y:i%7===0?Number.MAX_VALUE:i%7===1?-Number.MAX_VALUE:i%7===2?Number.MIN_VALUE:i%7===3?-Number.MIN_VALUE:i%7-4}))
+ ];
+ for(const rows of cases){
+  ring.clear();
+  // Fill and rotate to make the specified logical sequence cross both
+  // a short physical final block and the circular wrap inside buckets.
+  const shift=1009;
+  ring.appendMany(samplingColumns(rows.slice(n-shift)));
+  ring.appendMany(samplingColumns(rows.slice(0,n-shift)));
+  ring.appendMany(samplingColumns(rows.slice(n-shift)));
+  const snap=ring.snapshot();
+  assert.deepEqual([...snap],rows);
+  for(const budget of [3,7,19,33,64,127]){
+   assert.deepEqual([...sampleIndices(snap,opts('lttb',budget))],exactLttb(rows,budget));
+   if(budget>=4)assert.deepEqual(sampleIndices(snap,opts('min-max',budget)),sampleIndices(rows,opts('min-max',budget)));
+  }
+ }
+});
+test('segmented sampling keeps missing runs and source mapping through clipped Line and Area builds',()=>{
+ const n=4099,ring=new RingBuffer(n,{snapshotStorage:'segmented'});
+ const make=i=>({x:i,y:i%701<3?null:i%113-56});
+ ring.appendMany(samplingColumns(Array.from({length:n},(_,i)=>make(i))));
+ ring.appendMany(samplingColumns(Array.from({length:1031},(_,i)=>make(n+i))));
+ const data=ring.snapshot(),rows=[...data];
+ for(const algorithm of ['lttb','min-max'])for(const budget of [4,7,65,257,1000]){
+  const o=opts(algorithm,budget),actual=sampleIndices(data,o),expected=sampleIndices(rows,o);
+  assert.deepEqual(actual,expected);
+  assert.equal(actual.byteLength,actual.buffer.byteLength);
+  const same=sampleIndices(data,o);actual[0]=99;assert.deepEqual(same,expected);
+  for(const kind of ['line','area'])for(const orientation of ['vertical','horizontal']){
+   const cfg=input=>({width:800,height:400,orientation,hitTesting:true,xAxis:{domain:[0,6000],viewport:[1500,4100]},yAxis:{domain:[-60,60]},series:[{id:'a',kind,data:input,viewportCulling:true,sampling:o}]});
+   assert.deepEqual(buildScene(cfg(data)),buildScene(cfg(rows)));
+  }
+ }
+});
+test('long segmented buckets bypass repeated scalar reads while retaining exact selected indices',()=>{
+ const n=16387,ring=new RingBuffer(n,{snapshotStorage:'segmented'});
+ const rows=Array.from({length:n},(_,x)=>({x,y:Math.sin(x*.019)*100+Math.cos(x*.139)*11}));
+ ring.appendMany(samplingColumns(rows));ring.appendMany(samplingColumns(Array.from({length:1001},(_,i)=>({x:n+i,y:Math.sin((n+i)*.019)*100+Math.cos((n+i)*.139)*11}))));
+ const data=ring.snapshot(),oracle=[...data],budget=17;
+ for(const algorithm of ['lttb','min-max']){
+  const o=opts(algorithm,budget),expected=sampleIndices(oracle,o);
+  const oldX=ColumnarData.prototype.xAt,oldY=ColumnarData.prototype.yAt;
+  let reads=0,actual;
+  try{
+   ColumnarData.prototype.xAt=function(i){reads++;return oldX.call(this,i);};
+   ColumnarData.prototype.yAt=function(i){reads++;return oldY.call(this,i);};
+   actual=sampleIndices(data,o);
+  }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
+  assert.deepEqual(actual,expected);
+  assert.ok(reads<=2*budget,'Long '+algorithm+' buckets still perform scalar dispatch: '+reads);
+ }
+});

@@ -1553,6 +1553,34 @@ const mutants=[
     "tests": ["ring-segments.test.mjs"]
   },
   {
+    "id": "ring-segment-sampling-minmax",
+    "path": "src/sampling.ts",
+    "before": "to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to",
+    "after": "to-from>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "ring-segment-sampling-extents",
+    "path": "src/sampling.ts",
+    "before": "end-start>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end",
+    "after": "end-start>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "ring-segment-sampling-centroid",
+    "path": "src/sampling.ts",
+    "before": "count>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo",
+    "after": "count>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "ring-segment-sampling-candidates",
+    "path": "src/sampling.ts",
+    "before": "to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to",
+    "after": "to-from>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

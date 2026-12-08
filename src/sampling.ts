@@ -1,4 +1,4 @@
-import {ColumnarData,cachedColumnarRuns,xAt,yAt} from './data.js';
+import {ColumnarData,cachedColumnarRuns,xAt,yAt,visitSegmentedRows} from './data.js';
 import type {DataRun,SeriesData} from './data.js';
 import {createExactTriangleRank} from './affine-fallback.js';
 
@@ -17,6 +17,8 @@ function bucketOffset(bucket:number,count:number,inner:number):number {
   const product=bucket*inner;
   return Number.isSafeInteger(product)?(product-product%count)/count:Number(BigInt(bucket)*BigInt(inner)/BigInt(count));
 }
+// For small buckets, the ordinary scalar path avoids per-range setup.
+const MIN_SEGMENTED_SCAN=64;
 function minMax(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
   const buckets=Math.floor((budget-2)/2),inner=end-start-2;
   const result=new Uint32Array(2*buckets+2);let out=0;
@@ -24,7 +26,9 @@ function minMax(data:SeriesData,start:number,end:number,budget:number):Uint32Arr
   for(let b=0;b<buckets;b++){
     const from=start+1+bucketOffset(b,buckets,inner),to=b===buckets-1?end-1:start+1+bucketOffset(b+1,buckets,inner);
     let min=from,max=from,lo=yAt(data,from)!,hi=lo;
-    for(let i=from+1;i<to;i++){
+    if(!(to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to,(i,_x,v)=>{
+      if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}
+    })))for(let i=from+1;i<to;i++){
       const v=yAt(data,i)!;
       if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}
     }
@@ -43,7 +47,9 @@ function normalizer(lo:number,hi:number):(v:number)=>number {
 }
 function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
-  for(let i=start;i<end;i++){
+  if(!(end-start>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end,(_i,x,y)=>{
+    minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+  })))for(let i=start;i<end;i++){
     const x=xAt(data,i),y=yAt(data,i)!;
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
   }
@@ -65,10 +71,18 @@ function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array
     }
     const count=nextTo-to;
     let cx=0,cy=0;
-    for(let i=to;i<nextTo;i++){cx+=nx(xAt(data,i));cy+=ny(yAt(data,i)!);}
+    // Iterate in logical FIFO order. Do not combine block-local sums:
+    // that would change the binary64 centroid and ambiguity admission.
+    if(!(count>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);})))
+      for(let i=to;i<nextTo;i++){cx+=nx(xAt(data,i));cy+=ny(yAt(data,i)!);}
     cx/=count;cy/=count;
     let chosen=from,best=-1,second=-1,bx=0,by=0;
-    for(let i=from;i<to;i++){
+    if(!(to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to,(i,rawX,rawY)=>{
+      const x=nx(rawX),y=ny(rawY);
+      const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
+      if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}
+      else if(area>second)second=area;
+    })))for(let i=from;i<to;i++){
       const x=nx(xAt(data,i)),y=ny(yAt(data,i)!);
       const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
       if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}
