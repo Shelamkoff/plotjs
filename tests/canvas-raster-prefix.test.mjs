@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData} from '../dist/index.js';
 import {createChart} from '../dist/canvas.js';
-import {captureRasterPrefix,restoreRasterPrefix,MAX_PREFIX_BYTES} from '../dist/canvas-raster-prefix.js';
+import {captureRasterPrefix,restoreRasterPrefix,rasterPrefixPlan,MAX_PREFIX_BYTES} from '../dist/canvas-raster-prefix.js';
 
 const columns=(x,y)=>new ColumnarData({x:Float64Array.from(x),y:Float64Array.from(y)});
 const dense={id:'dense',kind:'scatter',data:columns(Array.from({length:4096},(_,i)=>i),Array.from({length:4096},(_,i)=>i%20)),style:{radius:2,fill:'red'}};
@@ -93,4 +93,43 @@ test('prefix capture and restore enforce RGBA8 byte budget and exact dimensions'
  assert.equal(restoreRasterPrefix(f.ctx,image,31,32),false);
  assert.equal(captureRasterPrefix(f.ctx,MAX_PREFIX_BYTES/4+1,1),undefined);
  f.transparent(true);assert.equal(captureRasterPrefix(f.ctx,32,32),undefined);
+});
+
+test('prefix plan retains only ordered marks and complete frame dependencies within the bounded suffix budget',()=>{
+ const mark=n=>({type:'dots',radius:1,color:'red',coordinates:new Float64Array(n)});
+ const a=mark(4096),b=mark(4096),tiny=mark(2);
+ const scene=marks=>({width:401,height:241,marks});
+ const plan=(marks,axis='axis A',extra={})=>rasterPrefixPlan({...scene(marks),...extra},[axis,marks.length,...marks],1);
+ assert.deepEqual(plan([a,tiny]),{end:1,key:['axis A',1,a]});
+ assert.deepEqual(plan([a,mark(4)]),plan([a,tiny]));
+ assert.notDeepEqual(plan([a,tiny],'axis B'),plan([a,tiny]));
+ assert.notDeepEqual(plan([b,tiny]),plan([a,tiny]));
+ assert.notDeepEqual(plan([a,b,tiny]),plan([b,a,tiny]));
+ assert.equal(plan([tiny]),undefined);
+ assert.ok(plan([a,...Array.from({length:128},()=>tiny)]));
+ assert.equal(plan([a,...Array.from({length:129},()=>tiny)]),undefined);
+ assert.ok(plan([a,mark(2048),mark(2048)]));
+ assert.equal(plan([a,mark(2048),mark(2050)]),undefined);
+ assert.ok(plan([a,tiny],'axis A',{width:1024,height:1024}));
+ assert.equal(plan([a,tiny],'axis A',{width:1025,height:1024}),undefined);
+});
+test('prefix reuse invalidates for physical axis, geometry and backing changes even with the same revision',()=>{
+ const f=fixture(),options={rasterRevision:()=>0,cacheRasterPrefix:true},chart=createChart(f.canvas,cfg(),options);
+ try{
+  chart.update(cfg(1));chart.update(cfg(2));assert.equal(f.counts.puts,1);
+  const xAxis={domain:[0,5000],format:v=>'changed '+v};
+  chart.update(cfg(3,{xAxis}));assert.equal(f.counts.puts,1);
+  chart.update(cfg(4,{xAxis}));chart.update(cfg(5,{xAxis}));assert.equal(f.counts.puts,2);
+  const nextDense={...dense,data:columns(Array.from({length:4096},(_,i)=>i),Array.from({length:4096},(_,i)=>(i+1)%20))};
+  const moved=i=>cfg(i,{xAxis,series:[nextDense,cursor(i)]});
+  chart.update(moved(6));assert.equal(f.counts.puts,2);
+  chart.update(moved(7));chart.update(moved(8));assert.equal(f.counts.puts,3);
+  const resized=i=>({...moved(i),width:500});
+  chart.update(resized(9));assert.equal(f.counts.puts,3);
+  chart.update(resized(10));chart.update(resized(11));assert.equal(f.counts.puts,4);
+  // A reordered small mark before the dense one is now part of the prefix.
+  const reordered=i=>cfg(i,{xAxis,series:[cursor(i),nextDense]});
+  chart.update(reordered(12));chart.update(reordered(13));chart.update(reordered(14));
+  assert.equal(f.counts.puts,4);
+ }finally{chart.destroy();}
 });

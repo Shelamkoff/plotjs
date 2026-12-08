@@ -1343,6 +1343,55 @@ const mutants=[
     "tests": ["canvas-raster-revision.test.mjs"]
   },
   {
+    "id": "raster-prefix-opaque",
+    "path": "src/canvas-raster-prefix.ts",
+    "before": "if(image.data[i]!==255)return undefined;",
+    "after": "if(image.data[i]!==255&&Boolean(0))return undefined;",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-color-space",
+    "path": "src/canvas-raster-prefix.ts",
+    "before": "!!a&&a.colorSpace==='srgb'&&",
+    "after": "!!a&&",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-tail-scalars",
+    "path": "src/canvas-raster-prefix.ts",
+    "before": "if(tail>MAX_TAIL_SCALARS||scene.marks.length-end>MAX_TAIL_MARKS)return undefined;",
+    "after": "if(scene.marks.length-end>MAX_TAIL_MARKS)return undefined;",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-tail-marks",
+    "path": "src/canvas-raster-prefix.ts",
+    "before": "if(tail>MAX_TAIL_SCALARS||scene.marks.length-end>MAX_TAIL_MARKS)return undefined;",
+    "after": "if(tail>MAX_TAIL_SCALARS)return undefined;",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-frame-dependencies",
+    "path": "src/canvas-raster-prefix.ts",
+    "before": "const key=frame.slice(0,frame.length-scene.marks.length-1);",
+    "after": "const key:unknown[]=[];",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-restore-start",
+    "path": "src/canvas.ts",
+    "before": "start=prefix.end;prefix.captured=prefix.image;",
+    "after": "start=0;prefix.captured=prefix.image;",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
+    "id": "raster-prefix-failed-draw",
+    "path": "src/canvas-raster.ts",
+    "before": "this.#previous=undefined;this.#prefix=undefined;\n    const token=this.#revision!();",
+    "after": "this.#previous=undefined;\n    const token=this.#revision!();",
+    "tests": ["canvas-raster-prefix.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

@@ -10,6 +10,7 @@ on:
       - 'tests/canvas-raster-prefix.test.mjs'
       - 'benchmarks/canvas-prefix-public.html'
       - 'scripts/canvas-prefix-public.mjs'
+      - 'scripts/mutation-check.mjs'
 permissions:
   contents: read
 jobs:
@@ -31,3 +32,13 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/canvas-prefix-public.mjs ${{ matrix.engine }}
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- raster-prefix-opaque raster-prefix-color-space raster-prefix-tail-scalars raster-prefix-tail-marks raster-prefix-frame-dependencies raster-prefix-restore-start raster-prefix-failed-draw
