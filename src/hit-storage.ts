@@ -13,6 +13,8 @@ export interface HitRange {
   at(index:number):HitTarget;
   geometryAt(index:number):HitGeometry;
   rowAt(index:number):number;
+  /** Optional direct rank for a proven ordered native source range. */
+  rowRank?(row:number):number;
 }
 export function arrayHits(targets:readonly HitTarget[]):HitRange {
   return {length:targets.length,at:i=>targets[i]!,geometryAt:i=>targets[i]!.geometry,rowAt(i){
@@ -25,6 +27,20 @@ function upperBound(ends:readonly number[],index:number):number {
   let lo=0,hi=ends.length;
   while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(ends[mid]!<=index)lo=mid+1;else hi=mid;}
   return lo;
+}
+/** Internal: number of ordered hits strictly before a logical source row.
+ * Native masks and run ranges provide rank without repeated select. */
+export function rankHitRows(targets:HitRange,row:number):number {
+  if(targets.rowRank!==undefined)return targets.rowRank(row);
+  let lo=0,hi=targets.length;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(targets.rowAt(mid)<row)lo=mid+1;else hi=mid;}
+  return lo;
+}
+function runRank(runs:readonly {readonly start:number;readonly end:number}[],ends:readonly number[],row:number):number {
+  let lo=0,hi=runs.length;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(runs[mid]!.end<=row)lo=mid+1;else hi=mid;}
+  const run=runs[lo];
+  return (ends[lo-1]??0)+(run?Math.max(0,row-run.start):0);
 }
 /** Validated built-in pick mappings over owned columns and committed marks.
  * Store one row index per target and a vertex index only for sparse mappings. */
@@ -82,6 +98,7 @@ export class BubbleHitRange implements HitRange {
     this.length=mask.count;this.#coordinates=mark.coordinates;
   }
   rowAt(i:number):number{return this.mask.rowAt(i);}
+  rowRank(row:number):number{return this.mask.rank(row);}
   geometryAt(i:number):HitGeometry {
     const c=this.#coordinates,j=i*3;
     return {kind:'circle',x:c[j]!,y:c[j+1]!,radius:c[j+2]!};
@@ -110,6 +127,7 @@ export class MaskedBarHitRange implements HitRange {
     this.length=mask.count;this.#coordinates=mark.coordinates;
   }
   rowAt(i:number):number{return this.mask.rowAt(i);}
+  rowRank(row:number):number{return this.mask.rank(row);}
   geometryAt(i:number):HitGeometry {
     const c=this.#coordinates,j=i*4;
     return {kind:'rect',x:c[j]!,y:c[j+1]!,width:c[j+2]!,height:c[j+3]!};
@@ -130,6 +148,7 @@ export class MaskedScatterHitRange implements HitRange {
     this.length=mask.count;this.#coordinates=mark.coordinates;this.#radius=mark.radius;
   }
   rowAt(i:number):number{return this.mask.rowAt(i);}
+  rowRank(row:number):number{return this.mask.rank(row);}
   geometryAt(i:number):HitGeometry {
     const c=this.#coordinates,j=i*2;
     return {kind:'circle',x:c[j]!,y:c[j+1]!,radius:this.#radius};
@@ -147,11 +166,7 @@ function advanceDenseSelection(source:ColumnarData,data:ColumnarData,count:numbe
   if(prior instanceof MaskedBarHitRange||prior instanceof MaskedScatterHitRange){
     return compactRowSelection(prior.mask.advance(overlap.offset,overlap.count,data.length,i=>data.yAt(i)!==null));
   }
-  let lo=0,hi=prior.length;
-  while(lo<hi){
-    const mid=lo+Math.floor((hi-lo)/2);
-    if(prior.rowAt(mid)<overlap.offset)lo=mid+1;else hi=mid;
-  }
+  const lo=rankHitRows(prior,overlap.offset);
   return collectRowSelection(data.length,count,add=>{
     for(let i=lo;i<prior.length;i++)add(prior.rowAt(i)-overlap.offset);
     for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)add(i);
@@ -190,7 +205,7 @@ export function lineHits(data:ColumnarData,seriesId:string,runs:readonly {readon
     const j=locate(i),mark=segments[j]!.mark,k=(i-(ends[j-1]??0))*2*verticesPerStep,x=mark.coordinates[k]!,y=mark.coordinates[k+1]!;
     return mark.type==='dots'?{kind:'circle',x,y,radius:mark.radius}:{kind:'point',x,y};
   }
-  return {length,rowAt,geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};
+  return {length,rowAt,rowRank:row=>runRank(runs,ends,row),geometryAt,at(i){const pointIndex=rowAt(i);return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});}};
 }
 /** Scatter packs all nonmissing rows into one mark. Row spans rebase source
  * indices without allocating or rewriting a per-point mapping on each frame. */
@@ -221,14 +236,15 @@ function denseRunHits(data:ColumnarData,seriesId:string,runs:readonly {readonly 
   const geometryAt=mark.type==='dots'
     ?(i:number):HitGeometry=>({kind:'circle',x:coordinates[i*2]!,y:coordinates[i*2+1]!,radius:mark.radius})
     :(i:number):HitGeometry=>({kind:'rect',x:coordinates[i*4]!,y:coordinates[i*4+1]!,width:coordinates[i*4+2]!,height:coordinates[i*4+3]!});
-  return {length,rowAt,geometryAt,at(i){
+  return {length,rowAt,rowRank:row=>runRank(runs,ends,row),geometryAt,at(i){
     const pointIndex=rowAt(i);
     return Object.freeze({source:Object.freeze({kind:'cartesian',seriesId,pointIndex,point:Object.freeze(data.at(pointIndex)!)}),geometry:Object.freeze(geometryAt(i))});
   }};
 }
 function windowHits(range:HitRange,start:number,end:number):HitRange {
   if(start===0&&end===range.length)return range;
-  return {length:end-start,at:i=>range.at(start+i),geometryAt:i=>range.geometryAt(start+i),rowAt:i=>range.rowAt(start+i)};
+  return {length:end-start,at:i=>range.at(start+i),geometryAt:i=>range.geometryAt(start+i),rowAt:i=>range.rowAt(start+i),
+    ...(range.rowRank!==undefined?{rowRank:(row:number)=>Math.max(0,Math.min(end-start,range.rowRank!(row)-start))}:{})};
 }
 /** Ordered series ranges. A slice contains only the requested ranges, not a parent list. */
 export class HitList implements HitRange {

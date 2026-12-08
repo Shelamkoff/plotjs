@@ -909,6 +909,34 @@ const mutants=[
     "tests": ["stream-scatter.test.mjs"]
   },
   {
+    "id": "hit-direct-rank",
+    "path": "src/hit-storage.ts",
+    "before": "if(targets.rowRank!==undefined)return targets.rowRank(row);",
+    "after": "if(targets.rowRank!==undefined&&Number.isNaN(row))return targets.rowRank(row);",
+    "tests": ["compact-hits.test.mjs"]
+  },
+  {
+    "id": "hit-run-rank-boundary",
+    "path": "src/hit-storage.ts",
+    "before": "if(runs[mid]!.end<=row)lo=mid+1;else hi=mid;",
+    "after": "if(runs[mid]!.start<=row)lo=mid+1;else hi=mid;",
+    "tests": ["compact-hits.test.mjs"]
+  },
+  {
+    "id": "hit-run-rank-gap",
+    "path": "src/hit-storage.ts",
+    "before": "(run?Math.max(0,row-run.start):0)",
+    "after": "(run?row-run.start:0)",
+    "tests": ["compact-hits.test.mjs"]
+  },
+  {
+    "id": "hit-window-rank-offset",
+    "path": "src/hit-storage.ts",
+    "before": "range.rowRank!(row)-start",
+    "after": "range.rowRank!(row)",
+    "tests": ["compact-hits.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

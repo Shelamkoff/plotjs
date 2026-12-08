@@ -128,3 +128,38 @@ test('custom columnar mappings remain eager and detached, including mutable call
  assert.equal(old.hitTargets[0].source.pointIndex,1);chart.update(cfg);
  assert.equal(r.scene.hitTargets[0].source.pointIndex,0);assert.equal(old.hitTargets[0].source.pointIndex,1);chart.destroy();
 });
+
+test('native hit ranks count source rows strictly before each cutoff without select',async()=>{
+ const {HitList,arrayHits,lineHits,scatterHits,barHits,BubbleHitRange,MaskedScatterHitRange,MaskedBarHitRange,rankHitRows}=await import('../dist/hit-storage.js');
+ const {RowMask,compactRowSelection}=await import('../dist/row-mask.js');
+ const rows=[null,2,3,null,5,6,null,8,null,null,11,null];
+ const data=new ColumnarData({x:Float64Array.from(rows,(_,i)=>i),y:Float64Array.from(rows,y=>y??NaN)});
+ const indices=rows.flatMap((y,i)=>y===null?[]:[i]),runs=[{start:1,end:3},{start:4,end:6},{start:7,end:8},{start:10,end:11}];
+ const lineMarks=runs.map(({start,end})=>end-start===1?{type:'dots',coordinates:new Float64Array(2),radius:3,color:'red'}:{type:'polyline',coordinates:new Float64Array((end-start)*2),lineWidth:1,color:'red'});
+ const dots={type:'dots',coordinates:new Float64Array(indices.length*2),radius:3,color:'red'};
+ const rects={type:'rects',coordinates:new Float64Array(indices.length*4),color:'red'};
+ const circles={type:'circles',coordinates:new Float64Array(indices.length*3),color:'red'};
+ const mask=RowMask.fromRows(data.length,Uint32Array.from(indices));
+ const ranges=[lineHits(data,'a',runs,lineMarks),scatterHits(data,'a',runs,[dots]),barHits(data,'a',runs,[rects]),new BubbleHitRange(data,'a',circles,mask),new MaskedScatterHitRange(data,'a',dots,mask),new MaskedBarHitRange(data,'a',rects,mask)];
+ for(const range of ranges){
+  assert.equal(typeof range.rowRank,'function');
+  const witness={length:range.length,rowAt(){throw Error('direct rank must not select');},rowRank:range.rowRank.bind(range)};
+  const partial=new HitList([range]).slice(1,range.length-1);
+  assert.equal(typeof partial.rowRank,'function');
+  const fallback=arrayHits(Array.from({length:range.length},(_,i)=>range.at(i)));
+  for(let row=0;row<=data.length;row++){
+   const expected=indices.filter(i=>i<row).length;
+   assert.equal(rankHitRows(witness,row),expected);
+   assert.equal(rankHitRows(range,row),expected);
+   assert.equal(rankHitRows(fallback,row),expected);
+   assert.equal(rankHitRows(partial,row),indices.slice(1,-1).filter(i=>i<row).length);
+  }
+ }
+ const sparseData=new ColumnarData({x:new Float64Array(1024),y:new Float64Array(1024).fill(1)});
+ const sparse=compactRowSelection(RowMask.fromRows(1024,Uint32Array.of(0,31,1023)));
+ assert.equal(sparse.byteLength,12);
+ const sparseRange=new MaskedScatterHitRange(sparseData,'a',{type:'dots',coordinates:new Float64Array(6),radius:1,color:'red'},sparse);
+ for(const row of [0,1,31,32,1023,1024])assert.equal(rankHitRows(sparseRange,row),[0,31,1023].filter(i=>i<row).length);
+ assert.equal(rankHitRows(lineHits(data,'a',[],[]),data.length),0);
+ assert.equal(rankHitRows(arrayHits([]),0),0);
+});

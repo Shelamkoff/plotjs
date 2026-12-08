@@ -2,7 +2,7 @@ import {pointAt,columnarSummary} from './data.js';
 import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap,sumResidual} from './affine-fallback.js';
 import {TAU,sectorRay} from './radial-angle.js';
 import type {Direction} from './radial-angle.js';
-import {arrayHits,HitList} from './hit-storage.js';
+import {arrayHits,HitList,rankHitRows} from './hit-storage.js';
 import type {HitRange} from './hit-storage.js';
 import type {ColumnarData,DataRun} from './data.js';
 import {snapshotOverlap,snapshotPosition,positionOverlap} from './ring-buffer.js';
@@ -613,7 +613,7 @@ function detachStream(stream:StreamGrid,plot:PlotRect):SeedGrid|undefined {
   let singletonRadius=0;
   const singleton=runs.find(run=>run.end-run.start===1);
   if(singleton){
-    const ordinal=streamRank(stream.targets,singleton.start);
+    const ordinal=rankHitRows(stream.targets,singleton.start);
     const g=stream.targets.geometryAt(ordinal);
     if(stream.targets.rowAt(ordinal)!==singleton.start||g.kind!=='circle')return undefined;
     singletonRadius=g.radius;
@@ -670,11 +670,6 @@ function streamBucketsFromMeasurement(measured:MeasuredGrid,n:number):{bins:(Uin
   }
   return {bins,spill};
 }
-function streamRank(targets:HitRange,row:number):number {
-  let lo=0,hi=targets.length;
-  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(targets.rowAt(mid)<row)lo=mid+1;else hi=mid;}
-  return lo;
-}
 /** Lower bound in a sorted immutable ordinal bucket. */
 function lowerBound(bucket:Uint32Array,value:number,start=0):number {
   let lo=start,hi=bucket.length;
@@ -726,12 +721,12 @@ export function indexStream(kind:StreamGrid['kind'],source:ColumnarData,targets:
   const overlap=old&&('position' in old?positionOverlap(old.position,source):snapshotOverlap(old.source,source));
   let base=0,n=ideal,retained=0,removed=0;
   if(old&&old.kind===kind&&overlap&&ideal<=old.resolutionReference*2&&old.resolutionReference<=ideal*2){
-    retained=streamRank(targets,overlap.count);
+    retained=rankHitRows(targets,overlap.count);
     const oldLength='position' in old?old.length:old.targets.length;
     // Native original vertices and invariant primitives have exactly the
     // same retained visibility with identical projection keys. A contour
     // singleton may change shape but never creates/removes a hit ordinal.
-    removed='position' in old?oldLength-retained:streamRank(old.targets,overlap.offset);
+    removed='position' in old?oldLength-retained:rankHitRows(old.targets,overlap.offset);
     // Exclusive end may be 2^32, but every stored ordinal must fit uint32.
     if(retained>0&&retained<=overlap.count&&removed>=0&&removed<=overlap.offset&&oldLength-removed===retained&&targets.length-retained<=source.length-overlap.count&&old.base+removed+targets.length<=UINT32_MAX+1&&
       removed+targets.length-retained<Math.max(oldLength,targets.length)/2){

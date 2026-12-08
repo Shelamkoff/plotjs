@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {RingBuffer,ColumnarData,createRegistry,createChartEngine,buildScene,createHitIndex,SeriesRegistry} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
 import {carryStreamGrids,createCachedHitIndex} from '../dist/hit.js';
+import {RowMask} from '../dist/row-mask.js';
 
 const row=i=>({x:(i*13%997)/10,y:i%97===96?null:(i*17%991)/10,size:i});
 const make=(n,rows=Array.from({length:n},(_,i)=>row(i)))=>{const ring=new RingBuffer(n);ring.appendMany(rows);return ring;};
@@ -99,4 +100,20 @@ test('mixed scatter and line stream partitions preserve source order, old querie
  chart.destroy();
  const mapping=Uint32Array.of(0),registry=new SeriesRegistry().register('scatter',{build(){return [{type:'dots',coordinates:Float64Array.of(100,100),color:'red',radius:2,pointIndices:mapping}];}});
  const built=buildCachedScene(config(a.snapshot()),registry);assert.equal(built.geometry.has('a'),false);
+});
+
+test('fragmented native scatter FIFO grid obtains overlap ranks directly from masks',()=>{
+ const n=4096,ring=make(n,Array.from({length:n},(_,i)=>({x:i%100,y:i%2?null:i%100})));
+ const f=fixture(config(ring.snapshot())),initial=f.index(),old=f.grid,previous=f.built.scene;
+ ring.appendMany([{x:42,y:5},{x:90,y:null}]);f.update(config(ring.snapshot()));
+ const originalRank=RowMask.prototype.rank,originalSelect=RowMask.prototype.rowAt;
+ let ranks=0,selects=0,next;
+ RowMask.prototype.rank=function(row){ranks++;return originalRank.call(this,row);};
+ RowMask.prototype.rowAt=function(i){selects++;return originalSelect.call(this,i);};
+ try{next=f.index();}
+ finally{RowMask.prototype.rank=originalRank;RowMask.prototype.rowAt=originalSelect;}
+ assert.equal(ranks,2,'one direct rank per live overlap range');
+ assert.equal(selects,0,'grid overlap must not perform bitmap select');
+ assert.equal(f.grid.base,1);assert.notEqual(f.grid,old);
+ inspect(f.grid);compare(initial,previous);compare(next,f.built.scene);
 });
