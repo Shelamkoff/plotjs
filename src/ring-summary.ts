@@ -25,7 +25,7 @@ export class RingSummaryCache {
   /** Merge summaries in logical FIFO order, not physical block order. */
   summarize(xs:Float64Array,ys:Float64Array,start:number,length:number):ColumnarSummary {
     const x=axisAccumulator(),y=axisAccumulator();
-    let runs:{start:number;end:number;ascending:boolean}[]|undefined=[],offset=0;
+    let runs:{start:number;end:number;ascending:boolean}[]|undefined=[],offset=0,visibleCount=0;
     const readX=(i:number)=>xs[i]!;
     const readY=(i:number)=>{const v=ys[i]!;return Number.isNaN(v)?null:v;};
     const visit=(from:number,end:number):void=>{
@@ -38,7 +38,7 @@ export class RingSummaryCache {
           summary=scanSummary(from,to,readX,readY,MAX_BLOCK_RUNS);
           if(full)this.#blocks[block]=summary;
         }
-        x.merge(summary.x);y.merge(summary.y);
+        x.merge(summary.x);y.merge(summary.y);visibleCount+=summary.visibleCount;
         if(runs!==undefined){
           if(summary.runs===undefined)runs=undefined;
           else for(const run of summary.runs){
@@ -60,6 +60,6 @@ export class RingSummaryCache {
     const first=Math.min(length,this.capacity-start);
     visit(start,start+first);if(first<length)visit(0,length-first);
     if(runs!==undefined)for(const run of runs)Object.freeze(run);
-    return Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs)});
+    return Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs),visibleCount});
   }
 }

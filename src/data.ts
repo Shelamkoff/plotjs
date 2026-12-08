@@ -1,6 +1,6 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,countSegmentedVisible,copySegmentedSuffixInto} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
@@ -202,6 +202,8 @@ export interface ColumnarSummary {
   readonly x:AxisSummary|undefined;
   readonly y:AxisSummary|undefined;
   readonly runs:readonly DataRun[]|undefined;
+  /** Exact non-null Y count, independent of bounded run metadata. */
+  readonly visibleCount:number;
 }
 // Limit retained gap metadata on adversarial alternating-null inputs.
 export const RUN_CACHE_LIMIT=16_384;
@@ -230,7 +232,7 @@ export function axisAccumulator(){
 /** Internal: scan a contiguous physical interval, with relative run indices. */
 export function scanSummary(startIndex:number,endIndex:number,readX:(i:number)=>number,readY:(i:number)=>number|null,runLimit=RUN_CACHE_LIMIT):ColumnarSummary {
   const x=axisAccumulator(),y=axisAccumulator();
-  let runs:DataRun[]|undefined=[],start=-1,previous=0,ascending=true;
+  let runs:DataRun[]|undefined=[],start=-1,previous=0,ascending=true,visibleCount=0;
   function flush(end:number):void {
     if(start<0)return;
     if(runs!==undefined){
@@ -243,13 +245,13 @@ export function scanSummary(startIndex:number,endIndex:number,readX:(i:number)=>
     const xv=readX(i),yv=readY(i);
     x.add(xv);
     if(yv===null){flush(i);continue;}
-    y.add(yv);
+    y.add(yv);visibleCount++;
     if(start<0){start=i;ascending=true;}
     else if(xv<previous)ascending=false;
     previous=xv;
   }
   flush(endIndex);
-  return Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs)});
+  return Object.freeze({x:x.finish(),y:y.finish(),runs:runs===undefined?undefined:Object.freeze(runs),visibleCount});
 }
 /** Internal, weakly keyed metadata for owned immutable columns only. */
 export function columnarSummary(data:ColumnarData):ColumnarSummary {
@@ -261,18 +263,12 @@ export function columnarSummary(data:ColumnarData):ColumnarSummary {
 export function cachedColumnarRuns(data:ColumnarData):readonly DataRun[]|undefined {
   return summaries.get(data)?.runs;
 }
-/** Internal count. Reuse bounded gap metadata when available, otherwise scan scalar Y values. */
+/** Internal count. Immutable summaries retain the exact count even
+ * after the bounded run table has been discarded. Mutable rows rescan. */
 export function countNonNull(data:SeriesData):number {
+  if(data instanceof ColumnarData)return columnarSummary(data).visibleCount;
   let count=0;
-  if(data instanceof ColumnarData){
-    const runs=columnarSummary(data).runs;
-    if(runs!==undefined){for(const run of runs)count+=run.end-run.start;}
-    else{
-      const segments=segmentsOf(data);
-      if(segments!==undefined)return countSegmentedVisible(segments);
-      for(let i=0;i<data.length;i++){if(data.yAt(i)!==null)count++;}
-    }
-  }else for(const point of data){if(point.y!==null)count++;}
+  for(const point of data){if(point.y!==null)count++;}
   return count;
 }
 /** Internal run traversal; mutable row arrays deliberately retain scan semantics. */

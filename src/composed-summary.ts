@@ -1,4 +1,4 @@
-import {columnarSummary,countNonNull,visitSegmentedXRows} from './data.js';
+import {countNonNull,visitSegmentedXRows} from './data.js';
 import type {ColumnarData} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 
@@ -46,20 +46,6 @@ function fullOrder(data:ColumnarData):Order {
   }
   return 'unordered';
 }
-/** Count from existing bounded runs; for fragmented overlapping snapshots,
- * reuse the old exact count if reading changed rows is cheaper than a scan. */
-function visibleCount(data:ColumnarData,previous:ColumnarData|undefined,old:ComposedSummary|undefined,overlap:{offset:number;count:number}|undefined):number {
-  const runs=columnarSummary(data).runs;
-  let count=0;
-  if(runs!==undefined){
-    for(const run of runs)count+=run.end-run.start;
-  }else if(previous&&old&&!old.duplicate&&overlap&&overlap.offset+data.length-overlap.count<data.length){
-    count=old.count;
-    for(let i=0;i<overlap.offset;i++)if(previous.yAt(i)!==null)count--;
-    for(let i=overlap.count;i<data.length;i++)if(data.yAt(i)!==null)count++;
-  }else count=countNonNull(data);
-  return count;
-}
 /** Prove uniqueness only from actual immutable snapshots. A retained
  * strictly monotone suffix is unique; validate every appended edge.
  * If direction changes, full validation is required (not rejection).
@@ -74,6 +60,6 @@ export function composedSummary(data:ColumnarData,previous?:ColumnarData):Compos
     if(order==='unordered')order=fullOrder(data);
   }else order=fullOrder(data);
   const duplicate=order==='duplicate';
-  const summary=Object.freeze({order,duplicate,count:duplicate?0:visibleCount(data,previous,old,overlap)});
+  const summary=Object.freeze({order,duplicate,count:duplicate?0:countNonNull(data)});
   summaries.set(data,summary);return summary;
 }

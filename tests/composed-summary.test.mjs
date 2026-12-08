@@ -75,14 +75,14 @@ test('duplicates in gaps and signed-zero keys are rejected even across retained/
  const ring=new RingBuffer(10);ring.appendMany([{x:1,y:1},{x:2,y:null},{x:3,y:2}]);const old=ring.snapshot();composedSummary(old);
  ring.append({x:1,y:null});assert.equal(composedSummary(ring.snapshot(),old).duplicate,true);
 });
-test('fragmented overlapping windows count only expired and appended Y rows',()=>{
+test('fragmented overlapping windows reuse exact published counts without reading Y rows',()=>{
  const n=34000,ring=new RingBuffer(n),row=i=>({x:i,y:i%2?null:1});
  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
  let old=ring.snapshot();assert.deepEqual(composedSummary(old),oracle(old));
  for(let t=0;t<10;t++){
   const batch=t+1,start=ring.at(n-1).x+1;ring.appendMany(Array.from({length:batch},(_,i)=>row(start+i)));
   const next=ring.snapshot();let actual;const c=reads(()=>{actual=composedSummary(next,old);});
-  assert.deepEqual(c,{x:batch+1,y:batch*2});assert.deepEqual(actual,oracle(next));old=next;
+  assert.deepEqual(c,{x:batch+1,y:0});assert.deepEqual(actual,oracle(next));old=next;
  }
 });
 test('reverse, foreign, cleared and invalid predecessors cannot prove new uniqueness',()=>{

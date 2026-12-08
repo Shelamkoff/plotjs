@@ -77,16 +77,6 @@ export function segmentedPoint(source:SegmentedColumns,index:number):{x:number;y
   const y=Number.isNaN(rawY)?null:rawY;
   return Number.isNaN(size)?{x,y}:{x,y,size};
 }
-export function countSegmentedVisible(source:SegmentedColumns):number {
-  let count=0;
-  // Counting is insensitive to FIFO order. Each initialized physical
-  // block contributes exactly once even when the logical window wraps.
-  for(const block of source.blocks){
-    const y=block.y;
-    for(let i=0;i<y.length;i++)if(!Number.isNaN(y[i]!))count++;
-  }
-  return count;
-}
 /** The ring owns all writes to the mutable columns. Cache entries are
  * invalidated only after a successful write. Published directories are
  * independent arrays and never refer back to this mutable cache. */
