@@ -9,6 +9,18 @@ export interface RowSelection {
   rank(row:number):number;
   rowAt(ordinal:number):number;
   advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowSelection;
+  advanceSelected(offset:number,retained:number,length:number,produce:RowProducer):RowSelection;
+}
+type RowProducer=(add:(row:number)=>void)=>void;
+/** Accept only synchronous ordered suffix membership. Never let a saved
+ * producer sink mutate the result after ownership has transferred. */
+function produceTail(retained:number,length:number,produce:RowProducer,add:(row:number)=>void):void {
+  let prior=retained-1,open=true;
+  try{produce(row=>{
+    if(!open)throw new Error('Row selection is closed');
+    if(!Number.isInteger(row)||row<=prior||row>=length)throw new RangeError('Invalid ordered row mapping');
+    prior=row;add(row);
+  });}finally{open=false;}
 }
 function bitmapBytes(length:number):number {
   const words=Math.ceil(length/32);
@@ -106,6 +118,11 @@ export class RowMask implements RowSelection {
   /** Shift the retained logical suffix, then mark the new tail. No old
    * bitmap/view/reference is retained by the result. */
   advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowMask {
+    return this.advanceSelected(offset,retained,length,add=>{
+      for(let row=retained;row<length;row++)if(visible(row))add(row);
+    });
+  }
+  advanceSelected(offset:number,retained:number,length:number,produce:RowProducer):RowMask {
     lengthCheck(length);
     if(!Number.isInteger(offset)||!Number.isInteger(retained)||offset<0||retained<0||offset+retained!==this.sourceLength||retained>length)throw new RangeError('Invalid row mask overlap');
     const words=new Uint32Array(Math.ceil(length/32)),whole=Math.floor(offset/32),shift=offset%32;
@@ -115,9 +132,9 @@ export class RowMask implements RowSelection {
       words[i]=shift===0?low:(low>>>shift)|((this.#words[whole+i+1]??0)<<(32-shift));
     }
     if(retained%32)words[count-1]=words[count-1]!&(0xffffffff>>>(32-retained%32));
-    for(let row=retained;row<length;row++)if(visible(row)){
+    produceTail(retained,length,produce,row=>{
       const word=Math.floor(row/32);words[word]=words[word]!|(1<<(row%32));
-    }
+    });
     return new RowMask(length,words);
   }
 }
@@ -138,12 +155,17 @@ class SparseRows implements RowSelection {
     return this.rows[ordinal]!;
   }
   advance(offset:number,retained:number,length:number,visible:(row:number)=>boolean):RowSelection {
+    return this.advanceSelected(offset,retained,length,add=>{
+      for(let row=retained;row<length;row++)if(visible(row))add(row);
+    });
+  }
+  advanceSelected(offset:number,retained:number,length:number,produce:RowProducer):RowSelection {
     lengthCheck(length);
     if(!Number.isInteger(offset)||!Number.isInteger(retained)||offset<0||retained<0||offset+retained!==this.sourceLength||retained>length)throw new RangeError('Invalid row mask overlap');
     const first=this.rank(offset);
     return collectRowSelection(length,this.count-first+length-retained,add=>{
       for(let i=first;i<this.count;i++)add(this.rows[i]!-offset);
-      for(let i=retained;i<length;i++)if(visible(i))add(i);
+      produceTail(retained,length,produce,add);
     });
   }
 }

@@ -1559,6 +1559,11 @@ const mutants=[
     "after": "if(visitSegmentedXRows(data,1,data.length,(_i,x)=>{",
     "tests": ["ring-segments.test.mjs"]
   },
+  {"id":"ring-bubble-block-admission","path":"src/stream-geometry.ts","before":"const segmented=hasSegmentedRows(data);","after":"const segmented=hasSegmentedRows(data)&&Boolean(0);","tests":["segmented-bubble-extension.test.mjs"]},
+  {"id":"ring-bubble-block-radius","path":"src/stream-geometry.ts","before":"if(radius>0)visit(i,x,y,radius);","after":"if(size>0)visit(i,x,y,radius);","tests":["segmented-bubble-extension.test.mjs"]},
+  {"id":"ring-bubble-block-tail","path":"src/stream-geometry.ts","before":"visitDisks(data,overlap.count,data.length,i=>{add(i);});","after":"visitDisks(data,overlap.count+1,data.length,i=>{add(i);});","tests":["segmented-bubble-extension.test.mjs"]},
+  {"id":"ring-mask-tail-bounds","path":"src/row-mask.ts","before":"let prior=retained-1,open=true;","after":"let prior=-1,open=true;","tests":["segmented-bubble-extension.test.mjs"]},
+  {"id":"ring-mask-tail-close","path":"src/row-mask.ts","before":"prior=row;add(row);\n  });}finally{open=false;}","after":"prior=row;add(row);\n  });}finally{open=true;}","tests":["segmented-bubble-extension.test.mjs"]},
   {"id":"ring-dense-count-wrap","path":"src/ring-segments.ts","before":"index+=n;pos+=n;\n    if(pos===capacity)pos=0;","after":"index+=n;pos+=n;\n    if(pos===capacity)pos=1;","tests":["segmented-dense-extension.test.mjs"]},
   {"id":"ring-dense-count-admission","path":"src/data.ts","before":"if(segments!==undefined)return countSegmentedVisibleRange(segments,start,end);","after":"if(segments!==undefined&&Boolean(0))return countSegmentedVisibleRange(segments,start,end);","tests":["segmented-dense-extension.test.mjs"]},
   {"id":"ring-dense-prefix-count","path":"src/stream-geometry.ts","before":"retained=total-countColumnarVisibleRange(source,0,overlap.offset);","after":"retained=total;","tests":["segmented-dense-extension.test.mjs"]},

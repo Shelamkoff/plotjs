@@ -13,6 +13,8 @@ on:
       - 'src/composed-summary.ts'
       - 'src/sampling.ts'
       - 'src/stream-geometry.ts'
+      - 'src/row-mask.ts'
+      - 'tests/segmented-bubble-extension.test.mjs'
       - 'tests/segmented-dense-extension.test.mjs'
       - 'tests/sampling.test.mjs'
       - 'benchmarks/ring-segment-sampling.mjs'
@@ -45,7 +47,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --test tests/ring-segments.test.mjs tests/ring-buffer.test.mjs tests/ring-summary.test.mjs tests/visible-count.test.mjs tests/segmented-runs.test.mjs tests/segmented-dense-extension.test.mjs
+      - run: node --test tests/ring-segments.test.mjs tests/ring-buffer.test.mjs tests/ring-summary.test.mjs tests/visible-count.test.mjs tests/segmented-runs.test.mjs tests/segmented-dense-extension.test.mjs tests/segmented-bubble-extension.test.mjs
       - run: node benchmarks/ring-segments.mjs
       - run: node benchmarks/ring-segment-access.mjs
       - run: node benchmarks/ring-segment-composed.mjs
@@ -61,7 +63,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-visible-count-merge ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x ring-segment-sampling-minmax ring-segment-sampling-extents ring-segment-sampling-centroid ring-segment-sampling-candidates ring-segment-run-wrap ring-segment-run-admission ring-segment-run-order ring-segment-run-terminal ring-segment-sampling-runs ring-dense-count-wrap ring-dense-count-admission ring-dense-prefix-count ring-dense-overlap-count ring-dense-project-block
+      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-visible-count-merge ring-segment-visit-admission ring-segment-row-point ring-segment-all-x-stop ring-segment-all-x-wrap ring-segment-step-admission ring-segment-composed-all-x ring-segment-sampling-minmax ring-segment-sampling-extents ring-segment-sampling-centroid ring-segment-sampling-candidates ring-segment-run-wrap ring-segment-run-admission ring-segment-run-order ring-segment-run-terminal ring-segment-sampling-runs ring-dense-count-wrap ring-dense-count-admission ring-dense-prefix-count ring-dense-overlap-count ring-dense-project-block ring-bubble-block-admission ring-bubble-block-radius ring-bubble-block-tail ring-mask-tail-bounds ring-mask-tail-close
   ownership:
     runs-on: ubuntu-latest
     timeout-minutes: 10

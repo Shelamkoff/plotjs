@@ -1,4 +1,4 @@
-import {ColumnarData,columnarSummary,countColumnarVisibleRange,visitSegmentedRows} from './data.js';
+import {ColumnarData,columnarSummary,countColumnarVisibleRange,visitSegmentedRows,hasSegmentedRows} from './data.js';
 import type {DataRun} from './data.js';
 import {snapshotOverlap} from './ring-buffer.js';
 import {sameProjectionKey} from './geometry-cache.js';
@@ -327,20 +327,37 @@ export function tryExtendBubble(data:ColumnarData,key:readonly unknown[],old:Geo
     const size=source.sizeAt(index)!;
     return size===0?0:bubbleRadius(size,rootDomain,maxRadius);
   }
+  // Use the same binary64 radius expression for selection and geometry.
+  // Segmented sources expose only scalar values, never borrowed blocks.
+  const segmented=hasSegmentedRows(data);
+  function visitDisks(input:ColumnarData,start:number,end:number,visit:(i:number,x:number,y:number,radius:number)=>void):void {
+    if(!visitSegmentedRows(input,start,end,(i,x,y,size)=>{
+      if(size===0)return;
+      const radius=bubbleRadius(size,rootDomain,maxRadius);
+      if(radius>0)visit(i,x,y,radius);
+    }))throw new Error('Expected segmented Bubble source');
+  }
   let removed=0,mask:RowSelection|undefined;
   if(context.hitTesting){
     if(!(priorHits instanceof BubbleHitRange)||priorHits.length!==oldCount)return undefined;
     removed=priorHits.mask.rank(overlap.offset);
-    mask=compactRowSelection(priorHits.mask.advance(overlap.offset,overlap.count,data.length,i=>radiusAt(data,i)>0));
+    mask=compactRowSelection(segmented?
+      priorHits.mask.advanceSelected(overlap.offset,overlap.count,data.length,add=>{
+        visitDisks(data,overlap.count,data.length,i=>{add(i);});
+      }):priorHits.mask.advance(overlap.offset,overlap.count,data.length,i=>radiusAt(data,i)>0));
   }else{
     // No persistent hit mapping is needed when hit testing is disabled.
-    for(let i=0;i<overlap.offset;i++)if(radiusAt(source,i)>0)removed++;
+    if(segmented)visitDisks(source,0,overlap.offset,()=>{removed++;});
+    else for(let i=0;i<overlap.offset;i++)if(radiusAt(source,i)>0)removed++;
   }
   const retained=oldCount-removed;
   if(retained<=0)return undefined;
   // Exact-size allocation, including cases where positive sizes underflow.
   let added=mask?mask.count-retained:0;
-  if(!mask)for(let i=overlap.count;i<data.length;i++)if(radiusAt(data,i)>0)added++;
+  if(!mask){
+    if(segmented)visitDisks(data,overlap.count,data.length,()=>{added++;});
+    else for(let i=overlap.count;i<data.length;i++)if(radiusAt(data,i)>0)added++;
+  }
   const length=retained+added;
   function result(mark:Circles):ExtendedBubble {
     return {mark,...(mask?{hits:new BubbleHitRange(data,seriesId,mark,mask)}:{})};
@@ -349,13 +366,17 @@ export function tryExtendBubble(data:ColumnarData,key:readonly unknown[],old:Geo
   const coordinates=new Float64Array(length*3);
   coordinates.set(mark.coordinates.subarray(removed*3));
   let out=retained*3;
-  for(let i=overlap.count;i<data.length;i++){
-    const radius=radiusAt(data,i);
-    if(radius===0)continue;
-    const x=context.x.map(data.xAt(i)!),y=context.y.map(data.yAt(i)!);
+  function project(rawX:number,rawY:number,radius:number):void {
+    const x=context.x.map(rawX),y=context.y.map(rawY);
     if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(radius))throw new RangeError('Nonfinite coordinate');
     if(!Number.isFinite(x-radius)||!Number.isFinite(x+radius)||!Number.isFinite(y-radius)||!Number.isFinite(y+radius))throw new RangeError('Invalid circle extent');
     coordinates[out++]=horizontal?y:x;coordinates[out++]=horizontal?x:y;coordinates[out++]=radius;
+  }
+  if(segmented)visitDisks(data,overlap.count,data.length,(_i,x,y,radius)=>{project(x,y,radius);});
+  else for(let i=overlap.count;i<data.length;i++){
+    const radius=radiusAt(data,i);
+    if(radius===0)continue;
+    project(data.xAt(i)!,data.yAt(i)!,radius);
   }
   if(out!==coordinates.length)throw new Error('Invalid native bubble extension count');
   const next:Circles=Object.freeze({type:'circles',coordinates,color:context.style.fill});
