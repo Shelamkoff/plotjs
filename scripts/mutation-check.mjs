@@ -655,6 +655,34 @@ const mutants=[
     "before": "if(best===undefined||subtract(score,best).n>0n)",
     "after": "if(best===undefined||subtract(score,best).n>=0n)",
     "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-integer-admission",
+    "path": "src/affine-fallback.ts",
+    "before": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;",
+    "after": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)&&false,sx=0,sy=0;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-integer-product-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "Number.isSafeInteger(p)&&Number.isSafeInteger(q)&&Number.isSafeInteger(cross)",
+    "after": "Number.isInteger(p)&&Number.isInteger(q)&&Number.isSafeInteger(cross)",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-integer-centroid-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(nx)&&Number.isSafeInteger(ny)",
+    "after": "Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isInteger(nx)&&Number.isInteger(ny)",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-integer-incumbent",
+    "path": "src/affine-fallback.ts",
+    "before": "best<0?undefined:decode(best)",
+    "after": "best<0?undefined:ZERO",
+    "tests": ["sampling.test.mjs"]
   }
 
 ];

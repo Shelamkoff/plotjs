@@ -113,26 +113,63 @@ export function createExactRadialBoundaries(data:readonly RadialWeightRow[],orig
     return quotient(numerator);
   };
 }
-/** Rank original finite binary64 LTTB candidates against an exact
- * next-bucket centroid. Multiply every signed determinant by the
- * positive bucket count instead of dividing its coordinate sums.
- * A lazy caller supplies only an ambiguous bucket; all exact state
- * is bounded by the binary64 exponent range and source length.
- * Call candidates in source order; a strict improvement replaces the
- * incumbent, so exactly equal absolute areas keep the earlier row. */
-export function createExactTriangleRank(ax:number,ay:number,points:Iterable<readonly [number,number]>):(x:number,y:number)=>boolean {
-  const anchorX=decode(ax),anchorY=decode(ay);
-  let sumX=ZERO,sumY=ZERO,count=0;
-  for(const [x,y] of points){
-    sumX=add(sumX,decode(x));sumY=add(sumY,decode(y));count++;
-  }
-  const n=decode(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
-  let best:Dyadic|undefined;
+/** Exact dyadic ranking, optionally seeded by the previous integer
+ * incumbent. Both lanes compare the same unscaled determinant. */
+function dyadicTriangleRank(anchorX:Dyadic,anchorY:Dyadic,dx:Dyadic,dy:Dyadic,initial?:Dyadic):(x:number,y:number)=>boolean {
+  let best=initial;
   return (x:number,y:number)=>{
     const score=absDyadic(subtract(multiply(subtract(decode(x),anchorX),dy),multiply(dx,subtract(decode(y),anchorY))));
     if(best===undefined||subtract(score,best).n>0n){best=score;return true;}
     return false;
   };
+}
+/** A safe integer input and a safe integer result prove each
+ * individual integer arithmetic operation is exact in binary64.
+ * Check both products before subtraction, even when they cancel. */
+function integerTriangleRank(ax:number,ay:number,dx:number,dy:number):(x:number,y:number)=>boolean {
+  let best=-1,fallback:((x:number,y:number)=>boolean)|undefined;
+  return (x:number,y:number)=>{
+    if(fallback!==undefined)return fallback(x,y);
+    const u=x-ax,v=y-ay,p=u*dy,q=dx*v,cross=p-q;
+    if(Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(u)&&Number.isSafeInteger(v)&&
+       Number.isSafeInteger(p)&&Number.isSafeInteger(q)&&Number.isSafeInteger(cross)){
+      const score=Math.abs(cross);
+      if(score>best){best=score;return true;}
+      return false;
+    }
+    // Promote exactly once, retaining the already ranked incumbent.
+    fallback=dyadicTriangleRank(decode(ax),decode(ay),decode(dx),decode(dy),best<0?undefined:decode(best));
+    return fallback(x,y);
+  };
+}
+
+/** Rank original finite binary64 candidates against an exact centroid.
+ * Multiply each determinant by the positive bucket count. Integer
+ * sums and determinants stay on Number only while every intermediate
+ * is a safe integer; otherwise promote without losing exact state. */
+export function createExactTriangleRank(ax:number,ay:number,points:Iterable<readonly [number,number]>):(x:number,y:number)=>boolean {
+  let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;
+  let sumX=ZERO,sumY=ZERO,count=0;
+  for(const [x,y] of points){
+    count++;
+    if(integer){
+      const nx=sx+x,ny=sy+y;
+      if(Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(nx)&&Number.isSafeInteger(ny)){
+        sx=nx;sy=ny;continue;
+      }
+      // Promote the exact preceding partial sums, not the failed
+      // rounded addition. Continue with the current original row.
+      integer=false;sumX=decode(sx);sumY=decode(sy);
+    }
+    sumX=add(sumX,decode(x));sumY=add(sumY,decode(y));
+  }
+  if(integer){
+    const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
+    if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
+    sumX=decode(sx);sumY=decode(sy);
+  }
+  const anchorX=decode(ax),anchorY=decode(ay),n=decode(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
+  return dyadicTriangleRank(anchorX,anchorY,dx,dy);
 }
 
 function affineQuotient(value:number,a:number,b:number,c:number,d:number):readonly [Dyadic,Dyadic] {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
+import {createExactTriangleRank} from '../dist/affine-fallback.js';
 const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
 const make=ys=>ys.map((y,x)=>({x,y}));
 const spec=(data,kind,sampling,extra={})=>({width:400,height:300,hitTesting:true,series:[{id:'a',kind,data,...(sampling===undefined?{}:{sampling})}],...extra});
@@ -110,6 +111,7 @@ test('LTTB compares exact unsigned areas and keeps the first true tie',()=>{
  // retain the first source row, not whichever approximation is larger.
  for(const data of [
   [{x:0,y:0},{x:1,y:-1},{x:1,y:1},{x:2,y:0}],
+  [{x:0,y:0},{x:1,y:-.5},{x:1,y:.5},{x:2,y:0}],
   [{x:0,y:0},{x:1,y:1},{x:2,y:2},{x:3,y:3}],
   [{x:0,y:0},{x:1,y:1},{x:1,y:1},{x:2,y:0}],
   [{x:10,y:20},{x:11,y:20},{x:12,y:20},{x:13,y:20}],
@@ -158,5 +160,51 @@ test('LTTB retains the same exact picks for row and column scenes, gaps and deta
   assert.deepEqual(rows.marks,owned.marks);
   assert.deepEqual(rows.hitTargets,owned.hitTargets);
   assert.deepEqual(rows.hitTargets.map(t=>t.source.pointIndex),expected.filter(i=>data[i].y!==null));
+ }
+});
+
+test('integer LTTB determinants avoid decoding BigInts while operations stay exact',()=>{
+ const original=DataView.prototype.getBigUint64;
+ let reads=0;
+ DataView.prototype.getBigUint64=function(...args){reads++;return original.apply(this,args);};
+ try{
+  const rank=createExactTriangleRank(3,7,[[4,9],[5,11],[6,13]]);
+  assert.deepEqual([[4,9],[5,11],[6,14],[7,15],[8,18]].map(([x,y])=>rank(x,y)),[true,false,true,false,false]);
+  assert.equal(reads,0,'safe integer sums and products need no dyadic decoding');
+ }finally{DataView.prototype.getBigUint64=original;}
+});
+test('integer ranking promotes before losing a tiny determinant in large product cancellation',()=>{
+ const K=2**27;
+ assert.equal(K*K,(K+1)*(K-1),'rounded products hide an exact difference of one');
+ const rank=createExactTriangleRank(0,0,[[K+1,K]]);
+ assert.equal(rank(K+1,K),true);
+ assert.equal(rank(K,K-1),true);
+ assert.equal(rank(K+1,K),false);
+});
+test('integer centroid promotion preserves exact partial sums before an unsafe addition',()=>{
+ const M=Number.MAX_SAFE_INTEGER;
+ const rank=createExactTriangleRank(0,0,[[M,0],[2,0],[-M,1]]);
+ assert.deepEqual([[0,1],[3,1],[4,1],[5,1]].map(([x,y])=>rank(x,y)),[true,false,false,true]);
+});
+test('integer candidate promotion preserves the winning score and exact tie precedence',()=>{
+ const rank=createExactTriangleRank(0,0,[[1,0]]);
+ assert.deepEqual([2,1.5,2.5,-2.5,3].map(y=>rank(0,y)),[true,false,true,false,true]);
+ const tied=createExactTriangleRank(0,0,[[1,0]]);
+ assert.equal(tied(0,2),true);assert.equal(tied(.5,-2),false);
+});
+test('integer rank and all promotion paths agree with independent raw-coordinate determinants',()=>{
+ let state=0x111f;const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2**32);
+ const values=[0,1,-1,.5,-.5,Number.MIN_VALUE,Number.MAX_SAFE_INTEGER,-Number.MAX_SAFE_INTEGER,2**53,2**27,-(2**27),2**52+1];
+ const point=()=>[values[Math.floor(rand()*values.length)],values[Math.floor(rand()*values.length)]];
+ for(let i=0;i<200;i++){
+  const [ax,ay]=point(),points=Array.from({length:1+Math.floor(rand()*8)},point),candidates=Array.from({length:12},point);
+  const a=lattice(ax),b=lattice(ay),dx=points.reduce((s,p)=>s+lattice(p[0])-a,0n),dy=points.reduce((s,p)=>s+lattice(p[1])-b,0n);
+  const rank=createExactTriangleRank(ax,ay,points);
+  let best=-1n;
+  for(const [x,y] of candidates){
+   const cross=(lattice(x)-a)*dy-(lattice(y)-b)*dx,score=cross<0n?-cross:cross;
+   assert.equal(rank(x,y),score>best);
+   if(score>best)best=score;
+  }
  }
 });
