@@ -659,8 +659,22 @@ const mutants=[
   {
     "id": "lttb-integer-admission",
     "path": "src/affine-fallback.ts",
-    "before": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;",
-    "after": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)&&false,sx=0,sy=0;",
+    "before": "let integer=true,sx=0,sy=0;",
+    "after": "let integer=false,sx=0,sy=0;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-anchor-independent",
+    "path": "src/affine-fallback.ts",
+    "before": "let integer=true,sx=0,sy=0;",
+    "after": "let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;",
+    "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-centroid-fractional-anchor-guard",
+    "path": "src/affine-fallback.ts",
+    "before": "if(Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)){",
+    "after": "if(true){",
     "tests": ["sampling.test.mjs"]
   },
   {

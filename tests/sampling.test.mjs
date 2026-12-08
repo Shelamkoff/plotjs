@@ -244,3 +244,38 @@ test('linear-form ranking agrees with the independent lattice for signed wide-ex
   }
  }
 });
+
+test('integer centroid sums stay on Number with a fractional anchor',()=>{
+ const rows=Array.from({length:4096},(_,i)=>[i%7-3,i%11-5]);
+ const original=globalThis.BigInt;let conversions=0;
+ globalThis.BigInt=new Proxy(original,{apply(target,self,args){conversions++;return Reflect.apply(target,self,args);}});
+ let rank;
+ try{rank=createExactTriangleRank(.5,-.5,rows);}
+ finally{globalThis.BigInt=original;}
+ assert.ok(conversions<=16,'exact centroid construction should not convert individual integral rows');
+ const a=lattice(.5),b=lattice(-.5),dx=rows.reduce((s,p)=>s+lattice(p[0])-a,0n),dy=rows.reduce((s,p)=>s+lattice(p[1])-b,0n);
+ let best=-1n;
+ for(const [x,y] of [[0,0],[1,2],[-3,4],[Number.MIN_VALUE,0],[0,Number.MAX_VALUE],[0,-Number.MAX_VALUE]]){
+  const cross=(lattice(x)-a)*dy-(lattice(y)-b)*dx,score=cross<0n?-cross:cross;
+  assert.equal(rank(x,y),score>best);
+  if(score>best)best=score;
+ }
+});
+test('mixed-anchor centroid promotion preserves the exact sum and anchor product',()=>{
+ // Three times the binary64 value of 1/3 rounds to one, but the
+ // exact product is smaller; a fractional anchor must not enter the
+ // certified integer determinant lane even if its rounded product is safe.
+ assert.equal(3*(1/3),1);
+ const near=createExactTriangleRank(1/3,0,[[0,0],[0,0],[1,0]]);
+ assert.deepEqual([[0,0],[0,1],[0,-1],[0,2]].map(([x,y])=>near(x,y)),[true,true,false,true]);
+ const M=Number.MAX_SAFE_INTEGER;
+ for(const rows of [[[M,0],[2,0],[-M,1]],[[M,0],[-M,1],[.25,Number.MIN_VALUE]]]){
+  const ax=.5,ay=-.5,a=lattice(ax),b=lattice(ay),dx=rows.reduce((s,p)=>s+lattice(p[0])-a,0n),dy=rows.reduce((s,p)=>s+lattice(p[1])-b,0n);
+  const rank=createExactTriangleRank(ax,ay,rows);let best=-1n;
+  for(const [x,y] of [[0,0],[0,1],[3,1],[4,1],[-5,1],[0,Number.MIN_VALUE],[0,-Number.MAX_VALUE]]){
+   const cross=(lattice(x)-a)*dy-(lattice(y)-b)*dx,score=cross<0n?-cross:cross;
+   assert.equal(rank(x,y),score>best);
+   if(score>best)best=score;
+  }
+ }
+});

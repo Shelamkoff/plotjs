@@ -176,7 +176,9 @@ function integerTriangleRank(ax:number,ay:number,dx:number,dy:number):(x:number,
  * sums and determinants stay on Number only while every intermediate
  * is a safe integer; otherwise promote without losing exact state. */
 export function createExactTriangleRank(ax:number,ay:number,points:Iterable<readonly [number,number]>):(x:number,y:number)=>boolean {
-  let integer=Number.isSafeInteger(ax)&&Number.isSafeInteger(ay),sx=0,sy=0;
+  // The raw centroid sums do not depend on the anchor. Keep their
+  // certified integer lane even when the anchor needs dyadic arithmetic.
+  let integer=true,sx=0,sy=0;
   let sumX=ZERO,sumY=ZERO,count=0;
   for(const [x,y] of points){
     count++;
@@ -192,8 +194,10 @@ export function createExactTriangleRank(ax:number,ay:number,points:Iterable<read
     sumX=add(sumX,triangleCoordinate(x));sumY=add(sumY,triangleCoordinate(y));
   }
   if(integer){
-    const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
-    if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
+    if(Number.isSafeInteger(ax)&&Number.isSafeInteger(ay)){
+      const px=count*ax,py=count*ay,dx=sx-px,dy=sy-py;
+      if(Number.isSafeInteger(px)&&Number.isSafeInteger(py)&&Number.isSafeInteger(dx)&&Number.isSafeInteger(dy))return integerTriangleRank(ax,ay,dx,dy);
+    }
     sumX=triangleCoordinate(sx);sumY=triangleCoordinate(sy);
   }
   const anchorX=triangleCoordinate(ax),anchorY=triangleCoordinate(ay),n=triangleCoordinate(count),dx=subtract(sumX,multiply(n,anchorX)),dy=subtract(sumY,multiply(n,anchorY));
