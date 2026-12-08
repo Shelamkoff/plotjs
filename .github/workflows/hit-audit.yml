@@ -6,6 +6,7 @@ on:
       - '.github/workflows/hit-audit.yml'
       - 'benchmarks/hit-audit.mjs'
       - 'benchmarks/hit-dense.mjs'
+      - 'benchmarks/hit-dense-shapes.mjs'
       - 'src/hit-dense.ts'
 permissions:
   contents: read
@@ -30,6 +31,7 @@ jobs:
       - run: python3 scripts/sector-hit-oracle.py
       - run: node benchmarks/hit-audit.mjs
       - run: node benchmarks/hit-dense.mjs
+      - run: node benchmarks/hit-dense-shapes.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -44,7 +46,9 @@ jobs:
           - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
           - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'
           - 'duplicate-skip-single-end duplicate-skip-cursor-end duplicate-skip-gap-reset duplicate-skip-cursor-disabled'
-          - 'dense-refine-mixed-guard dense-refine-pruning dense-refine-ordinal dense-refine-admission'
+          - 'dense-refine-sector-guard dense-refine-pruning dense-refine-ordinal dense-refine-admission'
+          - 'dense-shape-outward dense-shape-ordinal dense-shape-overlap-admission'
+          - 'dense-shape-dedup-ordinary dense-shape-dedup-stream'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

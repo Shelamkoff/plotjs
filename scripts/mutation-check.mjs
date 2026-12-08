@@ -1091,17 +1091,17 @@ const mutants=[
     "tests": ["hit-duplicate-runs.test.mjs"]
   },
   {
-    "id": "dense-refine-mixed-guard",
+    "id": "dense-refine-sector-guard",
     "path": "src/hit-dense.ts",
-    "before": "if(g.kind!=='point'||!Number.isFinite(g.x)||!Number.isFinite(g.y))return undefined;",
+    "before": "if(g.kind==='sector'||!Number.isFinite(g.x)||!Number.isFinite(g.y))return undefined;",
     "after": "if(!Number.isFinite(g.x)||!Number.isFinite(g.y))return undefined;",
     "tests": ["dense-point-cell.test.mjs"]
   },
   {
     "id": "dense-refine-pruning",
     "path": "src/hit-dense.ts",
-    "before": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>pad(nearest))return;",
-    "after": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap<pad(nearest))return;",
+    "before": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>limit)return;",
+    "after": "if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap<limit)return;",
     "tests": ["dense-point-cell.test.mjs"]
   },
   {
@@ -1117,6 +1117,41 @@ const mutants=[
     "before": "if(entry!==1)return;",
     "after": "if(entry!==1||Boolean(1))return;",
     "tests": ["dense-point-cell.test.mjs"]
+  },
+  {
+    "id": "dense-shape-outward",
+    "path": "src/hit-dense.ts",
+    "before": "return upper?sum+padding:sum-padding;",
+    "after": "return sum;",
+    "tests": ["dense-shape-cell.test.mjs"]
+  },
+  {
+    "id": "dense-shape-ordinal",
+    "path": "src/hit-dense.ts",
+    "before": "ids[i]=id;xs[i]=x0;ys[i]=y0;right[i]=x1;bottom[i]=y1;",
+    "after": "ids[i]=i;xs[i]=x0;ys[i]=y0;right[i]=x1;bottom[i]=y1;",
+    "tests": ["dense-shape-cell.test.mjs"]
+  },
+  {
+    "id": "dense-shape-overlap-admission",
+    "path": "src/hit-dense.ts",
+    "before": "if(!promisingCell(bucket,start,end,base,targets))return undefined;",
+    "after": "if(!promisingCell(bucket,start,end,base,targets)&&Boolean(0))return undefined;",
+    "tests": ["dense-shape-cell.test.mjs"]
+  },
+  {
+    "id": "dense-shape-dedup-ordinary",
+    "path": "src/hit.ts",
+    "before": "const treeDedup=dedup&&!tree.pointOnly;",
+    "after": "const treeDedup=false;",
+    "tests": ["dense-shape-cell.test.mjs"]
+  },
+  {
+    "id": "dense-shape-dedup-stream",
+    "path": "src/hit.ts",
+    "before": "const treeRepeat=mayRepeat&&!tree.pointOnly;",
+    "after": "const treeRepeat=false;",
+    "tests": ["dense-shape-cell.test.mjs"]
   },
   {
     "id": "lttb-linear-form-anchor",

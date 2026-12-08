@@ -3,7 +3,7 @@ import test from 'node:test';
 import {ColumnarData,RingBuffer} from '../dist/index.js';
 import {indexTargets,indexStream} from '../dist/hit.js';
 import {arrayHits} from '../dist/hit-storage.js';
-import {buildDensePointCell,DensePointCells,DENSE_POINT_MIN,DENSE_POINT_MAX} from '../dist/hit-dense.js';
+import {buildDenseCell,DenseCells,DENSE_CELL_MIN,DENSE_CELL_MAX} from '../dist/hit-dense.js';
 
 const M=Number.MAX_VALUE,pad=t=>t===0?0:t*(1+2**-20)+Number.MIN_VALUE;
 const plot={x:0,y:0,width:256,height:256};
@@ -24,7 +24,7 @@ function run(gs,tree,x,y,tolerance,base){
  return {best,nearest};
 }
 test('dense point refinement preserves rounded distances and later ties at extreme scales',()=>{
- const count=DENSE_POINT_MIN,base=0x100000000-count;
+ const count=DENSE_CELL_MIN,base=0x100000000-count;
  let seed=0x5ca7a9;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
  const ids=Uint32Array.from({length:count+2},(_,i)=>i===0||i===count+1?0:base+i-1);
  for(const exponent of [-1060,-1020,-400,0,400,900])for(const kind of ['cluster','line','random','duplicates']){
@@ -32,7 +32,7 @@ test('dense point refinement preserves rounded distances and later ties at extre
    const p=kind==='cluster'?cluster(i):kind==='line'?{x:i%997,y:0}:kind==='duplicates'?{x:i%7,y:i%11}:{x:rand()*128-64,y:rand()*128-64};
    return {kind:'point',x:p.x*scale,y:p.y*scale};
   });
-  const tree=buildDensePointCell(ids,1,count+1,base,{geometryAt:i=>gs[i]});
+  const tree=buildDenseCell(ids,1,count+1,base,{geometryAt:i=>gs[i]});
   assert.ok(tree);
   for(let t=0;t<64;t++){
    const p=gs[Math.floor(rand()*count)],x=t%3===0?p.x:(rand()*512-128)*scale,y=t%3===0?p.y:(rand()*512-128)*scale;
@@ -41,15 +41,15 @@ test('dense point refinement preserves rounded distances and later ties at extre
   }
  }
 });
-test('refinement rejects mixed or uniform cells, observes the two-scan threshold and caps attempts',()=>{
- const count=DENSE_POINT_MIN,ids=Uint32Array.from({length:count},(_,i)=>i);
+test('refinement rejects unsupported or uniform cells, observes the two-scan threshold and caps attempts',()=>{
+ const count=DENSE_CELL_MIN,ids=Uint32Array.from({length:count},(_,i)=>i);
  const reader={geometryAt:cluster};
- const mixed={geometryAt:i=>i===count/2?{kind:'circle',x:200,y:200,radius:1}:cluster(i)};
- assert.equal(buildDensePointCell(ids,0,count,0,mixed),undefined);
- assert.equal(buildDensePointCell(ids,0,count,0,{geometryAt:()=>({kind:'point',x:1,y:1})}),undefined);
- assert.equal(buildDensePointCell(ids,0,count-1,0,reader),undefined);
- assert.equal(buildDensePointCell(ids,0,DENSE_POINT_MAX+1,0,reader),undefined);
- const cache=new DensePointCells();
+ const mixed={geometryAt:i=>i===count/2?{kind:'sector',x:200,y:200,innerRadius:0,outerRadius:1,startAngle:0,sweep:1}:cluster(i)};
+ assert.equal(buildDenseCell(ids,0,count,0,mixed),undefined);
+ assert.equal(buildDenseCell(ids,0,count,0,{geometryAt:()=>({kind:'point',x:1,y:1})}),undefined);
+ assert.equal(buildDenseCell(ids,0,count-1,0,reader),undefined);
+ assert.equal(buildDenseCell(ids,0,DENSE_CELL_MAX+1,0,reader),undefined);
+ const cache=new DenseCells();
  cache.record(0,ids,0,count,0,reader);assert.equal(cache.get(0),undefined);
  cache.record(0,ids,0,count,0,reader);assert.ok(cache.get(0));
  let calls=0;const observed={geometryAt:i=>{calls++;return mixed.geometryAt(i);}};
