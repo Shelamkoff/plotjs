@@ -1492,8 +1492,8 @@ const mutants=[
   {
     "id": "ring-segment-visit-wrap",
     "path": "src/ring-segments.ts",
-    "before": "if(pos===capacity)pos=0;",
-    "after": "if(pos===capacity)pos=1;",
+    "before": "if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;\n    }\n    pos+=count;\n    if(pos===capacity)pos=0;",
+    "after": "if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;\n    }\n    pos+=count;\n    if(pos===capacity)pos=1;",
     "tests": ["ring-segments.test.mjs"]
   },
   {
@@ -1559,6 +1559,7 @@ const mutants=[
     "after": "if(visitSegmentedXRows(data,1,data.length,(_i,x)=>{",
     "tests": ["ring-segments.test.mjs"]
   },
+  {"id":"ring-segment-run-wrap","path":"src/ring-segments.ts","before":"if(requireAscending)previous=x[i]!;\n    }\n    pos+=count;\n    if(pos===capacity)pos=0;","after":"if(requireAscending)previous=x[i]!;\n    }\n    pos+=count;\n    if(pos===capacity)pos=1;","tests":["segmented-runs.test.mjs"]},
   {"id":"ring-segment-run-admission","path":"src/data.ts","before":"if(segments!==undefined){visitSegmentedRunRanges(segments,requireAscending,visit);return;}","after":"if(segments!==undefined&&Boolean(0)){visitSegmentedRunRanges(segments,requireAscending,visit);return;}","tests":["segmented-runs.test.mjs"]},
   {"id":"ring-segment-run-order","path":"src/ring-segments.ts","before":"else if(requireAscending&&x[i]!<previous)throw","after":"else if(requireAscending&&i>from&&x[i]!<previous)throw","tests":["segmented-runs.test.mjs"]},
   {"id":"ring-segment-run-terminal","path":"src/ring-segments.ts","before":"if(start>=0)visit(start,length,ascending);","after":"if(start>=0&&Boolean(0))visit(start,length,ascending);","tests":["segmented-runs.test.mjs"]},
