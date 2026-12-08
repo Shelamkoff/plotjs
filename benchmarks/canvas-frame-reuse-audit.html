@@ -43,12 +43,21 @@ function fixture(kind,ratio,alpha){
   assert(chart.getHitTargetCount()===control.getHitTargetCount(),label+' source count mismatch');
   const p=chart.getFrame().plot,query=[p.x+p.width*.5,p.y+p.height*.5,6];
   assert(JSON.stringify(chart.hitTest(...query))===JSON.stringify(control.hitTest(...query)),label+' hit mismatch');
-  const actual=read(target),expected=read(reference),parity=diff(actual,expected);
-  // Cross-surface comparisons can differ for browser reasons. Always
-  // repeat the reference to disclose any unstable control.
+  const actual=read(target),expected=read(reference),cross=diff(actual,expected);
   control.update(spec);
-  const stable=diff(expected,read(reference));
-  results.push({label,expectedReuse,...parity,referenceStable:stable.exact,referenceChangedPixels:stable.changedPixels});
+  let stable=diff(expected,read(reference)),parity=cross;
+  if(!cross.exact){
+   // Isolate surface-dependent rendering rather than attributing every
+   // cross-surface difference to the cache. Record the original pixels
+   // before changing the experimental target, then re-establish its
+   // certificate for the next transition.
+   const scene=chart.getScene();
+   renderCanvas(target,scene,ratio);const ownExpected=read(target);
+   renderCanvas(target,scene,ratio);
+   parity=diff(actual,ownExpected);stable=diff(ownExpected,read(target));
+   probe.invalidate();chart.update(spec);
+  }
+  results.push({label,expectedReuse,...parity,referenceStable:stable.exact,referenceChangedPixels:stable.changedPixels,crossSurfaceChangedPixels:cross.changedPixels});
  }
  try{
   verify('identical spec',true);
@@ -97,11 +106,47 @@ function fixture(kind,ratio,alpha){
   return {kind,ratio,alpha,count:n,results,stats:probe.stats,baselineMs:stats(a),reusedMs:stats(b),externalResetDetected,immediateModeBoth:true};
  }finally{chart.destroy();control.destroy();target.remove();reference.remove();}
 }
+ 
+async function fontFixture(){
+ const target=document.createElement('canvas'),reference=document.createElement('canvas');
+ document.body.append(target,reference);
+ const data=new ColumnarData({x:Float64Array.from({length:128},(_,i)=>i),y:Float64Array.from({length:128},(_,i)=>i%11)});
+ const family='PlotJSRasterFixture';
+ const spec={width:400,height:240,xAxis:{domain:[0,128],format:v=>'W '+v},yAxis:{domain:[0,11]},theme:{font:'18px '+family+', serif'},series:[{id:'a',kind:'line',data}]};
+ let revision=0,face;
+ const probe=createRasterReuseProbe(target,{revision:()=>revision}),chart=createChartEngine(spec,probe);
+ const control=createChartEngine(spec,{render:s=>renderCanvas(reference,s),destroy(){}});
+ try{
+  const fallback=read(reference);
+  const prior=probe.stats;chart.update(spec);assert(probe.stats.reuses===prior.reuses+1,'Expected stable fallback-font reuse');
+  // Load before adding to the document set. An already-loaded face can
+  // change glyphs without starting a document FontFaceSet loading cycle.
+  face=new FontFace(family,'url("/benchmarks/raster-font-fixture.ttf")');
+  await face.load();document.fonts.add(face);await document.fonts.ready;
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  const before=probe.stats;chart.update(spec);control.update(spec);
+  const loaded=read(reference),changed=diff(fallback,loaded);
+  assert(!changed.exact,'Loaded font did not change reference glyph pixels');
+  const unannounced={reused:probe.stats.reuses>before.reuses,...diff(read(target),loaded)};
+  revision++;const after=probe.stats;chart.update(spec);
+  assert(probe.stats.draws===after.draws+1,'External font revision did not force a redraw');
+  const announced=diff(read(target),loaded);
+  control.update(spec);const loadedStable=diff(loaded,read(reference));
+  document.fonts.delete(face);revision++;chart.update(spec);control.update(spec);
+  const removed=diff(read(target),read(reference));
+  return {loadedFontChangedPixels:changed.changedPixels,unannounced,announced,removed,loadedReferenceStable:loadedStable.exact,actualFontLoaded:face.status==='loaded'};
+ }finally{
+  if(face)document.fonts.delete(face);
+  chart.destroy();control.destroy();target.remove();reference.remove();
+ }
+}
+
 try{
  const cases=[];
  for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha] of [[1,true],[1.25,false]])cases.push(fixture(kind,ratio,alpha));
  const rows=cases.flatMap(c=>c.results),stable=rows.filter(r=>r.referenceStable),mismatches=stable.filter(r=>!r.exact);
- document.querySelector('#result').textContent=JSON.stringify({cases,summary:{cases:cases.length,comparisons:rows.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:rows.length-stable.length,maxChangedPixels:Math.max(0,...mismatches.map(r=>r.changedPixels)),maxReferenceChangedPixels:Math.max(0,...rows.map(r=>r.referenceChangedPixels))}});
+ const font=await fontFixture();
+ document.querySelector('#result').textContent=JSON.stringify({cases,font,summary:{cases:cases.length,comparisons:rows.length,exact:stable.length-mismatches.length,nonexact:mismatches.length,inconclusive:rows.length-stable.length,maxChangedPixels:Math.max(0,...mismatches.map(r=>r.changedPixels)),maxReferenceChangedPixels:Math.max(0,...rows.map(r=>r.referenceChangedPixels))}});
  document.body.dataset.status='pass';
 }catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
 </script></body></html>

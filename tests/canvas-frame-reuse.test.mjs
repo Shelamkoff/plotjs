@@ -48,3 +48,30 @@ test('experimental frame reuse refuses unproven geometry',()=>{
  }
  assert.throws(()=>createRasterReuseProbe({},{}),/revision/);
 });
+
+test('experimental raster certificate invalidates on external state, failed draws and disposal',()=>{
+ const scene=build(spec).scene,fonts=new EventTarget();
+ fonts.status='loaded';
+ let token=0,paintCalls=0,fail=false;
+ const css={color:'red',fontSize:'12px'};
+ const ctx={fillStyle:'black',font:'12px sans-serif',save(){},restore(){},isContextLost(){return false;}};
+ const target=new EventTarget();
+ Object.assign(target,{width:scene.width,height:scene.height,ownerDocument:{fonts,defaultView:{getComputedStyle:()=>css},documentElement:{lang:'en'}},closest(){return null;},getContext(){return ctx;}});
+ const probe=createRasterReuseProbe(target,{revision:()=>token,draw(){paintCalls++;if(fail)throw Error('host draw failure');}});
+ probe.render(scene);probe.render(scene);
+ assert.deepEqual(probe.stats,{draws:1,reuses:1,invalidations:0});
+ css.color='blue';probe.render(scene);assert.equal(paintCalls,2);
+ token++;probe.render(scene);assert.equal(paintCalls,3);
+ fonts.status='loading';probe.render(scene);probe.render(scene);assert.equal(paintCalls,5);
+ fonts.status='loaded';fonts.dispatchEvent(new Event('loadingdone'));
+ probe.render(scene);probe.render(scene);assert.equal(paintCalls,6);
+ target.dispatchEvent(new Event('contextrestored'));probe.render(scene);assert.equal(paintCalls,7);
+ probe.invalidate();fail=true;assert.throws(()=>probe.render(scene),/host draw failure/);fail=false;
+ probe.render(scene);assert.equal(paintCalls,9);probe.render(scene);assert.equal(paintCalls,9);
+ assert.equal(probe.stats.draws,8);assert.equal(probe.stats.reuses,3);
+ const final=probe.stats;
+ probe.destroy();probe.destroy();
+ fonts.dispatchEvent(new Event('loading'));target.dispatchEvent(new Event('contextlost'));
+ assert.deepEqual(probe.stats,final);
+ assert.throws(()=>probe.render(scene),/destroyed/);
+});

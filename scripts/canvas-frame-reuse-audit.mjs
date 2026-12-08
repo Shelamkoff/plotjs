@@ -8,9 +8,19 @@ const name=process.argv[2]??'chromium';
 assert.ok(['chromium','firefox','webkit'].includes(name),'Expected browser engine');
 const playwright=await import('playwright');
 const allowed=['/benchmarks/canvas-frame-reuse-audit.html','/benchmarks/canvas-frame-reuse.mjs'];
+// Use a locally installed CI monospace fixture, served only on localhost.
+// No font is copied into the repository or included in benchmark output.
+let fontBytes;
+for(const path of ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf','/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf','/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf']){
+ try{fontBytes=await readFile(path);break;}catch{}
+}
+assert.ok(fontBytes,'Missing local monospace fixture for font invalidation audit');
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  if(req.method==='GET'&&path==='/benchmarks/raster-font-fixture.ttf'){
+   res.writeHead(200,{'Content-Type':'font/ttf','Cache-Control':'no-store'});res.end(fontBytes);return;
+  }
   if(req.method!=='GET'||(!allowed.includes(path)&&!/^\/dist\/[a-zA-Z0-9._/-]+\.js$/.test(path))){res.writeHead(404);res.end();return;}
   const file=resolve(root,'.'+path),rel=relative(root,file).split(sep).join('/');
   if(!allowed.includes('/'+rel)&&!rel.startsWith('dist/')){res.writeHead(404);res.end();return;}
@@ -31,6 +41,9 @@ try{
  assert.equal(data.cases.length,6);
  assert.equal(data.summary.exact+data.summary.nonexact+data.summary.inconclusive,data.summary.comparisons);
  for(const row of data.cases)console.log('PLOTJS_RASTER_REUSE_CASE '+JSON.stringify(row));
+ assert.equal(data.font.actualFontLoaded,true);
+ assert.ok(data.font.loadedFontChangedPixels>0);
+ console.log('PLOTJS_RASTER_FONT '+JSON.stringify(data.font));
  console.log('PLOTJS_RASTER_REUSE_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),...data.summary}));
  // This is a prototype diagnostic, not a production equivalence claim.
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

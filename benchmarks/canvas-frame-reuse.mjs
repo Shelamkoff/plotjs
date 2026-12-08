@@ -27,7 +27,8 @@ export function frameKey(scene,ratio){
  for(let i=1;i<scene.valueAxes.length;i++){
   const a=scene.valueAxes[i];key.push(a.side,a.position);ticks(a.ticks);
  }
- key.push(scene.marks.length,...scene.marks);
+ key.push(scene.marks.length);
+ for(const mark of scene.marks)key.push(mark);
  return key;
 }
 export function equalKey(a,b){
