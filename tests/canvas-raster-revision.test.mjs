@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {ColumnarData} from '../dist/index.js';
 import {createChart} from '../dist/canvas.js';
 import {rasterFrameKey} from '../dist/canvas-raster.js';
-import {buildScene} from '../dist/index.js';
+import {buildScene,createRegistry} from '../dist/index.js';
+import {buildCachedScene} from '../dist/scene.js';
 const data=new ColumnarData({x:Float64Array.from({length:200},(_,i)=>i),y:Float64Array.from({length:200},(_,i)=>i%17)});
 const series={id:'a',kind:'scatter',data,style:{radius:2,fill:'red'}};
 const spec={width:400,height:240,xAxis:{domain:[0,200]},yAxis:{domain:[0,20]},hitTesting:true,series:[series]};
@@ -108,4 +109,13 @@ test('unproven geometry always draws and unsupported environments fall back',()=
  delete f.canvas.ownerDocument.defaultView;
  const chart=createChart(f.canvas,spec,{rasterRevision:()=>1});
  chart.update(spec);assert.equal(f.frames,2);chart.destroy();
+});
+
+test('raster frame key distinguishes permutations of identical trusted mark objects',()=>{
+ const scene=buildCachedScene({...spec,series:[series,{...series,id:'b',style:{fill:'blue'}}]},createRegistry()).scene;
+ assert.equal(scene.marks.length,2);
+ const key=rasterFrameKey(scene,1),reversed=rasterFrameKey({...scene,marks:[...scene.marks].reverse()},1);
+ assert.ok(key&&reversed);
+ assert.equal(key.at(-2),scene.marks[0]);assert.equal(reversed.at(-2),scene.marks[1]);
+ assert.notDeepEqual(key,reversed);
 });

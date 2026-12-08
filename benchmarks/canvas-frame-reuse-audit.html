@@ -19,14 +19,14 @@ function diff(a,b){
 // Count actual complete draws, not a private cache flag. Both compared
 // public charts use the same native path selection.
 function trackedChart(target,spec,options,shouldFail=()=>false){
- const ctx=target.getContext('2d'),transform=ctx.setTransform,fill=ctx.fill;
+ const ctx=target.getContext('2d'),transform=ctx.setTransform,fillRect=ctx.fillRect;
  let calls=0,draws=0,reuses=0;
  ctx.setTransform=function(...args){calls++;return transform.apply(this,args);};
- ctx.fill=function(...args){const result=fill.apply(this,args);if(shouldFail())throw Error('host draw failure');return result;};
+ ctx.fillRect=function(...args){const result=fillRect.apply(this,args);if(shouldFail())throw Error('host draw failure');return result;};
  const chart=createChart(target,spec,options),update=chart.update,destroy=chart.destroy;
  draws=1;
  chart.update=next=>{const before=calls;update(next);if(calls===before)reuses++;else draws++;};
- chart.destroy=()=>{try{destroy();}finally{delete ctx.setTransform;delete ctx.fill;}};
+ chart.destroy=()=>{try{destroy();}finally{delete ctx.setTransform;delete ctx.fillRect;}};
  return {chart,get stats(){return {draws,reuses};}};
 }
 function fixture(kind,ratio,alpha){
@@ -103,7 +103,7 @@ function fixture(kind,ratio,alpha){
   let threw=false;
   try{chart.update(spec);}catch(e){threw=e.message==='host draw failure';}
   finally{fail=false;}
-  assert(threw&&chart.getFrame()===previous,'Failed renderer committed model');
+  assert(threw&&chart.getFrame()===previous,'Failed renderer committed model '+kind+' '+ratio+' '+alpha+' threw='+threw);
   verify('failed draw retry',false);
   verify('identical after retry',true);
   // Both sides use the same public factory and native path mode.
