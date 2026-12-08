@@ -473,25 +473,42 @@ function packMeasured(measured:MeasuredGrid,n:number):PackedGrid {
   }
   return {offsets,ids,hasMultiCell:measured.hasMultiCell};
 }
-/** Exact allocation-free-index fallback. Scan from the latest ordinal so
- * equal distances preserve paint order; still exclude entirely clipped
- * bounding boxes and use the established primitive distance functions. */
+/** Exact reverse scan, shared by budget fallback and expensive grid windows.
+ * Equal distances preserve paint order; entirely clipped shapes are excluded. */
+function scanTargets(targets:HitRange,plot:PlotRect,right:number,bottom:number,x:number,y:number,tolerance:number):HitResult|undefined {
+  let best=-1,nearest=tolerance;
+  for(let i=targets.length-1;i>=0;i--){
+    const g=targets.geometryAt(i);
+    if(outsideBox(g,bounds(g),plot,right,bottom))continue;
+    const d=distance(x,y,g);
+    if(d<nearest||(d===nearest&&best<0)){
+      best=i;nearest=d;
+      if(d===0)break;
+    }
+  }
+  return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
+}
 function scanIndex(targets:HitRange,plot:PlotRect):HitIndex {
   const right=plot.x+plot.width,bottom=plot.y+plot.height;
   return Object.freeze({hitTest(x:number,y:number,tolerance=6):HitResult|undefined {
     validateQuery(x,y,tolerance);if(!insidePlot(x,y,plot))return undefined;
-    let best=-1,nearest=tolerance;
-    for(let i=targets.length-1;i>=0;i--){
-      const g=targets.geometryAt(i);
-      if(outsideBox(g,bounds(g),plot,right,bottom))continue;
-      const d=distance(x,y,g);
-      if(d<nearest||(d===nearest&&best<0)){
-        best=i;nearest=d;
-        if(d===0)break;
-      }
-    }
-    return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
+    return scanTargets(targets,plot,right,bottom,x,y,tolerance);
   }});
+}
+const DIRECT_SCAN_MIN=4096,DIRECT_SCAN_FACTOR=3;
+/** Internal cost heuristic. The central cell and spill were already
+ * searched, so only count outstanding, unrefined cell memberships.
+ * Never use this count to reject a candidate or approximate distance. */
+export function preferDirectScan(length:number,n:number,l:number,r:number,t:number,b:number,center:number,sizeAt:(id:number)=>number,refined?:(id:number)=>boolean):boolean {
+  const threshold=DIRECT_SCAN_FACTOR*length;
+  let work=0;
+  for(let row=t;row<=b;row++)for(let col=l;col<=r;col++){
+    const id=row*n+col;
+    if(id===center||refined?.(id))continue;
+    work+=sizeAt(id);
+    if(work>=threshold)return true;
+  }
+  return false;
 }
 export function indexTargets(targets:HitRange,plot:PlotRect,limit=MAX_GRID_MEMBERSHIPS):HitIndex {
   limit=gridBudget(limit);
@@ -523,9 +540,13 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
     let t=cell(Math.max(y-extent,plot.y),plot.y,plot.height),b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
     const multipleCells=l!==r||t!==b;
     const dedupCells=multipleCells&&hasMultiCell;
-    if(dedupCells){
+    // Prepare the stamp only when a nonempty repeated-membership cell
+    // is actually scanned. A direct fallback can otherwise avoid it.
+    let dedupReady=false;
+    function prepareStamp():void {
       visited??=new Uint32Array(targets.length);
       if(stamp===UINT32_MAX){visited.fill(0);stamp=0;}stamp++;
+      dedupReady=true;
     }
     let best=-1,nearest=tolerance;
     const skip=equalRuns.length?createDuplicateSkipper(equalRuns):undefined;
@@ -540,6 +561,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
       const dedup=dedupCells&&id!==cells;
       if(packed){
         const start=packed.offsets[id]!,end=packed.offsets[id+1]!,count=end-start;
+        if(dedup&&count>0&&!dedupReady)prepareStamp();
         const eligible=id!==cells&&!skip&&count>=DENSE_CELL_MIN&&count<=DENSE_CELL_MAX;
         const tree=eligible?dense?.get(id):undefined;
         if(tree){
@@ -559,6 +581,7 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
         if(eligible&&end-1-j>=DENSE_CELL_MIN)(dense??=new DenseCells()).record(id,packed.ids,start,end,0,targets);
       }else{
         const bucket=id===cells?ordinary!.spill:ordinary!.bins[id];
+        if(dedup&&bucket?.length&&!dedupReady)prepareStamp();
         if(bucket)for(let j=bucket.length-1;j>=0;j--){
           const i=bucket[j]!;if(nearest===0&&i<=best)break;
           consider(i,dedup);
@@ -576,6 +599,13 @@ function gridIndex(targets:HitRange,plot:PlotRect,n:number,packed:PackedGrid|und
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,right),plot.x,plot.width);
       t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,bottom),plot.y,plot.height);
+    }
+    // High replication can make a wide grid scan more expensive than
+    // reading each source once. Keep narrow, zero-distance and duplicate
+    // run queries on the existing path. The estimate reads metadata only.
+    if(packed&&dedupCells&&!skip&&nearest>0&&targets.length>=DIRECT_SCAN_MIN&&packed.ids.length>=DIRECT_SCAN_FACTOR*targets.length&&
+      preferDirectScan(targets.length,n,l,r,t,b,cy*n+cx,id=>packed.offsets[id+1]!-packed.offsets[id]!,dense?id=>dense!.get(id)!==undefined:undefined)){
+      return scanTargets(targets,plot,right,bottom,x,y,nearest);
     }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});
@@ -917,6 +947,10 @@ function streamIndex(stream:StreamGrid,plot:PlotRect):HitIndex {
       extent=queryWindowTolerance(nearest);
       l=cell(Math.max(x-extent,plot.x),plot.x,plot.width);r=cell(Math.min(x+extent,plot.x+plot.width),plot.x,plot.width);
       t=cell(Math.max(y-extent,plot.y),plot.y,plot.height);b=cell(Math.min(y+extent,plot.y+plot.height),plot.y,plot.height);
+    }
+    if(dedupCells&&!skip&&nearest>0&&targets.length>=DIRECT_SCAN_MIN&&stream.memberships>=DIRECT_SCAN_FACTOR*targets.length&&
+      preferDirectScan(targets.length,n,l,r,t,b,cy*n+cx,id=>bins[id]?.length??0,dense?id=>dense!.get(id)!==undefined:undefined)){
+      return scanTargets(targets,plot,plot.x+plot.width,plot.y+plot.height,x,y,nearest);
     }
     for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)if(row!==cy||col!==cx)scan(bins[row*n+col],true,row*n+col);
     return best<0?undefined:Object.freeze({...targets.at(best),distance:nearest});

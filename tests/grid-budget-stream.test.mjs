@@ -63,8 +63,12 @@ test('broad streaming queries bound temporary deduplication even for more than 6
  // Every disk is far from the query; there is no zero-distance early exit.
  const row=i=>({x:50+(i%997)/20,y:50+Math.floor(i/997)/2,size:1});
  ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
- const cfg=config(ring.snapshot(),'scatter',2),built=buildCachedScene(cfg,registry);
+ // Keep replication below the direct-scan admission threshold, while
+ // still crossing cell boundaries so the bounded seen-set path is tested.
+ const cfg=config(ring.snapshot(),'scatter',.1),built=buildCachedScene(cfg,registry);
  const indexed=indexStream('scatter',cfg.series[0].data,built.hits,built.scene.plot);
+ assert.ok(indexed.stream.hasMultiCell);
+ assert.ok(indexed.stream.memberships<3*n);
  const p=built.scene.plot,q=[p.x,p.y+p.height,Number.MAX_VALUE],expected=createHitIndex(buildScene(cfg)).hitTest(...q);
  const add=Set.prototype.add;let max=0;
  Set.prototype.add=function(value){const result=add.call(this,value);max=Math.max(max,this.size);return result;};

@@ -1023,8 +1023,8 @@ const mutants=[
   {
     "id": "grid-single-cell-stamp",
     "path": "src/hit.ts",
-    "before": "if(dedupCells){\n      visited??=new Uint32Array(targets.length);",
-    "after": "if(multipleCells){\n      visited??=new Uint32Array(targets.length);",
+    "before": "const dedupCells=multipleCells&&hasMultiCell;",
+    "after": "const dedupCells=multipleCells;",
     "tests": ["grid-query-window.test.mjs"]
   },
   {
@@ -1152,6 +1152,41 @@ const mutants=[
     "before": "const treeRepeat=mayRepeat&&!tree.pointOnly;",
     "after": "const treeRepeat=false;",
     "tests": ["dense-shape-cell.test.mjs"]
+  },
+  {
+    "id": "overlap-scan-admission",
+    "path": "src/hit.ts",
+    "before": "if(work>=threshold)return true;",
+    "after": "if(work>=threshold&&Boolean(0))return true;",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-scan-refined",
+    "path": "src/hit.ts",
+    "before": "if(id===center||refined?.(id))continue;",
+    "after": "if(id===center)continue;",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-scan-center",
+    "path": "src/hit.ts",
+    "before": "if(id===center||refined?.(id))continue;",
+    "after": "if(refined?.(id))continue;",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-scan-lazy-stamp",
+    "path": "src/hit.ts",
+    "before": "if(dedup&&count>0&&!dedupReady)prepareStamp();",
+    "after": "if(dedup&&!dedupReady)prepareStamp();",
+    "tests": ["grid-overlap-scan.test.mjs"]
+  },
+  {
+    "id": "overlap-scan-clipping",
+    "path": "src/hit.ts",
+    "before": "if(outsideBox(g,bounds(g),plot,right,bottom))continue;",
+    "after": "if(Boolean(0)&&outsideBox(g,bounds(g),plot,right,bottom))continue;",
+    "tests": ["grid-overlap-scan.test.mjs"]
   },
   {
     "id": "lttb-linear-form-anchor",

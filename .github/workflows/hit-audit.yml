@@ -7,6 +7,9 @@ on:
       - 'benchmarks/hit-audit.mjs'
       - 'benchmarks/hit-dense.mjs'
       - 'benchmarks/hit-dense-shapes.mjs'
+      - 'benchmarks/hit-overlap.mjs'
+      - 'src/hit.ts'
+      - 'tests/grid-overlap-scan.test.mjs'
       - 'src/hit-dense.ts'
 permissions:
   contents: read
@@ -32,6 +35,7 @@ jobs:
       - run: node benchmarks/hit-audit.mjs
       - run: node benchmarks/hit-dense.mjs
       - run: node benchmarks/hit-dense-shapes.mjs
+      - run: node benchmarks/hit-overlap.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,6 +53,8 @@ jobs:
           - 'dense-refine-sector-guard dense-refine-pruning dense-refine-ordinal dense-refine-admission'
           - 'dense-shape-outward dense-shape-ordinal dense-shape-overlap-admission'
           - 'dense-shape-dedup-ordinary dense-shape-dedup-stream'
+          - 'overlap-scan-admission overlap-scan-refined overlap-scan-center'
+          - 'overlap-scan-lazy-stamp overlap-scan-clipping'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
