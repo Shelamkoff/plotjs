@@ -146,6 +146,11 @@ svgChart(svg,cart,{incremental:1});
 
 import {RingBuffer} from 'plotjs';
 const streamingRing=new RingBuffer(100);
+const segmentedRing=new RingBuffer(100,{snapshotStorage:'segmented'});
+const segmentedSnapshot:ColumnarData=segmentedRing.snapshot();
+replaceSeriesData(cart,'a',segmentedSnapshot);
+// @ts-expect-error unknown storage representation
+new RingBuffer(100,{snapshotStorage:'chunked'});
 streamingRing.append({x:1,y:null});streamingRing.appendMany(columnar);streamingRing.appendMany([{x:2,y:3}]);
 const retained:ColumnarData=streamingRing.snapshot();
 const retainedSpec=replaceSeriesData(cart,'a',retained);pickable.update(retainedSpec);

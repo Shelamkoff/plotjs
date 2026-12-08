@@ -31,12 +31,19 @@ function encode(point:DataPoint|undefined):EncodedPoint {
   return [x,y===null?NaN:y,size??NaN];
 }
 
+export interface RingBufferOptions {
+  /** Contiguous by default; segmented shares immutable physical blocks across snapshots. */
+  readonly snapshotStorage?:'contiguous'|'segmented';
+}
+
 /** Fixed-capacity mutable ingestion; publish immutable snapshots to charts. */
 export class RingBuffer {
   readonly #x:Float64Array;
   readonly #y:Float64Array;
   readonly #size:Float64Array;
   readonly #publish:ReturnType<typeof createRingColumnStorage>['publish'];
+  readonly #invalidateSegments:ReturnType<typeof createRingColumnStorage>['invalidate'];
+  readonly #clearSegments:ReturnType<typeof createRingColumnStorage>['clear'];
   #next=0;
   #length=0;
   #busy=false;
@@ -45,11 +52,14 @@ export class RingBuffer {
   #epoch:object={};
   #end=0;
 
-  constructor(capacity:number){
+  constructor(capacity:number,options:RingBufferOptions={}){
     if(new.target!==RingBuffer)throw new TypeError('RingBuffer does not support subclassing');
     if(!Number.isSafeInteger(capacity)||capacity<=0||capacity>0xffffffff)throw new RangeError('Invalid ring capacity');
-    const storage=createRingColumnStorage(capacity);
+    const mode=options.snapshotStorage;
+    if(mode!==undefined&&mode!=='contiguous'&&mode!=='segmented')throw new TypeError('Invalid snapshotStorage');
+    const storage=createRingColumnStorage(capacity,mode==='segmented');
     this.#x=storage.x;this.#y=storage.y;this.#size=storage.size;this.#publish=storage.publish;
+    this.#invalidateSegments=storage.invalidate;this.#clearSegments=storage.clear;
     Object.freeze(this);
   }
   get capacity():number{return this.#x.length;}
@@ -79,7 +89,7 @@ export class RingBuffer {
     try{
       const [x,y,size]=encode(point);
       const next=this.#next;
-      this.#write(x,y,size);this.#summaries?.invalidate(next,1);this.#advance(1);
+      this.#write(x,y,size);this.#summaries?.invalidate(next,1);this.#invalidateSegments?.(next,1);this.#advance(1);
     }finally{this.#busy=false;}
   }
   /** Append a validated owned columnar suffix, or validate every row before committing. */
@@ -109,14 +119,14 @@ export class RingBuffer {
       }
       this.#next=(next+kept)%this.capacity;
       this.#length=Math.min(this.capacity,this.#length+kept);
-      this.#summaries?.invalidate(next,kept);this.#advance(count);
+      this.#summaries?.invalidate(next,kept);this.#invalidateSegments?.(next,kept);this.#advance(count);
     }finally{this.#busy=false;}
   }
   clear():void {
     this.#assertIdle();if(this.#length===0)return;
-    this.#length=0;this.#next=0;this.#epoch={};this.#end=0;this.#snapshot=undefined;this.#summaries=undefined;
+    this.#length=0;this.#next=0;this.#epoch={};this.#end=0;this.#snapshot=undefined;this.#summaries=undefined;this.#clearSegments?.();
   }
-  /** O(length) for a new snapshot; O(1) until the next mutation. */
+  /** Contiguous O(length), or segmented O(blocks + changed block rows); O(1) while unchanged. */
   snapshot():ColumnarData {
     if(this.#snapshot!==undefined)return this.#snapshot;
     const start=this.#physical(0);

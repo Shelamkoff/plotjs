@@ -1,5 +1,7 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
+import {RingSegmentCache,segmentedValue,copySegmentedSuffixInto} from './ring-segments.js';
+import type {SegmentedColumns} from './ring-segments.js';
 
 export interface NumericColumns {
   readonly x:Float64Array;
@@ -12,7 +14,8 @@ export interface NumericColumns {
 // A module-private copy descriptor selects the bounded circular window.
 // Only a bound ring-owned storage publisher may certify validated values.
 // No internal path adopts or exposes a caller buffer in ColumnarData.
-interface CopyWindow {readonly start:number;readonly length:number;readonly validated?:true}
+interface CopyWindow {readonly start:number;readonly length:number;readonly validated?:true;readonly segments?:SegmentedColumns}
+const EMPTY_COLUMN=new Float64Array(0);
 const copyWindows=new WeakMap<NumericColumns,CopyWindow>();
 function copyColumn(source:Float64Array,window:CopyWindow|undefined):Float64Array {
   if(window===undefined)return new Float64Array(source);
@@ -40,14 +43,21 @@ export function copyColumnarWindow(columns:NumericColumns,start:number,length:nu
 type RingColumns=Required<NumericColumns>;
 interface RingColumnStorage extends RingColumns {
   readonly publish:(start:number,length:number,summary:ColumnarSummary)=>ColumnarData;
+  readonly invalidate?:(start:number,count:number)=>void;
+  readonly clear?:()=>void;
 }
 /** Internal capability: allocate the three columns exclusively for a
  * RingBuffer. Its private writer must validate every retained write.
  * The bound publisher accepts no replacement columns and cannot certify
  * any arbitrary caller array. Each publication still owns a fresh copy. */
-export function createRingColumnStorage(capacity:number):RingColumnStorage {
+export function createRingColumnStorage(capacity:number,segmented=false):RingColumnStorage {
   const columns:RingColumns={x:new Float64Array(capacity),y:new Float64Array(capacity),size:new Float64Array(capacity)};
-  return {...columns,publish:(start,length,summary)=>copyWindow(columns,{start,length,validated:true},summary)};
+  if(!segmented)return {...columns,publish:(start,length,summary)=>copyWindow(columns,{start,length,validated:true},summary)};
+  const cache=new RingSegmentCache(capacity);
+  return {...columns,
+    publish:(start,length,summary)=>copyWindow(columns,{start,length,validated:true,segments:cache.publish(columns,start,length)},summary),
+    invalidate:(start,count)=>cache.invalidate(start,count),
+    clear:()=>cache.clear()};
 }
 let copyOwnedSuffix:(source:ColumnarData,target:RingColumns,next:number,count:number)=>boolean;
 /** Internal: transfer a validated owned suffix into the ring's private
@@ -62,14 +72,16 @@ export class ColumnarData implements Iterable<DataPoint> {
   readonly #x:Float64Array;
   readonly #y:Float64Array;
   readonly #size:Float64Array|undefined;
+  readonly #segments:SegmentedColumns|undefined;
   static {
     // Capture private storage without adding a public escape hatch or
     // retaining a second ownership table. Only genuine instances qualify.
     copyOwnedSuffix=(source,target,next,count)=>{
-      if(!(#x in source)||source.#x.length!==count)return false;
+      if(!(#x in source)||(source.#segments?.length??source.#x.length)!==count)return false;
       const capacity=target.x.length,kept=Math.min(count,capacity),from=count-kept;
       if(target.y.length!==capacity||target.size.length!==capacity||
         !Number.isInteger(next)||next<0||next>=capacity)return false;
+      if(source.#segments!==undefined){copySegmentedSuffixInto(source.#segments,target,next,kept);return true;}
       const first=Math.min(kept,capacity-next);
       // Prepare all bounded views before touching the destination. The
       // source was validated at construction and owns disjoint storage.
@@ -101,6 +113,13 @@ export class ColumnarData implements Iterable<DataPoint> {
       const {start,length}=window;
       if(!Number.isSafeInteger(start)||start<0||start>=Math.max(1,x.length)||!Number.isSafeInteger(length)||length<0||length>x.length)throw new RangeError('Invalid circular column window');
     }
+    this.#segments=window?.segments;
+    if(this.#segments!==undefined){
+      // The private publisher already owns every immutable block. Keep
+      // only that detached directory, not the borrowed ring columns.
+      this.#x=EMPTY_COLUMN;this.#y=EMPTY_COLUMN;this.#size=undefined;
+      Object.freeze(this);return;
+    }
     this.#x=copyColumn(x,window);this.#y=copyColumn(y,window);this.#size=size===undefined?undefined:copyColumn(size,window);
     if(this.#x.length!==this.#y.length||(this.#size!==undefined&&this.#size.length!==this.#x.length))throw new RangeError('Column lengths must match');
     if(!window?.validated)for(let i=0;i<this.#x.length;i++){
@@ -108,13 +127,21 @@ export class ColumnarData implements Iterable<DataPoint> {
     }
     Object.freeze(this);
   }
-  get length():number{return this.#x.length;}
-  xAt(index:number):number|undefined{return Number.isInteger(index)?this.#x[index]:undefined;}
+  get length():number{return this.#segments?.length??this.#x.length;}
+  xAt(index:number):number|undefined{
+    if(!Number.isInteger(index))return undefined;
+    const segments=this.#segments;
+    return segments===undefined?this.#x[index]:segmentedValue(segments,index,'x');
+  }
   yAt(index:number):number|null|undefined{
-    const value=Number.isInteger(index)?this.#y[index]:undefined;return Number.isNaN(value)?null:value;
+    if(!Number.isInteger(index))return undefined;
+    const segments=this.#segments,value=segments===undefined?this.#y[index]:segmentedValue(segments,index,'y');
+    return Number.isNaN(value)?null:value;
   }
   sizeAt(index:number):number|undefined{
-    const value=Number.isInteger(index)?this.#size?.[index]:undefined;return Number.isNaN(value)?undefined:value;
+    if(!Number.isInteger(index))return undefined;
+    const segments=this.#segments,value=segments===undefined?this.#size?.[index]:segmentedValue(segments,index,'size');
+    return Number.isNaN(value)?undefined:value;
   }
   at(index:number):DataPoint|undefined{
     const x=this.xAt(index);if(x===undefined)return undefined;

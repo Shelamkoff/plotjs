@@ -1,0 +1,85 @@
+import type {NumericColumns} from './data.js';
+
+type Columns=Required<NumericColumns>;
+const MIN_SHIFT=10,MAX_BLOCKS=4096;
+/** A directory contains only immutable copies, never the mutable ring or
+ * its cache. Physical addressing preserves order across arbitrary wraps. */
+export interface SegmentedColumns {
+  readonly capacity:number;
+  readonly start:number;
+  readonly length:number;
+  readonly shift:number;
+  readonly mask:number;
+  readonly blocks:readonly Columns[];
+}
+function physical(source:SegmentedColumns,index:number):number {
+  const pos=source.start+index;
+  return pos>=source.capacity?pos-source.capacity:pos;
+}
+export function segmentedValue(source:SegmentedColumns,index:number,column:keyof Columns):number|undefined {
+  if(index<0||index>=source.length)return undefined;
+  const pos=physical(source,index);
+  return source.blocks[pos>>>source.shift]![column][pos&source.mask];
+}
+/** The ring owns all writes to the mutable columns. Cache entries are
+ * invalidated only after a successful write. Published directories are
+ * independent arrays and never refer back to this mutable cache. */
+export class RingSegmentCache {
+  readonly #shift:number;
+  readonly #size:number;
+  readonly #blocks:(Columns|undefined)[];
+  constructor(private readonly capacity:number){
+    this.#shift=Math.max(MIN_SHIFT,Math.ceil(Math.log2(capacity/MAX_BLOCKS)));
+    this.#size=2**this.#shift;
+    this.#blocks=new Array(Math.ceil(capacity/this.#size));
+  }
+  clear():void {this.#blocks.fill(undefined);}
+  invalidate(start:number,count:number):void {
+    if(count===this.capacity){this.clear();return;}
+    const first=Math.min(count,this.capacity-start);
+    this.#invalidateRange(start,start+first);
+    if(first<count)this.#invalidateRange(0,count-first);
+  }
+  #invalidateRange(start:number,end:number):void {
+    for(let i=Math.floor(start/this.#size);i<Math.ceil(end/this.#size);i++)this.#blocks[i]=undefined;
+  }
+  publish(columns:Columns,start:number,length:number):SegmentedColumns {
+    // An unfilled ring starts at zero; a full ring may start anywhere.
+    if(!Number.isSafeInteger(start)||start<0||start>=this.capacity||
+       !Number.isSafeInteger(length)||length<0||length>this.capacity||
+       (length<this.capacity&&start!==0))throw new RangeError('Invalid segmented ring window');
+    const blocks:Columns[]=[],count=Math.ceil(length/this.#size);
+    for(let i=0;i<count;i++){
+      const from=i*this.#size,to=Math.min(length,from+this.#size);
+      let block=this.#blocks[i];
+      if(!block||block.x.length!==to-from){
+        block=Object.freeze({
+          x:new Float64Array(columns.x.subarray(from,to)),
+          y:new Float64Array(columns.y.subarray(from,to)),
+          size:new Float64Array(columns.size.subarray(from,to))
+        });
+        this.#blocks[i]=block;
+      }
+      blocks.push(block);
+    }
+    return Object.freeze({capacity:this.capacity,start,length,shift:this.#shift,mask:this.#size-1,blocks:Object.freeze(blocks)});
+  }
+}
+/** Copy a branded segmented source directly to private ring columns.
+ * Prepare every bounded view before the first destination write. At
+ * most the current block count plus wrap boundaries is represented. */
+export function copySegmentedSuffixInto(source:SegmentedColumns,target:Columns,next:number,kept:number):void {
+  const capacity=target.x.length,parts:{columns:Columns;offset:number}[]=[];
+  let index=source.length-kept,offset=next,remaining=kept;
+  while(remaining>0){
+    const pos=physical(source,index),block=source.blocks[pos>>>source.shift]!,from=pos&source.mask;
+    const count=Math.min(remaining,block.x.length-from,capacity-offset);
+    if(count<=0)throw new Error('Invalid segmented source extent');
+    parts.push({columns:{x:block.x.subarray(from,from+count),y:block.y.subarray(from,from+count),size:block.size.subarray(from,from+count)},offset});
+    remaining-=count;index+=count;offset+=count;
+    if(offset===capacity)offset=0;
+  }
+  for(const part of parts){
+    target.x.set(part.columns.x,part.offset);target.y.set(part.columns.y,part.offset);target.size.set(part.columns.size,part.offset);
+  }
+}

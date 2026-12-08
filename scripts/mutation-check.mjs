@@ -1394,8 +1394,8 @@ const mutants=[
   {
     "id": "ring-columnar-brand",
     "path": "src/data.ts",
-    "before": "if(!(#x in source)||source.#x.length!==count)return false;",
-    "after": "if(source.#x.length!==count)return false;",
+    "before": "if(!(#x in source)||(source.#segments?.length??source.#x.length)!==count)return false;",
+    "after": "if((source.#segments?.length??source.#x.length)!==count)return false;",
     "tests": ["ring-buffer.test.mjs"]
   },
   {
@@ -1446,6 +1446,41 @@ const mutants=[
     "before": "if(!window?.validated)for(let i=0;i<this.#x.length;i++){",
     "after": "if(window!==undefined&&!window.validated)for(let i=0;i<this.#x.length;i++){",
     "tests": ["ring-buffer.test.mjs", "columnar.test.mjs"]
+  },
+  {
+    "id": "ring-segment-invalidate-single",
+    "path": "src/ring-buffer.ts",
+    "before": "this.#invalidateSegments?.(next,1);",
+    "after": "void this.#invalidateSegments;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-invalidate-batch",
+    "path": "src/ring-buffer.ts",
+    "before": "this.#invalidateSegments?.(next,kept);",
+    "after": "void this.#invalidateSegments;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-wrap",
+    "path": "src/ring-segments.ts",
+    "before": "return pos>=source.capacity?pos-source.capacity:pos;",
+    "after": "return pos;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-frozen-directory",
+    "path": "src/ring-segments.ts",
+    "before": "blocks:Object.freeze(blocks)",
+    "after": "blocks:Object.freeze(blocks.slice().reverse())",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-suffix",
+    "path": "src/ring-segments.ts",
+    "before": "let index=source.length-kept,offset=next,remaining=kept;",
+    "after": "let index=0,offset=next,remaining=kept;",
+    "tests": ["ring-segments.test.mjs"]
   },
   {
     "id": "lttb-linear-form-anchor",
