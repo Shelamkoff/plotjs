@@ -41,7 +41,20 @@ try{
   const a=setup(prior,priorScene.buildCachedScene),b=setup(current,buildCachedScene);
   assert.equal(columnarSummary(b.data).runs,undefined);
   function verify(x,y){
-   assert.deepEqual(x.scene,y.scene);
+   // Baseline and candidate load distinct class prototypes. Compare every
+   // public scene field, representing scale instances by their public
+   // domains, ranges, and sampled numeric behavior rather than prototypes.
+   function scaleView(scale){
+    const [a,b]=scale.domain,[c,d]=scale.range;
+    return {kind:scale.constructor.name,domain:scale.domain,range:scale.range,
+     mapped:[a,(a+b)/2,b].map(v=>scale.map(v)),
+     inverted:[c,(c+d)/2,d].map(v=>scale.invert(v)),ticks:scale.ticks()};
+   }
+   function sceneView(scene){
+    return {...scene,xScale:scaleView(scene.xScale),yScale:scaleView(scene.yScale),
+     valueAxes:scene.valueAxes.map(axis=>({...axis,scale:scaleView(axis.scale)}))};
+   }
+   assert.deepEqual(sceneView(x.scene),sceneView(y.scene));
    const previous=new Set(b.old.scene.marks);
    assert.ok(y.scene.marks.filter(mark=>previous.has(mark)).length>previous.size*.9);
   }
