@@ -68,6 +68,9 @@ export function copyColumnarSuffixInto(source:ColumnarData,target:RingColumns,ne
   return copyOwnedSuffix(source,target,next,count);
 }
 
+/** Internal representation admission; no storage or mutable reference is exposed. */
+export function hasSegmentedRows(source:ColumnarData):boolean {return segmentsOf(source)!==undefined;}
+
 /** Internal scalar visitor: false means the caller must use its normal
  * row/contiguous path. No storage reference crosses this boundary. */
 export function visitSegmentedRows(source:ColumnarData,start:number,end:number,visit:VisibleRowVisitor):boolean {

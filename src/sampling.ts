@@ -1,4 +1,4 @@
-import {ColumnarData,cachedColumnarRuns,xAt,yAt,visitSegmentedRows} from './data.js';
+import {ColumnarData,cachedColumnarRuns,xAt,yAt,visitSegmentedRows,hasSegmentedRows} from './data.js';
 import type {DataRun,SeriesData} from './data.js';
 import {createExactTriangleRank} from './affine-fallback.js';
 
@@ -19,16 +19,54 @@ function bucketOffset(bucket:number,count:number,inner:number):number {
 }
 // For small buckets, the ordinary scalar path avoids per-range setup.
 const MIN_SEGMENTED_SCAN=64;
+function segmentedSource(data:SeriesData):ColumnarData|undefined {
+  return data instanceof ColumnarData&&hasSegmentedRows(data)?data:undefined;
+}
+// Keep capturing callbacks in separate functions. The ordinary scalar
+// loops must not move hot numeric accumulators into closure contexts.
+function blockMinMax(data:ColumnarData,from:number,to:number,initial:number):{min:number;max:number} {
+  let min=from,max=from,lo=initial,hi=initial;
+  visitSegmentedRows(data,from+1,to,(i,_x,v)=>{
+    if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}
+  });
+  return {min,max};
+}
+function blockExtents(data:ColumnarData,start:number,end:number):{minX:number;maxX:number;minY:number;maxY:number} {
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  visitSegmentedRows(data,start,end,(_i,x,y)=>{
+    minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+  });
+  return {minX,maxX,minY,maxY};
+}
+function blockCentroid(data:ColumnarData,start:number,end:number,nx:(x:number)=>number,ny:(y:number)=>number):{cx:number;cy:number} {
+  let cx=0,cy=0;
+  // Do not combine block-local sums. Addition order is part of the
+  // existing binary64 approximation and ambiguity admission.
+  visitSegmentedRows(data,start,end,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);});
+  return {cx,cy};
+}
+function blockCandidates(data:ColumnarData,from:number,to:number,nx:(x:number)=>number,ny:(y:number)=>number,
+  ax:number,ay:number,cx:number,cy:number):{chosen:number;best:number;second:number;bx:number;by:number} {
+  let chosen=from,best=-1,second=-1,bx=0,by=0;
+  visitSegmentedRows(data,from,to,(i,rawX,rawY)=>{
+    const x=nx(rawX),y=ny(rawY);
+    const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
+    if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}
+    else if(area>second)second=area;
+  });
+  return {chosen,best,second,bx,by};
+}
 function minMax(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
-  const buckets=Math.floor((budget-2)/2),inner=end-start-2;
+  const buckets=Math.floor((budget-2)/2),inner=end-start-2,segmented=segmentedSource(data);
   const result=new Uint32Array(2*buckets+2);let out=0;
   result[out++]=start;
   for(let b=0;b<buckets;b++){
     const from=start+1+bucketOffset(b,buckets,inner),to=b===buckets-1?end-1:start+1+bucketOffset(b+1,buckets,inner);
     let min=from,max=from,lo=yAt(data,from)!,hi=lo;
-    if(!(to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to,(i,_x,v)=>{
-      if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}
-    })))for(let i=from+1;i<to;i++){
+    if(segmented!==undefined&&to-from>=MIN_SEGMENTED_SCAN){
+      const extrema=blockMinMax(segmented,from,to,lo);
+      min=extrema.min;max=extrema.max;
+    }else for(let i=from+1;i<to;i++){
       const v=yAt(data,i)!;
       if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}
     }
@@ -46,10 +84,12 @@ function normalizer(lo:number,hi:number):(v:number)=>number {
   const half=hi/2-lo/2;return v=>(v/2-lo/2)/half;
 }
 function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
+  const segmented=segmentedSource(data);
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
-  if(!(end-start>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end,(_i,x,y)=>{
-    minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
-  })))for(let i=start;i<end;i++){
+  if(segmented!==undefined&&end-start>=MIN_SEGMENTED_SCAN){
+    const bounds=blockExtents(segmented,start,end);
+    minX=bounds.minX;maxX=bounds.maxX;minY=bounds.minY;maxY=bounds.maxY;
+  }else for(let i=start;i<end;i++){
     const x=xAt(data,i),y=yAt(data,i)!;
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
   }
@@ -71,18 +111,16 @@ function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array
     }
     const count=nextTo-to;
     let cx=0,cy=0;
-    // Iterate in logical FIFO order. Do not combine block-local sums:
-    // that would change the binary64 centroid and ambiguity admission.
-    if(!(count>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);})))
-      for(let i=to;i<nextTo;i++){cx+=nx(xAt(data,i));cy+=ny(yAt(data,i)!);}
+    if(segmented!==undefined&&count>=MIN_SEGMENTED_SCAN){
+      const centroid=blockCentroid(segmented,to,nextTo,nx,ny);
+      cx=centroid.cx;cy=centroid.cy;
+    }else for(let i=to;i<nextTo;i++){cx+=nx(xAt(data,i));cy+=ny(yAt(data,i)!);}
     cx/=count;cy/=count;
     let chosen=from,best=-1,second=-1,bx=0,by=0;
-    if(!(to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to,(i,rawX,rawY)=>{
-      const x=nx(rawX),y=ny(rawY);
-      const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
-      if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}
-      else if(area>second)second=area;
-    })))for(let i=from;i<to;i++){
+    if(segmented!==undefined&&to-from>=MIN_SEGMENTED_SCAN){
+      const candidates=blockCandidates(segmented,from,to,nx,ny,ax,ay,cx,cy);
+      chosen=candidates.chosen;best=candidates.best;second=candidates.second;bx=candidates.bx;by=candidates.by;
+    }else for(let i=from;i<to;i++){
       const x=nx(xAt(data,i)),y=ny(yAt(data,i)!);
       const area=Math.abs((x-ax)*(cy-ay)-(cx-ax)*(y-ay));
       if(area>best){second=best;chosen=i;best=area;bx=x;by=y;}

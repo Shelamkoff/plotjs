@@ -1555,29 +1555,29 @@ const mutants=[
   {
     "id": "ring-segment-sampling-minmax",
     "path": "src/sampling.ts",
-    "before": "to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to",
-    "after": "to-from>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,from+1,to",
+    "before": "if(segmented!==undefined&&to-from>=MIN_SEGMENTED_SCAN){\n      const extrema=blockMinMax",
+    "after": "if(segmented!==undefined&&Boolean(0)&&to-from>=MIN_SEGMENTED_SCAN){\n      const extrema=blockMinMax",
     "tests": ["sampling.test.mjs"]
   },
   {
     "id": "ring-segment-sampling-extents",
     "path": "src/sampling.ts",
-    "before": "end-start>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end",
-    "after": "end-start>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,start,end",
+    "before": "if(segmented!==undefined&&end-start>=MIN_SEGMENTED_SCAN){\n    const bounds=blockExtents",
+    "after": "if(segmented!==undefined&&Boolean(0)&&end-start>=MIN_SEGMENTED_SCAN){\n    const bounds=blockExtents",
     "tests": ["sampling.test.mjs"]
   },
   {
     "id": "ring-segment-sampling-centroid",
     "path": "src/sampling.ts",
-    "before": "count>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo",
-    "after": "count>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,to,nextTo",
+    "before": "if(segmented!==undefined&&count>=MIN_SEGMENTED_SCAN){\n      const centroid=blockCentroid",
+    "after": "if(segmented!==undefined&&Boolean(0)&&count>=MIN_SEGMENTED_SCAN){\n      const centroid=blockCentroid",
     "tests": ["sampling.test.mjs"]
   },
   {
     "id": "ring-segment-sampling-candidates",
     "path": "src/sampling.ts",
-    "before": "to-from>=MIN_SEGMENTED_SCAN&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to",
-    "after": "to-from>=MIN_SEGMENTED_SCAN&&Boolean(0)&&data instanceof ColumnarData&&visitSegmentedRows(data,from,to",
+    "before": "if(segmented!==undefined&&to-from>=MIN_SEGMENTED_SCAN){\n      const candidates=blockCandidates",
+    "after": "if(segmented!==undefined&&Boolean(0)&&to-from>=MIN_SEGMENTED_SCAN){\n      const candidates=blockCandidates",
     "tests": ["sampling.test.mjs"]
   },
   {
