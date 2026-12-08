@@ -1,7 +1,7 @@
 import type {DataPoint} from './series.js';
 import type {Bounds} from './scales.js';
-import {RingSegmentCache,segmentedValue,copySegmentedSuffixInto} from './ring-segments.js';
-import type {SegmentedColumns} from './ring-segments.js';
+import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,visitSegmentedVisible,countSegmentedVisible,copySegmentedSuffixInto} from './ring-segments.js';
+import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 export interface NumericColumns {
   readonly x:Float64Array;
@@ -60,11 +60,22 @@ export function createRingColumnStorage(capacity:number,segmented=false):RingCol
     clear:()=>cache.clear()};
 }
 let copyOwnedSuffix:(source:ColumnarData,target:RingColumns,next:number,count:number)=>boolean;
+let segmentsOf:(source:ColumnarData)=>SegmentedColumns|undefined;
 /** Internal: transfer a validated owned suffix into the ring's private
  * columns. The friend function never returns or retains a source buffer.
  * Non-branded lookalikes must use the ordinary validated row path. */
 export function copyColumnarSuffixInto(source:ColumnarData,target:RingColumns,next:number,count:number):boolean {
   return copyOwnedSuffix(source,target,next,count);
+}
+
+/** Internal scalar visitor: false means the caller must use its normal
+ * row/contiguous path. No storage reference crosses this boundary. */
+export function visitSegmentedRows(source:ColumnarData,start:number,end:number,visit:VisibleRowVisitor):boolean {
+  const segments=segmentsOf(source);
+  if(segments===undefined)return false;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>segments.length)throw new RangeError('Invalid segmented row interval');
+  visitSegmentedVisible(segments,start,end,visit);
+  return true;
 }
 
 /** Owned, read-only binary64 columns. Does not expose the backing buffers. */
@@ -74,6 +85,7 @@ export class ColumnarData implements Iterable<DataPoint> {
   readonly #size:Float64Array|undefined;
   readonly #segments:SegmentedColumns|undefined;
   static {
+    segmentsOf=source=>#x in source?source.#segments:undefined;
     // Capture private storage without adding a public escape hatch or
     // retaining a second ownership table. Only genuine instances qualify.
     copyOwnedSuffix=(source,target,next,count)=>{
@@ -131,16 +143,16 @@ export class ColumnarData implements Iterable<DataPoint> {
   xAt(index:number):number|undefined{
     if(!Number.isInteger(index))return undefined;
     const segments=this.#segments;
-    return segments===undefined?this.#x[index]:segmentedValue(segments,index,'x');
+    return segments===undefined?this.#x[index]:segmentedX(segments,index);
   }
   yAt(index:number):number|null|undefined{
     if(!Number.isInteger(index))return undefined;
-    const segments=this.#segments,value=segments===undefined?this.#y[index]:segmentedValue(segments,index,'y');
+    const segments=this.#segments,value=segments===undefined?this.#y[index]:segmentedY(segments,index);
     return Number.isNaN(value)?null:value;
   }
   sizeAt(index:number):number|undefined{
     if(!Number.isInteger(index))return undefined;
-    const segments=this.#segments,value=segments===undefined?this.#size?.[index]:segmentedValue(segments,index,'size');
+    const segments=this.#segments,value=segments===undefined?this.#size?.[index]:segmentedSize(segments,index);
     return Number.isNaN(value)?undefined:value;
   }
   at(index:number):DataPoint|undefined{
@@ -241,7 +253,11 @@ export function countNonNull(data:SeriesData):number {
   if(data instanceof ColumnarData){
     const runs=columnarSummary(data).runs;
     if(runs!==undefined){for(const run of runs)count+=run.end-run.start;}
-    else for(let i=0;i<data.length;i++){if(data.yAt(i)!==null)count++;}
+    else{
+      const segments=segmentsOf(data);
+      if(segments!==undefined)return countSegmentedVisible(segments);
+      for(let i=0;i<data.length;i++){if(data.yAt(i)!==null)count++;}
+    }
   }else for(const point of data){if(point.y!==null)count++;}
   return count;
 }

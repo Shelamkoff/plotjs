@@ -7,6 +7,9 @@ on:
       - 'src/data.ts'
       - 'src/ring-buffer.ts'
       - 'src/ring-segments.ts'
+      - 'src/series.ts'
+      - 'src/bubble-size.ts'
+      - 'benchmarks/ring-segment-access.mjs'
       - 'tests/ring-segments.test.mjs'
       - 'benchmarks/ring-segments.mjs'
       - 'scripts/ring-segment-release-probe.mjs'
@@ -32,6 +35,7 @@ jobs:
       - run: npm run build
       - run: node --test tests/ring-segments.test.mjs tests/ring-buffer.test.mjs tests/ring-summary.test.mjs
       - run: node benchmarks/ring-segments.mjs
+      - run: node benchmarks/ring-segment-access.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -41,7 +45,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix
+      - run: npm run test:mutation -- ring-segment-invalidate-single ring-segment-invalidate-batch ring-segment-wrap ring-segment-frozen-directory ring-segment-suffix ring-segment-visit-gap ring-segment-visit-wrap ring-segment-visit-stop ring-segment-count-missing ring-segment-visit-admission
   ownership:
     runs-on: ubuntu-latest
     timeout-minutes: 10

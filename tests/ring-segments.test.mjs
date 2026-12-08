@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,buildScene,createChartEngine,createHitIndex,appendSeriesData} from '../dist/index.js';
-import {columnarSummary} from '../dist/data.js';
+import {columnarSummary,visitSegmentedRows,countNonNull} from '../dist/data.js';
+import {columnarBubbleSizes,columnarBubbleVisibility} from '../dist/bubble-size.js';
 import {snapshotOverlap} from '../dist/ring-buffer.js';
 
 const row=i=>({x:i%113===0?-0:i,y:i%19===0?null:i%71===0?-0:i%101-50,...(i%13===0?{}:{size:i%41===0?-0:i%31})});
@@ -130,4 +131,80 @@ test('segmented invalid batches retain the previous snapshot and cached blocks',
   assert.equal(b.snapshot(),before);assert.deepEqual([...before],saved);
  }
  b.append(row(2050));assert.deepEqual([...b.snapshot()],saved.slice(1).concat(row(2050)));
+});
+
+test('block visitor preserves half-open intervals, wrap order, missing values and early termination',()=>{
+ const n=2051,b=segmented(n);
+ b.appendMany(columns(Array.from({length:n},(_,i)=>row(i))));
+ b.appendMany(columns(Array.from({length:1009},(_,i)=>row(n+i))));
+ const data=b.snapshot(),oracle=[...data];
+ for(const [start,end] of [[0,0],[0,n],[0,31],[0,16],[15,1040],[1038,1045],[1040,n],[n-5,n],[n,n]]){
+  const expected=oracle.slice(start,end).map((r,i)=>[i+start,r]).filter(([,r])=>r.y!==null).map(([i,r])=>[i,r.x,r.y,r.size??NaN]);
+  const actual=[];
+  assert.equal(visitSegmentedRows(data,start,end,(...args)=>{actual.push(args);}),true);
+  assert.deepEqual(actual,expected);
+  const stopped=[];
+  visitSegmentedRows(data,start,end,(...args)=>{stopped.push(args);return stopped.length<3;});
+  assert.deepEqual(stopped,expected.slice(0,3));
+ }
+ for(const [start,end] of [[-1,2],[0,n+1],[2,1],[0.5,2],[0,NaN]])assert.throws(()=>visitSegmentedRows(data,start,end,()=>{}),RangeError);
+ assert.equal(visitSegmentedRows(columns(oracle),0,n,()=>{throw Error('contiguous visitor invoked');}),false);
+ const fake=Object.create(ColumnarData.prototype);
+ assert.equal(visitSegmentedRows(fake,0,0,()=>{}),false);
+});
+test('native block projection and fragmented counting avoid per-row scalar dispatch and preserve hit indices',()=>{
+ const n=4099,b=segmented(n);
+ const rows=Array.from({length:n},(_,i)=>({x:i,y:i%2===0?null:i%101,size:i%13}));
+ b.appendMany(columns(rows));
+ b.appendMany(columns(Array.from({length:1030},(_,i)=>({x:n+i,y:i%2?null:i%101,size:i%13}))));
+ const data=b.snapshot(),oracle=[...data];
+ assert.equal(columnarSummary(data).runs,undefined);
+ const count=oracle.filter(r=>r.y!==null).length;
+ const original={};
+ const cfg=(kind,input)=>({width:600,height:400,xAxis:{domain:[0,10000]},yAxis:{domain:[0,100]},hitTesting:false,series:[{id:'a',kind,data:input,...(kind==='bubble'?{sizeDomainMax:12}:{})}]});
+ try{
+  for(const name of ['xAt','yAt','sizeAt','at']){
+   original[name]=ColumnarData.prototype[name];
+   ColumnarData.prototype[name]=()=>{throw Error('Unexpected scalar dispatch '+name);};
+  }
+  assert.equal(countNonNull(data),count);
+  for(const kind of ['scatter','bar','bubble']){
+   const actual=buildScene(cfg(kind,data)),expected=buildScene(cfg(kind,oracle));
+   assert.deepEqual(actual.marks,expected.marks);
+  }
+ }finally{for(const name of Object.keys(original))ColumnarData.prototype[name]=original[name];}
+ for(const kind of ['scatter','bar','bubble']){
+  const actual=buildScene({...cfg(kind,data),hitTesting:true}),expected=buildScene({...cfg(kind,oracle),hitTesting:true});
+  assert.deepEqual(actual,expected);
+ }
+});
+test('long contiguous runs use the block visitor while sampling and small runs keep their original semantics',()=>{
+ const n=2051,b=segmented(n);
+ b.appendMany(columns(Array.from({length:n},(_,i)=>({x:i,y:i%101,size:1}))));
+ b.appendMany(columns(Array.from({length:1000},(_,i)=>({x:n+i,y:i%101,size:1}))));
+ const data=b.snapshot(),oracle=[...data];
+ for(const kind of ['line','area'])for(const orientation of ['vertical','horizontal']){
+  const cfg=input=>({width:600,height:400,xAxis:{domain:[0,4000]},yAxis:{domain:[0,100]},orientation,hitTesting:false,series:[{id:'a',kind,data:input}]});
+  const oldX=ColumnarData.prototype.xAt,oldY=ColumnarData.prototype.yAt;
+  let actual;
+  try{
+   ColumnarData.prototype.xAt=ColumnarData.prototype.yAt=()=>{throw Error('Unexpected per-row contour access');};
+   actual=buildScene(cfg(data));
+  }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
+  assert.deepEqual(actual,buildScene(cfg(oracle)));
+  const sampled=input=>({...cfg(input),series:[{...cfg(input).series[0],sampling:{algorithm:'lttb',maxPointsPerSegment:100}}]});
+  assert.deepEqual(buildScene(sampled(data)),buildScene(sampled(oracle)));
+ }
+});
+test('segmented Bubble scans preserve invalid-prefix summaries and underflow visibility boundaries',()=>{
+ const rows=Array.from({length:2051},(_,i)=>({x:i,y:i%17===0?null:i%31,size:i%17===0?-1:i%3===0?Number.MIN_VALUE:i%3===1?0:Number.MAX_VALUE}));
+ for(const invalid of [false,true]){
+  const values=rows.map((r,i)=>invalid&&i===1025?{...r,y:1,size:-1}:r);
+  const b=segmented(values.length);b.appendMany(columns(values));
+  const source=b.snapshot(),fresh=columns(values);
+  assert.deepEqual(columnarBubbleSizes(source),columnarBubbleSizes(fresh));
+  if(invalid){assert.throws(()=>columnarBubbleVisibility(source,Math.sqrt(Number.MAX_VALUE),1e-100),/nonnegative/);continue;}
+  for(const radius of [Number.MIN_VALUE,1e-100,1,1e100])
+   assert.deepEqual(columnarBubbleVisibility(source,Math.sqrt(Number.MAX_VALUE),radius),columnarBubbleVisibility(fresh,Math.sqrt(Number.MAX_VALUE),radius));
+ }
 });

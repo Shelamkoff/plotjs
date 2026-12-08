@@ -16,10 +16,50 @@ function physical(source:SegmentedColumns,index:number):number {
   const pos=source.start+index;
   return pos>=source.capacity?pos-source.capacity:pos;
 }
-export function segmentedValue(source:SegmentedColumns,index:number,column:keyof Columns):number|undefined {
+// Specialize the column load, rather than sharing a polymorphic dynamic
+// property access between all three scalar methods.
+export function segmentedX(source:SegmentedColumns,index:number):number|undefined {
   if(index<0||index>=source.length)return undefined;
   const pos=physical(source,index);
-  return source.blocks[pos>>>source.shift]![column][pos&source.mask];
+  return source.blocks[pos>>>source.shift]!.x[pos&source.mask];
+}
+export function segmentedY(source:SegmentedColumns,index:number):number|undefined {
+  if(index<0||index>=source.length)return undefined;
+  const pos=physical(source,index);
+  return source.blocks[pos>>>source.shift]!.y[pos&source.mask];
+}
+export function segmentedSize(source:SegmentedColumns,index:number):number|undefined {
+  if(index<0||index>=source.length)return undefined;
+  const pos=physical(source,index);
+  return source.blocks[pos>>>source.shift]!.size[pos&source.mask];
+}
+/** Scalar visitor over an already validated half-open logical interval.
+ * Missing Y rows are skipped; raw NaN size represents an absent size.
+ * Returning false stops at the current row. The arrays never escape. */
+export type VisibleRowVisitor=(index:number,x:number,y:number,size:number)=>void|boolean;
+export function visitSegmentedVisible(source:SegmentedColumns,start:number,end:number,visit:VisibleRowVisitor):void {
+  const {capacity,shift,mask,blocks}=source;
+  let index=start,pos=physical(source,start);
+  while(index<end){
+    const block=blocks[pos>>>shift]!,from=pos&mask;
+    const {x,y,size}=block,count=Math.min(end-index,y.length-from);
+    for(let i=from,limit=from+count;i<limit;i++,index++){
+      const value=y[i]!;
+      if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;
+    }
+    pos+=count;
+    if(pos===capacity)pos=0;
+  }
+}
+export function countSegmentedVisible(source:SegmentedColumns):number {
+  let count=0;
+  // Counting is insensitive to FIFO order. Each initialized physical
+  // block contributes exactly once even when the logical window wraps.
+  for(const block of source.blocks){
+    const y=block.y;
+    for(let i=0;i<y.length;i++)if(!Number.isNaN(y[i]!))count++;
+  }
+  return count;
 }
 /** The ring owns all writes to the mutable columns. Cache entries are
  * invalidated only after a successful write. Published directories are

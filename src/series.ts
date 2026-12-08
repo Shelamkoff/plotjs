@@ -1,7 +1,7 @@
 import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
-import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns} from './data.js';
+import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns,visitSegmentedRows} from './data.js';
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
@@ -83,7 +83,8 @@ export function nonNullIndices(series:SeriesSpec,context:SeriesContext,count?:nu
   if(data instanceof ColumnarData){
     const indices=new Uint32Array(count??countNonNull(data));
     let out=0;
-    for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)indices[out++]=i;
+    if(!visitSegmentedRows(data,0,data.length,row=>{indices[out++]=row;}))
+      for(let i=0;i<data.length;i++)if(data.yAt(i)!==null)indices[out++]=i;
     return {pointIndices:indices};
   }
   const indices:number[]=[];
@@ -93,6 +94,15 @@ export function nonNullIndices(series:SeriesSpec,context:SeriesContext,count?:nu
 function project(data: SeriesData, start: number, end: number, context: SeriesContext, indices?:Uint32Array): Float64Array {
   const count=indices?.length??end-start;
   const coordinates = new Float64Array(count*2);
+  if(indices===undefined&&count>=64&&data instanceof ColumnarData){
+    let out=0;
+    if(visitSegmentedRows(data,start,end,(_row,x,y)=>{
+      coordinates[out++]=context.x.map(x);coordinates[out++]=context.y.map(y);
+    })){
+      if(out!==coordinates.length)throw new Error('Invalid segmented contour run');
+      return coordinates;
+    }
+  }
   for (let j=0;j<count;j++) {
     const i=indices?indices[j]!:start+j;
     coordinates[j*2] = context.x.map(xAt(data,i));
@@ -205,7 +215,9 @@ function buildBubbleMark(series:SeriesSpec,context:SeriesContext,domain:number,c
   }
   const data=series.data;
   if(data instanceof ColumnarData){
-    for(let index=0;index<data.length;index++){
+    if(!visitSegmentedRows(data,0,data.length,(index,x,y,size)=>{
+      if(size>skipThrough)append(index,x,y,size);
+    }))for(let index=0;index<data.length;index++){
       const y=data.yAt(index)!;
       if(y===null)continue;
       const size=data.sizeAt(index)!;
@@ -249,7 +261,11 @@ function buildScatterMark(series:SeriesSpec,context:SeriesContext,count:number,s
   const indices=data instanceof ColumnarData&&context.hitTesting&&!select?new Uint32Array(count):undefined;
   let index=0;
   if(data instanceof ColumnarData){
-    for(let row=0;row<data.length;row++){
+    if(!visitSegmentedRows(data,0,data.length,(row,x,y)=>{
+      if(indices)indices[index/2]=row;
+      select?.(row);
+      coordinates[index++]=context.x.map(x);coordinates[index++]=context.y.map(y);
+    }))for(let row=0;row<data.length;row++){
       const y=data.yAt(row)!;
       if(y===null)continue;
       if(indices)indices[index/2]=row;
@@ -339,7 +355,11 @@ function buildBarMark(series:SeriesSpec,context:SeriesContext,count:number,selec
     i+=4;
   }
   if(data instanceof ColumnarData){
-    for(let row=0;row<data.length;row++){
+    if(!visitSegmentedRows(data,0,data.length,(row,x,y)=>{
+      if(indices)indices[i/4]=row;
+      select?.(row);
+      append(x,y);
+    }))for(let row=0;row<data.length;row++){
       const y=data.yAt(row)!;
       if(y===null)continue;
       if(indices)indices[i/4]=row;

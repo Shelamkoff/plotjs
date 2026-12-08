@@ -1483,6 +1483,41 @@ const mutants=[
     "tests": ["ring-segments.test.mjs"]
   },
   {
+    "id": "ring-segment-visit-gap",
+    "path": "src/ring-segments.ts",
+    "before": "if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;",
+    "after": "if(visit(index,x[i]!,value,size[i]!)===false)return;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-visit-wrap",
+    "path": "src/ring-segments.ts",
+    "before": "if(pos===capacity)pos=0;",
+    "after": "if(pos===capacity)pos=1;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-visit-stop",
+    "path": "src/ring-segments.ts",
+    "before": "if(!Number.isNaN(value)&&visit(index,x[i]!,value,size[i]!)===false)return;",
+    "after": "if(!Number.isNaN(value))void visit(index,x[i]!,value,size[i]!);",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-count-missing",
+    "path": "src/ring-segments.ts",
+    "before": "for(let i=0;i<y.length;i++)if(!Number.isNaN(y[i]!))count++;",
+    "after": "for(let i=0;i<y.length;i++)count++;",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
+    "id": "ring-segment-visit-admission",
+    "path": "src/data.ts",
+    "before": "if(segments===undefined)return false;\n  if(!Number.isSafeInteger(start)",
+    "after": "if(segments===undefined||Boolean(1))return false;\n  if(!Number.isSafeInteger(start)",
+    "tests": ["ring-segments.test.mjs"]
+  },
+  {
     "id": "lttb-linear-form-anchor",
     "path": "src/affine-fallback.ts",
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",

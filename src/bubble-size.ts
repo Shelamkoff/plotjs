@@ -1,4 +1,5 @@
 import type {ColumnarData} from './data.js';
+import {visitSegmentedRows} from './data.js';
 import {isRingSnapshot,snapshotOverlap} from './ring-buffer.js';
 
 export interface BubbleSizeSummary {
@@ -26,6 +27,10 @@ export function validBubbleSize(size:number|undefined):size is number {
 function scan(data:ColumnarData,start:number,end:number):BubbleSizeSummary {
   let max=0,minPositive=Infinity,count=0,invalid=false;
   // Preserve the maximum of the valid prefix before the first invalid row.
+  if(visitSegmentedRows(data,start,end,(_row,_x,_y,size)=>{
+    if(!validBubbleSize(size)){invalid=true;return false;}
+    if(size>0){if(size>max)max=size;if(size<minPositive)minPositive=size;count++;}
+  }))return Object.freeze({max,minPositive,count,invalid});
   for(let i=start;i<end;i++){
     if(data.yAt(i)===null)continue;
     const size=data.sizeAt(i);
@@ -113,6 +118,12 @@ export function columnarBubbleVisibility(data:ColumnarData,rootDomain:number,rad
   }
   function scanVisible(start:number,end:number):number {
     let count=0;
+    if(visitSegmentedRows(data,start,end,(_row,_x,_y,size)=>{
+      if(size<=invisibleMax)return;
+      if(size>=visibleMin){count++;return;}
+      if(bubbleRadius(size,rootDomain,radius)>0){visibleMin=size;count++;}
+      else invisibleMax=size;
+    }))return count;
     for(let i=start;i<end;i++){
       if(data.yAt(i)===null)continue;
       const size=data.sizeAt(i)!;
