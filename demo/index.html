@@ -8,22 +8,43 @@
 body { max-width: 760px; margin: 48px auto; padding: 0 20px; } h1 { font-size: 24px; font-weight: 600; }
 p { color: #b5c1ca; line-height: 1.5; }  .chart-frame > canvas, .chart-frame > svg { display: block; width: 100%; height: 100%; touch-action: none; } .chart-frame { position: relative; height: clamp(240px, 42vw, 340px); } .legend { margin: 8px 0 24px; } button { padding: 8px 16px; font: inherit; margin: 12px 0; }
 #source-panel { overflow-x: auto; } #source-panel table { border-collapse: collapse; } #source-panel th, #source-panel td { text-align: left; padding: 5px 8px; overflow-wrap: anywhere; } #source-panel input { width: 7em; }
+#chart-controls, #viewport-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#viewport-controls { margin-top: 8px; } #viewport-controls button, #chart-controls button { margin: 0; }
+button, select, input { min-height: 28px; max-width: 100%; box-sizing: border-box; }
+button { min-width: 28px; } button[aria-disabled="true"] { cursor: default; }
+:focus-visible { outline: 2px solid #9ed5ff; outline-offset: 3px; }
+#viewport-range { overflow-wrap: anywhere; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 400px) { body { margin: 24px auto; padding: 0 16px; } }
 </style>
 </head>
 <body>
+<main>
 <h1>PlotJS / Canvas / SVG alpha</h1>
 <p>Choose a series and compare the same scene in Canvas 2D and SVG. Example data are synthetic.</p>
-<h2>Canvas 2D</h2>
-<div class="chart-frame" id="canvas-frame"><canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas></div><div class="legend" id="canvas-legend"></div>
-<h2>SVG</h2>
-<div class="chart-frame" id="svg-frame"><svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg></div><div class="legend" id="svg-legend"></div>
+<div id="chart-controls" role="group" aria-label="Chart display">
 <label for="kind">Chart type </label><select id="kind"><option value="line">Line + scatter</option><option value="area">Area</option><option value="bar">Bar (categories)</option><option value="horizontal">Horizontal bars</option><option value="grouped">Grouped bars</option><option value="stacked">Signed stacks</option><option value="multi">Multiple value axes</option><option value="log">Log scale</option><option value="time">UTC time</option><option value="step">Step Line</option><option value="bubble">Bubble</option><option value="large-minmax">100k points / MinMax</option><option value="large-lttb">100k points / LTTB</option><option value="pie">Pie</option><option value="donut">Donut</option></select>
-<button id="theme">Switch theme</button> <button id="reset">Reset zoom</button>
+<button id="theme" type="button" aria-pressed="true">Dark chart theme</button>
+</div>
+<div id="viewport-controls" role="group" aria-label="Independent axis navigation">
+<button id="zoom-in" type="button">Zoom in</button>
+<button id="zoom-out" type="button">Zoom out</button>
+<button id="pan-back" type="button">Pan backward</button>
+<button id="pan-forward" type="button">Pan forward</button>
+<button id="reset" type="button">Reset zoom</button>
+</div>
+<p id="viewport-range"></p>
+<p id="viewport-status" role="status" aria-atomic="true" class="visually-hidden"></p>
+<h2>Canvas 2D</h2>
+<div class="chart-frame" id="canvas-frame"><canvas id="chart" role="img" aria-label="Synthetic chart rendered on Canvas"></canvas></div><div class="legend" id="canvas-legend" role="group" aria-label="Canvas series visibility"></div>
+<h2>SVG</h2>
+<div class="chart-frame" id="svg-frame"><svg id="vector" role="img" aria-label="Same synthetic chart rendered as SVG"></svg></div><div class="legend" id="svg-legend" role="group" aria-label="SVG series visibility"></div>
 <div id="datum-panel"></div>
-<details id="source-details"><summary>Full source data</summary><div id="source-panel"></div></details>
-<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. The large-series examples conservatively cull the X window before sampling and pick only retained original points. Zooming recomputes the visible selection. Use the Chart data panel to inspect hit targets with the keyboard. The black-and-white ring marks the selected observation in both views when its anchor is visible. The panel lists the current hit targets, not every source observation.</p>
+<details id="source-details"><summary>Full source data</summary><div id="source-panel" tabindex="0" role="region" aria-label="Source data table scroll area"></div></details>
+<p>Move the pointer over either chart to inspect original values. Scroll over the plot to zoom along the independent axis; drag to pan. The Zoom and Pan buttons offer the same operations without a pointer. Both views stay synchronized. Use Reset zoom to restore the full range. Click a legend item or use its keyboard button to toggle it; zoom resets on visibility changes. The large-series examples conservatively cull the X window before sampling and pick only retained original points. Zooming recomputes the visible selection. Use the Chart data panel to inspect hit targets with the keyboard. The black-and-white ring marks the selected observation in both views when its anchor is visible. The panel lists the current hit targets, not every source observation.</p>
+</main>
 <script type="module">
-import {ColumnarData, createSourceData, darkTheme, lightTheme} from '../dist/index.js';
+import {ColumnarData, createSourceData, darkTheme, lightTheme, zoomViewport, panViewport} from '../dist/index.js';
 import {createChart, createRadialChart} from '../dist/canvas.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mountSourceTable,attachViewportNavigation,observeChartSize} from '../dist/interaction.js';
@@ -50,6 +71,41 @@ const baseConfig=()=>({...size,hitTesting:true,hiddenIds,series:examples[select.
 const config=()=>{const spec=baseConfig();return viewport===undefined?spec:{...spec,xAxis:{...spec.xAxis,viewport}};};
 const svg=document.querySelector('#vector'),dpr={pixelRatio:Math.min(devicePixelRatio||1,2)};
 let chart,vector,radial,sourceTable,publishedSpec;
+const viewportRange=document.querySelector('#viewport-range'),viewportStatus=document.querySelector('#viewport-status'),themeButton=document.querySelector('#theme');
+const proposals={
+  'zoom-in':axis=>zoomViewport(axis,2),
+  'zoom-out':axis=>zoomViewport(axis,.5),
+  'pan-back':axis=>panViewport(axis,-.25),
+  'pan-forward':axis=>panViewport(axis,.25)
+};
+const sameBounds=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+function refreshControls(){
+  const axis=chart.getFrame().navigation?.x;
+  for(const [id,propose] of Object.entries(proposals)){
+    document.querySelector('#'+id).setAttribute('aria-disabled',String(!axis||sameBounds(propose(axis),axis.domain)));
+  }
+  document.querySelector('#reset').setAttribute('aria-disabled',String(!axis||viewport===undefined));
+  const number=value=>axis?.kind==='time'?new Date(value).toISOString():String(value);
+  viewportRange.textContent=axis?'Visible X range: '+axis.domain.map(number).join(' – '):'Viewport navigation is unavailable for radial charts.';
+  viewportStatus.textContent='';
+  themeButton.setAttribute('aria-pressed',String(dark));
+  const title=select.selectedOptions[0].textContent;
+  canvas.setAttribute('aria-label',title+' chart rendered on Canvas');
+  svg.setAttribute('aria-label',title+' chart rendered as SVG');
+}
+function navigate(id){
+  const axis=chart.getFrame().navigation?.x;
+  if(!axis)return;
+  if(id==='reset'){
+    if(viewport===undefined)return;
+    viewport=undefined;
+  }else{
+    const next=proposals[id](axis);
+    if(sameBounds(next,axis.domain))return;
+    viewport=sameBounds(next,axis.fullDomain)?undefined:next;
+  }
+  update();viewportStatus.textContent=viewportRange.textContent;
+}
 const sourceDetails=document.querySelector('#source-details');
 function publishSource(){
   if(!sourceDetails.open||!publishedSpec)return;
@@ -83,12 +139,12 @@ const update=()=>{
       size=nextSize;update();
     });
   }else{chart.update(next);vector.update(next);}
-  publishedSpec=next;publishSource();
+  publishedSpec=next;publishSource();refreshControls();
 };
 update();
 select.addEventListener('change',()=>{viewport=undefined;hiddenIds=[];update();});
-document.querySelector('#reset').addEventListener('click',()=>{viewport=undefined;update();});
-document.querySelector('#theme').addEventListener('click',()=>{dark=!dark;update();});
+for(const id of [...Object.keys(proposals),'reset'])document.querySelector('#'+id).addEventListener('click',()=>navigate(id));
+themeButton.addEventListener('click',()=>{dark=!dark;update();});
 </script>
 </body>
 </html>

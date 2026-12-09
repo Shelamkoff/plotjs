@@ -126,10 +126,10 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.3
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
-      - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --demo
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --a11y
 
   browser-retention:
     runs-on: ubuntu-24.04

@@ -1,0 +1,65 @@
+name: Interaction and accessibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/interaction-quality.yml'
+      - 'src/interaction.ts'
+      - 'src/navigation.ts'
+      - 'src/dom-lifecycle.ts'
+      - 'src/datum-navigator.ts'
+      - 'src/datum-highlight.ts'
+      - 'src/source-table.ts'
+      - 'tests/interaction.test.mjs'
+      - 'tests/navigation.test.mjs'
+      - 'tests/datum-navigator.test.mjs'
+      - 'tests/source-table.test.mjs'
+      - 'demo/index.html'
+      - 'scripts/browser-compat.mjs'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium,firefox,webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.3
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
+      - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --a11y
+  ownership:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node --test tests/interaction.test.mjs tests/navigation.test.mjs tests/datum-navigator.test.mjs tests/source-table.test.mjs
+      - run: node --expose-gc scripts/binding-release-probe.mjs
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- dom-install-rollback dom-install-destroyed dom-subscribe-destroyed

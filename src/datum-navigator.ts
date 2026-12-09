@@ -142,10 +142,14 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     set(nodes.buttons.next,'aria-disabled',String(atEnd));set(nodes.buttons.last,'aria-disabled',String(atEnd));set(nodes.buttons.go,'aria-disabled',String(next===undefined));
     nodes.input.max=String(n);nodes.input.readOnly=next===undefined;set(nodes.input,'aria-disabled',String(next===undefined));
     // Preserve a draft typed into the jump input across automatic frames.
-    if(announce||next===undefined||index===undefined||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=next===undefined?'':String(next+1);
-    // Streaming updates must not generate a live-region announcement
-    // for every new frame. Announce only a deliberate navigation action.
-    text(nodes.status,announce?[position,...fields.flatMap(key=>values[key]===undefined?[]:[labels[key]+': '+values[key]])].join('. '):'');
+    const preserveDraft=!announce&&next!==undefined&&index!==undefined&&nodes.input.ownerDocument.activeElement===nodes.input;
+    if(!preserveDraft)nodes.input.value=next===undefined?'':String(next+1);
+    const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&nodes.input.getAttribute('aria-invalid')==='true'&&
+      (!Number.isSafeInteger(draft)||draft<1||draft>n);
+    set(nodes.input,'aria-invalid',String(invalid));
+    // Keep an existing invalid-draft error without rewriting its live
+    // text on every frame. Otherwise announce deliberate actions only.
+    text(nodes.status,announce?[position,...fields.flatMap(key=>values[key]===undefined?[]:[labels[key]+': '+values[key]])].join('. '):invalid?labels.invalid:'');
     if(owner!==owned||revision!==token)return;
     index=next;count=n;
     selection=next!==undefined&&hit?Object.freeze({index:next,count:n,frame,hit}):undefined;
@@ -181,7 +185,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     if(action==='go'){
       if(count===0)return;
       const requested=owner.nodes.input.valueAsNumber-1;
-      if(!Number.isSafeInteger(requested)||requested<0||requested>=count){text(owner.nodes.status,owner.labels.invalid);return;}
+      if(!Number.isSafeInteger(requested)||requested<0||requested>=count){set(owner.nodes.input,'aria-invalid','true');text(owner.nodes.status,owner.labels.invalid);return;}
       show(requested,true,true);return;
     }
     if(index===undefined)return;
@@ -227,6 +231,11 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     subscribe('update',refresh);subscribe('destroy',destroy);
     for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',actionListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
+    listen(nodes.input,'input',()=>{
+      if(owner===owned&&nodes.input.getAttribute('aria-invalid')==='true'){
+        set(nodes.input,'aria-invalid','false');text(nodes.status,'');
+      }
+    });
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum navigator initialization and cleanup failed');}throw error;}

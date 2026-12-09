@@ -132,3 +132,19 @@ test('invalid replacement metadata cannot change committed table or reader',()=>
  assert.throws(()=>table.update(nested),/busy/);assert.deepEqual(values(panel),before);
  table.goToPage(2);assert.equal(values(panel)[0][4],'6');table.destroy();
 });
+
+
+test('invalid source page exposes accessible error state until the draft changes or becomes valid',()=>{
+ const root=fixture(),table=mountSourceTable(source(7),root,{pageSize:3}),panel=role(root,'source-table'),input=role(panel,'source-jump');
+ const status=find(panel,'role','status');
+ assert.equal(input.getAttribute('aria-invalid'),'false');
+ input.focus();input.value='4';action(panel,'go').fire('click');
+ assert.equal(input.getAttribute('aria-invalid'),'true');assert.match(status.textContent,/whole page number/);
+ table.update(source(9));assert.equal(input.value,'4');assert.equal(input.getAttribute('aria-invalid'),'true');
+ table.update(source(12));assert.equal(input.value,'4');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
+ panel.fire('keydown',{target:input,key:'Enter'});assert.equal(table.getPage(),3);
+ input.value='0';action(panel,'go').fire('click');assert.equal(input.getAttribute('aria-invalid'),'true');
+ input.value='2';input.fire('input');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
+ panel.fire('keydown',{target:input,key:'Enter'});assert.equal(table.getPage(),1);
+ table.update(source(0));assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(input.value,'');table.destroy();
+});

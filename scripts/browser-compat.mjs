@@ -3,10 +3,11 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {dirname,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const name=process.argv[2]??'chromium',demo=process.argv[3]==='--demo';
-if(!['chromium','firefox','webkit'].includes(name)||process.argv.length>4||(process.argv[3]!==undefined&&!demo))throw Error('Usage: browser-compat.mjs [chromium|firefox|webkit] [--demo]');
+const name=process.argv[2]??'chromium',accessibility=process.argv[3]==='--a11y',demo=process.argv[3]==='--demo'||accessibility;
+if(!['chromium','firefox','webkit'].includes(name)||process.argv.length>4||(process.argv[3]!==undefined&&!demo))throw Error('Usage: browser-compat.mjs [chromium|firefox|webkit] [--demo|--a11y]');
 const playwright=await import('playwright');
 const server=createServer(async(req,res)=>{
  try{
@@ -104,6 +105,34 @@ try{
    assert.equal(restored.canvasLabels[0].pressed,'true',kind+' restored toggle');
    assert.deepEqual(restored.canvasLabels,restored.svgLabels);
    assert.equal(restored.markup,s.markup,kind+' geometry restoration');
+   // The native controls must be reachable and usable without a pointer.
+   const zoom=page.locator('#zoom-in'),out=page.locator('#zoom-out'),reset=page.locator('#reset');
+   const range=page.locator('#viewport-range'),beforeRange=await range.textContent();
+   if(s.axes){
+    assert.equal(await zoom.getAttribute('aria-disabled'),'false');
+    await zoom.focus();await page.keyboard.press('Enter');await settled();
+    const zoomed=await range.textContent();assert.notEqual(zoomed,beforeRange,kind+' keyboard zoom');
+    assert.equal(await zoom.evaluate(n=>n===document.activeElement),true);
+    assert.equal(await page.locator('#viewport-status').textContent(),zoomed);
+    const pan=page.locator('#pan-forward');
+    assert.equal(await pan.getAttribute('aria-disabled'),'false');
+    await pan.focus();await page.keyboard.press('Space');await settled();
+    assert.notEqual(await range.textContent(),zoomed,kind+' keyboard pan');
+    await reset.focus();await page.keyboard.press('Enter');await settled();
+    assert.equal(await range.textContent(),beforeRange,kind+' keyboard reset');
+    assert.equal((await page.evaluate(state)).markup,s.markup,kind+' exact reset');
+    assert.equal(await out.getAttribute('aria-disabled'),'true');
+   }else{
+    for(const id of ['zoom-in','zoom-out','pan-back','pan-forward','reset']){
+     const button=page.locator('#'+id);assert.equal(await button.getAttribute('aria-disabled'),'true');
+     await button.focus();await page.keyboard.press('Enter');
+    }
+    assert.equal((await page.evaluate(state)).markup,s.markup,kind+' disabled radial navigation');
+   }
+   await jump.fill('0');await jump.press('Enter');
+   assert.equal(await jump.getAttribute('aria-invalid'),'true');
+   assert.match(await panel.getByRole('status').textContent(),/whole number/);
+   await jump.fill('1');await jump.press('Enter');assert.equal(await jump.getAttribute('aria-invalid'),'false');
   }
   const sourceExpected={line:12,area:7,bar:7,horizontal:7,grouped:14,stacked:21,multi:14,log:4,time:7,step:7,bubble:5,'large-minmax':100000,'large-lttb':100000,pie:4,donut:4};
   await page.locator('#source-details summary').click();
@@ -156,7 +185,27 @@ try{
   assert.equal(resized.canvasHeight,Math.round(resized.height));
   assert.equal(resized.overlays,2);
   assert.deepEqual(errors,[]);
-  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,visualHighlightCycles:options.length,sourceTableCycles:options.length,zoom:true,reset:true,theme:true,resize:true,errors,exact:true}));
+  if(accessibility){
+   const require=createRequire(import.meta.url);
+   await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
+   const scans=[];
+   for(const [width,kind] of [[1280,'line'],[1280,'multi'],[1280,'large-lttb'],[540,'pie'],[320,'line'],[320,'multi'],[320,'donut']]){
+    await page.setViewportSize({width,height:900});
+    await page.selectOption('#kind',kind);await settled();
+    if(!(await page.locator('#source-details').evaluate(n=>n.open)))await page.locator('#source-details summary').click();
+    await sourcePanel.waitFor({state:'visible'});await settled();
+    const result=await page.evaluate(async()=>{
+     const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+     return {violations:r.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)})),
+      incomplete:r.incomplete.map(v=>v.id),horizontalOverflow:document.documentElement.scrollWidth>innerWidth};
+    });
+    scans.push({width,kind,...result});console.log('PLOTJS_A11Y '+JSON.stringify(scans.at(-1)));
+   }
+   assert.deepEqual(scans.flatMap(x=>x.violations),[],'Automated accessibility violations');
+   assert.ok(scans.every(x=>!x.horizontalOverflow),'Unexpected page horizontal overflow');
+   assert.deepEqual(errors,[]);
+  }
+  console.log('PLOTJS_DEMO '+JSON.stringify({browser:name,version:browser.version(),chartChoices:options.length,legendCycles:options.length,keyboardDatumCycles:options.length,keyboardViewportCycles:options.length,visualHighlightCycles:options.length,sourceTableCycles:options.length,zoom:true,reset:true,theme:true,resize:true,accessibility,errors,exact:true}));
  }else{
   await page.goto(url+'/tests/browser.html',{waitUntil:'load',timeout:120000});
   await page.waitForFunction(()=>['pass','fail'].includes(document.body.dataset.status),{},{timeout:120000});

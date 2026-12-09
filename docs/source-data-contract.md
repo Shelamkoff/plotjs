@@ -27,3 +27,5 @@ Both consumers capture the structural adapter's coordinate system, length and re
 ## Reproduction and verification
 
 The independent CSV oracle streams 1,000,001 Cartesian records to disk, then verifies them with Python's strict CSV reader and binary64 bit comparisons, plus radial protected/raw controls. Run the manually dispatched Extended quality workflow or the two scripts documented in [verification](verification.md). The browser demo checks all chart modes, hidden rows, schema switching, last-page entry for a 100,000-row source and zoom-independent source counts in pinned Chromium, Firefox and WebKit. These checks do not constitute a manual screen reader review or a guarantee of CSV formula safety in arbitrary importers.
+
+An invalid submitted page draft exposes `aria-invalid="true"` alongside the existing status message. Draft editing, valid navigation, becoming valid under a source update, or empty-state reset clears it. Automatic publication preserves the error of a still-invalid focused draft without rewriting its status text on every update.

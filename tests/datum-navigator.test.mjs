@@ -209,3 +209,20 @@ test('highlight setup and terminal cleanup detach subscriptions even after host 
  for(const callback of callbacks)callback({});
  binding.destroy();nav.destroy();f.chart.destroy();
 });
+
+
+test('invalid datum jump exposes its accessible error state and preserves only an invalid focused draft',()=>{
+ const f=engine(),root=fixture(),nav=mountDatumNavigator(f.chart,root);
+ const panel=role(root,'datum-navigator'),input=role(panel,'datum-jump'),status=role(panel,'datum-status');
+ assert.equal(input.getAttribute('aria-invalid'),'false');
+ input.focus();input.value='999';action(panel,'go').fire('click');
+ assert.equal(input.getAttribute('aria-invalid'),'true');assert.match(status.textContent,/whole number/);assert.equal(nav.getIndex(),0);
+ f.chart.update(cfg(rows.slice(0,10)));
+ assert.equal(input.value,'999');assert.equal(input.getAttribute('aria-invalid'),'true');assert.match(status.textContent,/whole number/);
+ input.value='5';input.fire('input');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
+ panel.fire('keydown',{target:input,key:'Enter'});assert.equal(nav.getIndex(),4);assert.equal(input.getAttribute('aria-invalid'),'false');
+ input.value='11';action(panel,'go').fire('click');assert.equal(input.getAttribute('aria-invalid'),'true');
+ f.chart.update(cfg(rows));assert.equal(input.value,'11');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
+ input.value='0';action(panel,'go').fire('click');f.chart.update(cfg([]));assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(input.value,'');
+ f.chart.destroy();
+});

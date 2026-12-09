@@ -116,8 +116,13 @@ function bind(owner:Owner|undefined):SourceTable {
         nodes.buttons[action].setAttribute('aria-disabled',String(disabled));
       }
       nodes.input.max=String(nextPages);nodes.input.readOnly=!nextPages;nodes.input.setAttribute('aria-disabled',String(!nextPages));
-      if(announce||!nextPages||!pages||nodes.input.ownerDocument.activeElement!==nodes.input)nodes.input.value=nextPages?String(nextPage+1):'';
-      nodes.status.textContent=announce?message:'';
+      const preserveDraft=!announce&&nextPages!==0&&pages!==0&&nodes.input.ownerDocument.activeElement===nodes.input;
+      if(!preserveDraft)nodes.input.value=nextPages?String(nextPage+1):'';
+      const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&nodes.input.getAttribute('aria-invalid')==='true'&&
+        (!Number.isSafeInteger(draft)||draft<1||draft>nextPages);
+      if(nodes.input.getAttribute('aria-invalid')!==String(invalid))nodes.input.setAttribute('aria-invalid',String(invalid));
+      const status=announce?message:invalid?labels.invalid:'';
+      if(nodes.status.textContent!==status)nodes.status.textContent=status;
       if(owner!==owned)return;
       owned.reader=reader;page=nextPage;pages=nextPages;
     }finally{busy=false;}
@@ -125,7 +130,11 @@ function bind(owner:Owner|undefined):SourceTable {
   function navigate(action:Action):void {
     const owned=owner;if(!owned||busy||!pages)return;
     const target=action==='first'?0:action==='previous'?Math.max(0,page-1):action==='next'?Math.min(pages-1,page+1):action==='last'?pages-1:owned.nodes.input.valueAsNumber-1;
-    if(!Number.isSafeInteger(target)||target<0||target>=pages){owned.nodes.status.textContent=owned.labels.invalid;return;}
+    if(!Number.isSafeInteger(target)||target<0||target>=pages){
+      owned.nodes.input.setAttribute('aria-invalid','true');
+      if(owned.nodes.status.textContent!==owned.labels.invalid)owned.nodes.status.textContent=owned.labels.invalid;
+      return;
+    }
     if(target!==page||action==='go')show(()=>owned.reader,target,true,true);
   }
   function keydown(event:Event):void {
@@ -151,6 +160,11 @@ function bind(owner:Owner|undefined):SourceTable {
     show(()=>owned.reader,0,false,false);
     for(const action of actions)listen(nodes.buttons[action],'click',clickListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
+    listen(nodes.input,'input',()=>{
+      if(owner===owned&&nodes.input.getAttribute('aria-invalid')==='true'){
+        nodes.input.setAttribute('aria-invalid','false');nodes.status.textContent='';
+      }
+    });
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Source table initialization and cleanup failed');}throw error;}
