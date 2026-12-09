@@ -81,19 +81,52 @@ for _ in range(300):
     scale=math.ldexp(1.,e)
     rows=[(scale*rng.uniform(-1,1),scale*rng.uniform(-1,1)) for i in range(n)]
     add(rows,rng.randrange(3,n),"matched-exponents")
+# Additional independent Fraction cases with long buckets spanning the
+# physical block and circular wrap; shorter cases alone cannot exercise
+# direct segmented traversal. Include gaps and extreme/constant axes.
+for kind in ["integer","collinear","wide-exponents","constant-x","gaps"]:
+    n=2051
+    rows=[]
+    for i in range(n):
+        if kind=="integer":
+            row=(i-1025,(i*17)%137-68)
+        elif kind=="collinear":
+            row=(i-1025,3*(i-1025)+7)
+        elif kind=="wide-exponents":
+            row=(finite(),finite())
+        elif kind=="constant-x":
+            row=(0.,(i*19)%37-18)
+        else:
+            row=(i,None if i%701<3 else (i*29)%97-48)
+        rows.append(row)
+    for budget in [3,7,19]:
+        add(rows,budget,"wrapped-"+kind)
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {sampleIndices,ColumnarData} from './dist/index.js';
+import {sampleIndices,ColumnarData,RingBuffer} from './dist/index.js';
 const cases=JSON.parse(readFileSync(0,'utf8')),groups={};
-let rows=0,picks=0;
+let rows=0,picks=0,storageChecks=0,wrappedChecks=0;
 for(const c of cases){
  const data=c.rows.map(([x,y])=>({x,y})),options={algorithm:'lttb',maxPointsPerSegment:c.budget};
  const columns=new ColumnarData({x:Float64Array.from(data,p=>p.x),y:Float64Array.from(data,p=>p.y??NaN)});
  assert.deepEqual([...sampleIndices(data,options)],c.expected,JSON.stringify(c));
  assert.deepEqual([...sampleIndices(columns,options)],c.expected,JSON.stringify(c));
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const ring=new RingBuffer(data.length,{snapshotStorage});
+  // Advance the physical write position before publishing the exact
+  // independent fixture. Check snapshot order before testing sampling.
+  const shift=Math.min(1009,data.length-1);
+  ring.appendMany(data.slice(0,shift));
+  ring.appendMany(columns);
+  const snapshot=ring.snapshot();
+  assert.deepEqual([...snapshot],data,'wrapped snapshot fixture');
+  assert.deepEqual([...sampleIndices(snapshot,options)],c.expected,c.group+' '+snapshotStorage+' '+JSON.stringify(c));
+  storageChecks++;
+  if(c.group.startsWith('wrapped-'))wrappedChecks++;
+ }
  rows+=data.length;picks+=c.expected.length;groups[c.group]=(groups[c.group]??0)+1;
 }
-console.log('PLOTJS_LTTB_ORACLE '+JSON.stringify({cases:cases.length,rows,picks,groups,exactSelection:true}));
+console.log('PLOTJS_LTTB_ORACLE '+JSON.stringify({cases:cases.length,rows,picks,groups,storageChecks,wrappedChecks,exactSelection:true}));
 """
 subprocess.run(["node","--input-type=module","-e",program],input=json.dumps(cases,allow_nan=False),text=True,cwd=root,check=True)

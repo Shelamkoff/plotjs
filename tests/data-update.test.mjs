@@ -5,16 +5,18 @@ const points=[{x:0,y:1},{x:1,y:null},{x:2,y:3}];
 const base={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'line',data:points},{id:'b',kind:'scatter',data:[{x:2,y:7}]}]};
 const noop={render(){},destroy(){}};
 test('replace only target data without changing caller arrays or unrelated series',()=>{
- const input=[{x:7,y:8}];const next=replaceSeriesData(base,'a',input);
+ const before=structuredClone(base),input=[{x:7,y:8}],expected=structuredClone(input);const next=replaceSeriesData(base,'a',input);
  assert.notEqual(next,base);assert.notEqual(next.series,base.series);assert.notEqual(next.series[0],base.series[0]);
- assert.equal(next.series[1],base.series[1]);assert.deepEqual(next.series[0].data,input);assert.notEqual(next.series[0].data,input);
+ assert.equal(next.series[1],base.series[1]);assert.deepEqual(next.series[0].data,expected);assert.notEqual(next.series[0].data,input);
  assert.equal(next.series[0].data[0],input[0]);input.push({x:8,y:9});assert.equal(next.series[0].data.length,1);
- assert.deepEqual(base.series[0].data,points);assert.ok(Object.isFrozen(next.series[0].data));assert.equal(buildScene(next).hitTargets[0].source.point.x,7);
+ assert.deepEqual(base,before);assert.deepEqual(next.series[0].data,expected);assert.ok(Object.isFrozen(next.series[0].data));assert.equal(buildScene(next).hitTargets[0].source.point.x,7);
 });
 test('append preserves order, null gaps and existing point objects, without modifying inputs',()=>{
- const appended=[{x:3,y:null},{x:2,y:5},{x:4,y:9}];const next=appendSeriesData(base,'a',appended);
- assert.deepEqual(next.series[0].data,[...points,...appended]);assert.equal(next.series[0].data[1],points[1]);assert.equal(next.series[1],base.series[1]);
- appended.pop();assert.equal(next.series[0].data.length,6);assert.equal(base.series[0].data.length,3);
+ const before=structuredClone(base),appended=[{x:3,y:null},{x:2,y:5},{x:4,y:9}],added=structuredClone(appended);
+ const expected=[...before.series[0].data,...added],next=appendSeriesData(base,'a',appended);
+ assert.deepEqual(next.series[0].data,expected);assert.equal(next.series[0].data[1],points[1]);assert.equal(next.series[1],base.series[1]);
+ assert.deepEqual(base,before);assert.deepEqual(appended,added);
+ appended.pop();assert.deepEqual(next.series[0].data,expected);assert.deepEqual(base,before);
  assert.equal(appendSeriesData(base,'a',[]),base);
 });
 test('rolling append keeps newest points by input order, including empty and zero limits',()=>{

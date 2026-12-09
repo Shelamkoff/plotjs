@@ -1,15 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildScene,ColumnarData,createHitIndex,SeriesRegistry,sampleIndices} from '../dist/index.js';
+import {buildScene,ColumnarData,RingBuffer,createHitIndex,SeriesRegistry,sampleIndices} from '../dist/index.js';
 const points=n=>Array.from({length:n},(_,x)=>({x,y:x%17-8}));
 const spec=(data,kind='line',extra={},series={})=>({width:500,height:300,hitTesting:true,xAxis:{domain:[0,999],viewport:[400,410]},series:[{id:'a',kind,data,viewportCulling:true,...series}],...extra});
 const picked=s=>s.hitTargets.map(t=>t.source.pointIndex);
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
-const pairs=m=>Array.from({length:m.coordinates.length/2},(_,i)=>[m.coordinates[i*2],m.coordinates[i*2+1]]);
+function storageVariants(rows){
+ const values=[['rows',rows],['columns',columns(rows)]];
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const ring=new RingBuffer(rows.length,{snapshotStorage});
+  // Write an unrelated prefix first so the final logical rows straddle
+  // a physical wrap; expected order comes from the original fixture.
+  ring.appendMany(Array.from({length:7},(_,i)=>({x:-i,y:1})));
+  ring.appendMany(rows);
+  const snapshot=ring.snapshot();assert.deepEqual([...snapshot],rows);
+  values.push([snapshotStorage,snapshot]);
+ }
+ return values;
+}
 
 test('culling retains a crossing window, guard vertices, source indices and full axes',()=>{
  const data=points(1000);
- for(const source of [data,columns(data)])for(const kind of ['line','area','step-line'])for(const orientation of ['vertical','horizontal']){
+ for(const [storage,source] of storageVariants(data))for(const kind of ['line','area','step-line'])for(const orientation of ['vertical','horizontal']){
   const options=spec(source,kind,{orientation}),full=buildScene(spec(source,kind,{orientation},{viewportCulling:false})),culled=buildScene(options);
   assert.deepEqual(culled.navigation,full.navigation);assert.deepEqual(culled.xTicks,full.xTicks);assert.deepEqual(culled.yTicks,full.yTicks);
   assert.deepEqual(picked(culled),Array.from({length:13},(_,i)=>399+i));
@@ -17,7 +29,20 @@ test('culling retains a crossing window, guard vertices, source indices and full
   assert.ok(retained.coordinates.length<original.coordinates.length/10);
   for(const t of culled.hitTargets)assert.deepEqual(t.source.point,data[t.source.pointIndex]);
   for(const i of [400,405,410]){const t=culled.hitTargets.find(t=>t.source.pointIndex===i);assert.equal(createHitIndex(culled).hitTest(t.geometry.x,t.geometry.y,0)?.source.pointIndex,i);}
-  assert.ok(original.coordinates.includes(retained.coordinates[0]));
+  // Verify the complete ordered contour, including artificial Step
+  // corners. A single scalar membership assertion accepted wrong Y
+  // coordinates, duplicated vertices and incorrectly shifted runs.
+  const stride=kind==='step-line'?4:2;
+  assert.deepEqual(retained.coordinates,original.coordinates.slice(399*stride,411*stride+2),storage+' '+kind+' '+orientation);
+  const expectedHits=full.hitTargets.slice(399,412);
+  assert.deepEqual(culled.hitTargets,expectedHits);
+  if(kind==='area'){
+   assert.equal(culled.marks.length,2);
+   const coords=[...retained.coordinates],domain=orientation==='horizontal'?1:0,value=1-domain;
+   const first=[0,0],last=[0,0],base=full.marks[0].coordinates[value];
+   first[domain]=coords[domain];first[value]=base;last[domain]=coords[coords.length-2+domain];last[value]=base;
+   assert.deepEqual([...culled.marks[0].coordinates],[...first,...coords,...last]);
+  }
  }
 });
 test('crossing with no visible sample is retained; disjoint gaps are not bridged',()=>{
@@ -67,21 +92,25 @@ test('far unrepresentable probes can be discarded but a crossing still requires 
  assert.throws(()=>buildScene(spec([{x:0,y:0},{x:Number.MAX_VALUE,y:1}],'line',{xAxis})),/Unrepresentable viewport projection/);
 });
 
-test('seeded windows match an independent full-geometry edge oracle across axis types',()=>{
+test('seeded windows match an independent edge-selection oracle over unculled geometry in every storage mode',()=>{
  let seed=0x5a26ab91;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
- for(let trial=0;trial<240;trial++){
-  const scale=['linear','log','time','category'][trial%4],orientation=Math.floor(trial/4)%2?'horizontal':'vertical';
-  const kind=['line','area','step-line'][trial%3],step=['before','after','middle'][Math.floor(trial/3)%3];
+ let checked=0;
+ const variants=[['line',undefined],['area',undefined],['step-line','before'],['step-line','after'],['step-line','middle']];
+ for(const scale of ['linear','log','time','category'])for(const orientation of ['vertical','horizontal'])for(const [kind,step] of variants)for(let trial=0;trial<6;trial++){
   const n=20+Math.floor(rnd()*60),rows=[];let x=0;
-  for(let i=0;i<n;i++){x+=Math.floor(rnd()*3);rows.push({x:scale==='log'?Math.exp(x/20):x,y:rnd()<.16?null:rnd()*20-10});}
+  const start=Math.floor(n*.2),end=Math.floor(n*.7);
+  for(let i=0;i<n;i++){
+   // Generate a valid nondegenerate viewport by construction. Retain
+   // duplicate X and gaps everywhere else; no discarded random cases.
+   const delta=Math.floor(rnd()*3);x+=i===end?Math.max(1,delta):delta;
+   rows.push({x:scale==='log'?Math.exp(x/20):x,y:rnd()<.16?null:rnd()*20-10});
+  }
   const last=rows.at(-1).x,first=rows[0].x;
   const categories=scale==='category'?Array.from({length:last+1},(_,i)=>String(i)):undefined;
-  if(first===last)continue;
-  const a=rows[Math.floor(n*.2)].x,b=rows[Math.floor(n*.7)].x;if(!(a<b))continue;
+  const a=rows[start].x,b=rows[end].x;assert.ok(first<last&&a<b);
   const axis=categories?{scale,categories,viewport:[a,b]}:{scale,domain:[first,last],viewport:[a,b]};
   const style={lineWidth:1+rnd()*24,radius:1+rnd()*12};
   const full=buildScene(spec(rows,kind,{orientation,xAxis:axis},{viewportCulling:false,style,step}));
-  const actual=buildScene(spec(trial%3?columns(rows):rows,kind,{orientation,xAxis:axis},{style,step}));
   const coord=orientation==='vertical'?'x':'y',lo=full.plot[coord],hi=lo+(orientation==='vertical'?full.plot.width:full.plot.height);
   const byIndex=new Map(full.hitTargets.map(t=>[t.source.pointIndex,t.geometry[coord]])),expected=new Set();
   // Independent oracle: every original edge whose x-span intersects the
@@ -95,10 +124,18 @@ test('seeded windows match an independent full-geometry edge oracle across axis 
   }
   // The conservative fast path may retain a complete run whose endpoints
   // are visible; for these ordered data the oracle is exactly equivalent.
-  assert.deepEqual(picked(actual),[...expected],`trial ${trial}, ${scale}, ${kind}`);
-  assert.deepEqual(actual.navigation,full.navigation);
-  for(const t of actual.hitTargets)assert.deepEqual(t.source.point,rows[t.source.pointIndex]);
+  const fullHits=full.hitTargets.filter(t=>expected.has(t.source.pointIndex));
+  for(const [storage,source] of storageVariants(rows)){
+   const actual=buildScene(spec(source,kind,{orientation,xAxis:axis},{style,step}));
+   const label=[trial,scale,orientation,kind,step,storage].join('/');
+   assert.deepEqual(picked(actual),[...expected],label);
+   assert.deepEqual(actual.navigation,full.navigation,label);
+   assert.deepEqual(actual.hitTargets,fullHits,label);
+   for(const t of actual.hitTargets)assert.deepEqual(t.source.point,rows[t.source.pointIndex],label);
+   checked++;
+  }
  }
+ assert.equal(checked,960);
 });
 
 
