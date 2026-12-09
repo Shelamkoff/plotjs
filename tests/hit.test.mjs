@@ -35,12 +35,18 @@ test('radial ring hole, original value and empty slices',()=>{
 test('disabled, invalid queries, detached immutable snapshot and update atomicity',()=>{
  const s=buildScene({...config([]),hitTesting:false});assert.equal(s.hitTargets,undefined);assert.throws(()=>createHitIndex(s));
  const data=[{x:1,y:2}];const spec=config([{id:'s',kind:'scatter',data}]);
- let fail=false; const c=createChartEngine(spec,{render(){if(fail)throw Error('fail')},destroy(){}});
+ let fail=false,renders=0;const renderFailure=Error('fail');
+ const c=createChartEngine(spec,{render(){renders++;if(fail)throw renderFailure;},destroy(){}});
  const scene=c.getScene(),x=scene.xScale.map(1),y=scene.yScale.map(2);
  data[0].y=5;const a=c.hitTest(x,y,0);assert.equal(a.source.point.y,2);assert.ok(Object.isFrozen(a.source.point));
  assert.throws(()=>c.hitTest(NaN,y));assert.throws(()=>c.hitTest(x,y,-1));assert.equal(c.hitTest(-1,-1,1000),undefined);
- fail=true;assert.throws(()=>c.update(spec));assert.deepEqual(c.hitTest(x,y,0),a);
- fail=false;c.update({...spec,hitTesting:false});assert.throws(()=>c.hitTest(x,y));c.destroy();assert.throws(()=>c.hitTest(x,y));
+ const frame=c.getFrame();
+ fail=true;assert.throws(()=>c.update(spec),error=>error===renderFailure);
+ assert.equal(renders,2);assert.equal(c.getFrame(),frame);assert.deepEqual(c.hitTest(x,y,0),a);
+ fail=false;c.update(spec);assert.equal(renders,3);
+ const updated=c.getScene(),updatedHit=c.hitTest(updated.xScale.map(1),updated.yScale.map(5),0);
+ assert.equal(updatedHit.source.point.y,5);
+ c.update({...spec,hitTesting:false});assert.throws(()=>c.hitTest(x,y));c.destroy();assert.throws(()=>c.hitTest(x,y));
 });
 test('custom series explicit mapping only, synthetic vertices ignored',()=>{
  const registry=createRegistry().register('custom',{build(s,c){return [{type:'polyline',coordinates:new Float64Array([c.x.map(0),c.y.map(0),c.x.map(1),c.y.map(1)]),lineWidth:1,color:'red',pointIndices:new Uint32Array([NO_POINT,1])}]}});
