@@ -4,6 +4,31 @@ import {RowMask} from '../dist/row-mask.js';
 import {BubbleHitRange,bubbleHits} from '../dist/hit-storage.js';
 import {ColumnarData,RingBuffer,createRegistry,buildScene,createHitIndex,createChartEngine} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
+
+/** Synchronous, isolated test-only probe of Uint32Array construction and
+ * standard TypedArray species creation. Count new owned backing stores,
+ * not subarray/view objects. This is not a process-wide memory profiler. */
+function traceUint32Allocations(fn){
+ const native=globalThis.Uint32Array;
+ const descriptor=Object.getOwnPropertyDescriptor(native,Symbol.species);
+ const allocations=[];
+ const proxy=new Proxy(native,{construct(target,args,newTarget){
+  const value=Reflect.construct(target,args,newTarget===proxy?target:newTarget);
+  if(!(args[0] instanceof ArrayBuffer)&&!(args[0] instanceof SharedArrayBuffer))allocations.push(value.length);
+  return value;
+ }});
+ try{
+  // Native instances created before instrumentation resolve their
+  // constructor's species, not the current global constructor.
+  Object.defineProperty(native,Symbol.species,{configurable:true,get(){return this===native||this===proxy?proxy:this;}});
+  globalThis.Uint32Array=proxy;
+  return {value:fn(),allocations};
+ }finally{
+  globalThis.Uint32Array=native;
+  if(descriptor)Object.defineProperty(native,Symbol.species,descriptor);else delete native[Symbol.species];
+ }
+}
+
 function check(mask,rows,length){
  assert.equal(mask.sourceLength,length);assert.equal(mask.count,rows.length);
  assert.equal(mask.byteLength,4*(Math.ceil(length/32)+Math.ceil(Math.ceil(length/32)/8)+1));
@@ -45,21 +70,42 @@ test('native bubble compact range stores one bit per row and preserves every pub
  const small=new ColumnarData({x:Float64Array.of(1,2),y:Float64Array.of(1,NaN)});
  assert.throws(()=>bubbleHits(small,'a',{type:'circles',coordinates:Float64Array.of(1,2,3),color:'red'},Uint32Array.of(1)),/non-null point/);
 });
-test('incremental Bubble does not allocate or scan full per-point mappings',()=>{
+test('incremental Bubble bounds observed Uint32 storage and preserves every selected source row',()=>{
  const n=3000,row=i=>({x:i%100,y:i%97===96?null:i%100,size:i%31}),ring=new RingBuffer(n);
- ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+ let rows=Array.from({length:n},(_,i)=>row(i));ring.appendMany(rows);
  const spec=()=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind:'bubble',sizeDomainMax:30,data:ring.snapshot()}]});
  const registry=createRegistry();let build=buildCachedScene(spec(),registry);
  for(let t=0;t<40;t++){
   const old=build,prior=old.hits.slice(0,old.hits.length);
   assert.ok(prior instanceof BubbleHitRange);
-  ring.appendMany(Array.from({length:1+t%63},(_,i)=>row(n+t*63+i)));const cfg=spec();
-  const original=globalThis.Uint32Array,allocations=[];
-  globalThis.Uint32Array=new Proxy(original,{construct(target,args){const result=Reflect.construct(target,args,target);allocations.push(result.length);return result;}});
-  try{build=buildCachedScene(cfg,registry,old);}finally{globalThis.Uint32Array=original;}
+  const batch=Array.from({length:1+t%63},(_,i)=>row(n+t*63+i));ring.appendMany(batch);rows=rows.concat(batch).slice(-n);
+  const cfg=spec(),trace=traceUint32Allocations(()=>buildCachedScene(cfg,registry,old));build=trace.value;
   const range=build.hits.slice(0,build.hits.length);
   assert.ok(range instanceof BubbleHitRange);assert.notEqual(range.mask,prior.mask);
+  const allocations=trace.allocations;
+  assert.ok(allocations.length>0,'expected a newly allocated selection');
   assert.ok(allocations.every(size=>size<=Math.ceil(n/32)+1),JSON.stringify(allocations));
+  const expected=rows.flatMap((point,pointIndex)=>point.y!==null&&point.size>0?[{kind:'cartesian',seriesId:'a',pointIndex,point}]:[]);
+  assert.equal(range.length,expected.length);
+  for(let i=0;i<expected.length;i++)assert.deepEqual(range.at(i).source,expected[i]);
   assert.deepEqual(build.scene,buildScene(cfg));assert.deepEqual(old.scene.hitTargets,prior.length?Array.from({length:prior.length},(_,i)=>prior.at(i)):[]);
  }
+});
+
+test('uint32 probe observes native species copies as well as direct and static construction, not views',()=>{
+ const Native=Uint32Array,source=Uint32Array.of(1,2,3,4),saved=Object.getOwnPropertyDescriptor(Native,Symbol.species);
+ const {value,allocations}=traceUint32Allocations(()=>{
+  const result=[new Uint32Array(2),Uint32Array.from([1,2,3]),Uint32Array.of(1),source.slice(),source.map(v=>v*2),source.filter(v=>v>2),source.subarray(1),new Uint32Array(source.buffer)];
+  assert.equal(result[6].buffer,source.buffer);assert.equal(result[7].buffer,source.buffer);
+  return result;
+ });
+ assert.deepEqual(allocations,[2,3,1,4,4,2]);
+ assert.deepEqual([...value[3]],[1,2,3,4]);assert.deepEqual([...value[4]],[2,4,6,8]);
+ assert.equal(Uint32Array,Native);assert.deepEqual(Object.getOwnPropertyDescriptor(Native,Symbol.species),saved);
+});
+test('uint32 probe restores both instrumentation seams on failure and forwards the original error',()=>{
+ const Native=Uint32Array,saved=Object.getOwnPropertyDescriptor(Native,Symbol.species),error=Error('candidate rejected');
+ assert.throws(()=>traceUint32Allocations(()=>{new Uint32Array(1);throw error;}),e=>e===error);
+ assert.equal(Uint32Array,Native);assert.deepEqual(Object.getOwnPropertyDescriptor(Native,Symbol.species),saved);
+ assert.deepEqual(traceUint32Allocations(()=>Uint32Array.of(9)).allocations,[1]);
 });
