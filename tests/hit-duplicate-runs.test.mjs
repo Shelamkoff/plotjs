@@ -4,7 +4,7 @@ import {RingBuffer,ColumnarData,createRegistry,createHitIndex,buildScene,createC
 import {indexTargets,createCachedHitIndex,carryStreamGrids} from '../dist/hit.js';
 import {arrayHits} from '../dist/hit-storage.js';
 import {buildCachedScene} from '../dist/scene.js';
-import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,MIN_DUPLICATE_RUN,createDuplicateSkipper} from '../dist/hit-runs.js';
+import {DuplicateRunBuilder,duplicateSkip,resumeDuplicateRuns,createDuplicateSkipper} from '../dist/hit-runs.js';
 
 const plot={x:10,y:20,width:128,height:128};
 const target=(i,geometry)=>({source:{kind:'cartesian',seriesId:'a',pointIndex:i,point:{x:i,y:0}},geometry});
@@ -138,53 +138,58 @@ test('a short final run grows across many FIFO commits and retains exact tie pro
  grid.targets.geometryAt=function(i){reads++;return original.call(this,i);};
  try{const hit=index.hitTest(g.x+1,g.y,2);assert.equal(hit.source.pointIndex,n-1);assert.equal(hit.source.point.size,n+39);assert.ok(reads<=2);}finally{grid.targets.geometryAt=original;}
 });
-test('seeded resume metadata never groups different geometries or leaves stale ordinals',()=>{
+test('seeded resume metadata contains every qualifying interval and no stale ordinals',()=>{
  let seed=0xdea1;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
  for(let trial=0;trial<250;trial++){
   const g=i=>({kind:'point',x:i,y:i}),n=200,geometries=Array.from({length:n},(_,i)=>g(Math.floor(i/40)));
   let builder=new DuplicateRunBuilder();geometries.forEach((v,i)=>builder.add(i,v));const old=builder.finish(n);
+  assert.deepEqual(old,referencePointRuns(geometries,0));
   const base=Math.floor(rand()*n),next=geometries.slice(base),firstChanged=rand()<.5,lastChanged=rand()<.5;
   if(firstChanged)next[0]=g(-1);if(lastChanged)next[next.length-1]=g(-2);
   builder=resumeDuplicateRuns(old,base,next.length,firstChanged,lastChanged,next.at(-1));
   for(let i=0;i<40;i++){const value=rand()<.9?next.at(-1):g(i+10);builder.add(base+next.length,value);next.push(value);}
   const runs=builder.finish(base+next.length);
-  for(let i=0;i<runs.ranges.length;i+=2){
-   const start=runs.ranges[i],end=runs.ranges[i+1];assert.ok(start>=base&&end<=base+next.length&&end-start>=32);
-   for(let j=start;j<end;j++)assert.deepEqual(next[j-base],next[start-base]);
-   if(i)assert.ok(runs.ranges[i-1]<=start);
-  }
-  for(let i=runs.tailStart;i<base+next.length;i++)assert.deepEqual(next[i-base],next.at(-1));
+  assert.deepEqual(runs,referencePointRuns(next,base));
  }
 });
 
-function referenceResume(old,base,retained,firstChanged,lastChanged,last){
- const end=base+retained,lo=base+(firstChanged?1:0);
- const start=lastChanged||(firstChanged&&retained===1)?end-1:Math.max(lo,old.tailStart);
- const ranges=[];
- for(let i=0;i<old.ranges.length;i+=2){
-  const from=Math.max(lo,old.ranges[i]),to=Math.min(start,old.ranges[i+1]);
-  if(to-from>=MIN_DUPLICATE_RUN)ranges.push(from,to);
+// These fixtures have point geometry with x=y=label. Reconstruct runs
+// from the actual input labels, not from either production run builder
+// or its previous metadata. The contract threshold is 32.
+function referencePointRuns(points,base){
+ const ranges=[];let start=0;
+ for(let i=1;i<=points.length;i++){
+  if(i<points.length&&points[i].x===points[start].x)continue;
+  if(i-start>=32)ranges.push(base+start,base+i);
+  if(i===points.length)return {ranges,tailStart:base+start};
+  start=i;
  }
- return new DuplicateRunBuilder(ranges,start,last);
+ return {ranges,tailStart:base};
 }
-test('bulk duplicate resume exactly matches scalar clipping at both boundaries',()=>{
+function referenceSkip(ranges,id){
+ for(let i=0;i<ranges.length;i+=2)if(ranges[i]<=id&&id<ranges[i+1])return id-ranges[i];
+ return 0;
+}
+test('bulk duplicate resume exactly matches independent geometry runs at both boundaries',()=>{
  let seed=0x5ca92;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
  const g=i=>({kind:'point',x:i,y:i});
  for(let trial=0;trial<180;trial++){
   const widths=Array.from({length:64},(_,i)=>trial===0?32:trial===1?40:1+Math.floor(rand()*96));
   const length=widths.reduce((sum,n)=>sum+n,0),origin=trial%3===0?0x100000000-length:trial*7;
-  const builder=new DuplicateRunBuilder();let end=origin;
-  for(const [i,width] of widths.entries())for(let j=0;j<width;j++)builder.add(end++,g(i));
-  const old=builder.finish(end),saved=[...old.ranges];
+  const builder=new DuplicateRunBuilder(),points=[];let end=origin;
+  for(const [i,width] of widths.entries())for(let j=0;j<width;j++){const point=g(i);points.push(point);builder.add(end++,point);}
+  const old=builder.finish(end),saved=referencePointRuns(points,origin);assert.deepEqual(old,saved);
   const removals=[0,1,7,8,31,32,length-1,...Array.from({length:8},()=>Math.floor(rand()*length))];
   for(const removed of removals)for(const firstChanged of [false,true])for(const lastChanged of [false,true]){
    const last=lastChanged?g(-1):g(63),base=origin+removed,retained=end-base;
-   const expected=referenceResume(old,base,retained,firstChanged,lastChanged,last),actual=resumeDuplicateRuns(old,base,retained,firstChanged,lastChanged,last);
+   const actual=resumeDuplicateRuns(old,base,retained,firstChanged,lastChanged,last),expected=points.slice(removed);
+   if(firstChanged&&retained>1)expected[0]=g(-3);
+   expected[retained-1]=last;
    const tail=Math.min(40,0x100000000-end);
-   for(let j=0;j<tail;j++){const next=j<35?last:g(-2);expected.add(end+j,next);actual.add(end+j,next);}
-   assert.deepEqual(actual.finish(end+tail),expected.finish(end+tail));
+   for(let j=0;j<tail;j++){const next=j<35?last:g(-2);expected.push(next);actual.add(end+j,next);}
+   assert.deepEqual(actual.finish(end+tail),referencePointRuns(expected,base));
   }
-  assert.deepEqual(old.ranges,saved);
+  assert.deepEqual(old,saved);
  }
 });
 test('bulk duplicate resume skips expired prefix without reading every interval',()=>{
@@ -212,7 +217,7 @@ test('query-local duplicate cursor preserves half-open intervals, gaps and arbit
   const ranges=Object.freeze(values),skip=createDuplicateSkipper(ranges);
   const from=ranges[0]??0,end=ranges.at(-1)??0;
   const ids=[0,0xffffffff,0x100000000,...ranges.flatMap(v=>[v-1,v,v+1]),...Array.from({length:100},()=>Math.floor(from+rand()*(end-from+100)))];
-  for(const order of [ids,ids.toSorted((a,b)=>a-b),ids.toSorted((a,b)=>b-a)])for(const id of order)assert.equal(skip(id),duplicateSkip(ranges,id));
+  for(const order of [ids,ids.toSorted((a,b)=>a-b),ids.toSorted((a,b)=>b-a)])for(const id of order){const expected=referenceSkip(ranges,id);assert.equal(skip(id),expected);assert.equal(duplicateSkip(ranges,id),expected);}
  }
 });
 test('query-local duplicate cursor reuses both interval and gap bounds instead of searching each ordinal',()=>{
@@ -220,7 +225,7 @@ test('query-local duplicate cursor reuses both interval and gap bounds instead o
  let reads=0;
  const ranges=new Proxy(values,{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
  const skip=createDuplicateSkipper(ranges);
- for(let id=127999;id>=0;id--)assert.equal(skip(id),duplicateSkip(values,id));
+ for(let id=127999;id>=0;id--)assert.equal(skip(id),id%128<32?id%128:0);
  assert.ok(reads<30000,'expected interval and gap locality: '+reads);
  // Separate query cursors have independent mutable locality hints.
  const a=createDuplicateSkipper(values),b=createDuplicateSkipper(values);

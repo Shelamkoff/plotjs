@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"duplicate-rect-height","path":"src/hit-runs.ts","before":"&&Object.is(a.height,b.height)","after":"","tests":["hit-run-contract-witness.test.mjs"]},
+  {"id":"duplicate-sector-start","path":"src/hit-runs.ts","before":"&&Object.is(a.startAngle,b.startAngle)","after":"","tests":["hit-run-contract-witness.test.mjs"]},
+  {"id":"duplicate-sector-inner","path":"src/hit-runs.ts","before":"b.kind==='sector'&&Object.is(a.innerRadius,b.innerRadius)","after":"b.kind==='sector'","tests":["hit-run-contract-witness.test.mjs"]},
+  {"id":"duplicate-sector-outer","path":"src/hit-runs.ts","before":"&&Object.is(a.outerRadius,b.outerRadius)","after":"","tests":["hit-run-contract-witness.test.mjs"]},
+  {"id":"duplicate-resume-omit-interval","path":"src/hit-runs.ts","before":"retainedDuplicateRanges(old.ranges,lo,start),start,last","after":"retainedDuplicateRanges(old.ranges,lo,start).slice(2),start,last","tests":["hit-run-contract-witness.test.mjs"]},
   {"id":"public-hit-closed-rectangle-far-boundary","path":"src/hit.ts","before":"  if(g.kind==='point')return false;\n  const w=","after":"  if(g.kind==='rect'&&(x0===right||y0===bottom))return true;\n  if(g.kind==='point')return false;\n  const w=","tests":["clipped-hit-witness.test.mjs"]},
   {"id":"public-hit-partition-nearest","path":"src/hit.ts","before":"for(const grid of grids){const hit=grid.hitTest(x,y,best?.distance??tolerance);if(hit)best=hit;}","after":"for(const grid of grids){const hit=grid.hitTest(x,y,tolerance);if(hit)best=hit;}","tests":["clipped-hit-witness.test.mjs"]},
   {"id":"public-sector-signed-cardinal-projection","path":"src/affine-fallback.ts","before":"const dot=add(multiply(dx,du),multiply(dy,dv));","after":"let dot=add(multiply(dx,du),multiply(dy,dv));\n  if((u===0||v===0)&&dot.n<0n)dot=absDyadic(dot);","tests":["radial-cardinal-witness.test.mjs"]},
