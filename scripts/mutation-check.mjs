@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"dom-late-install-rollback-cause","path":"src/dom-lifecycle.ts","before":"throw new AggregateError([error,cleanup],message+'; rollback failed');","after":"throw error;","tests":["dom-initialization-witness.test.mjs"]},
+  {"id":"dom-late-subscription-cause","path":"src/dom-lifecycle.ts","before":"const off=subscribe();\n  if(!current()){off();throw new Error(message);}","after":"const off=subscribe();\n  if(!current()){try{off();}catch{}throw new Error(message);}","tests":["dom-initialization-witness.test.mjs"]},
+  {"id":"resize-late-observe-rollback-cause","path":"src/navigation.ts","before":"if(!current())try{observer.disconnect();}catch(cleanup){throw new AggregateError([error,cleanup],message+'; rollback failed');}","after":"if(!current())try{observer.disconnect();}catch(cleanup){throw error;}","tests":["dom-initialization-witness.test.mjs"]},
   {"id":"event-clear-first-bucket","path":"src/events.ts","before":"for(const bucket of this.#listeners.values()){","after":"for(const bucket of [...this.#listeners.values()].slice(0,1)){","tests":["event-release-witness.test.mjs"]},
   {"id":"event-clear-retains-remove","path":"src/events.ts","before":"for(const record of bucket){record.invoke=undefined;record.remove=undefined;}","after":"for(const record of bucket){record.invoke=undefined;}","tests":["event-release-witness.test.mjs"]},
   {"id":"public-scheduler-retain-superseded-factory","path":"src/frame-updater.ts","before":"ticket.invoke=()=>{\n      if(!owner||pending!==ticket)return;","after":"ticket.invoke=()=>{\n      if(payload.kind==='factory'&&typeof payload.factory!=='function')return;\n      if(!owner||pending!==ticket)return;","tests":["frame-release-witness.test.mjs"]},
