@@ -78,7 +78,7 @@ test('default tooltip shows original bubble value and radial text without Cartes
 test('partial attachment failure releases chart and DOM listeners',()=>{
  const c=chart(),target=new Target();const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);let adds=0,removes=0;
  target.addEventListener=(...a)=>{if(++adds===3)throw Error('attach');add(...a);};target.removeEventListener=(...a)=>{removes++;remove(...a);};
- assert.throws(()=>attachInteractions(c,target),/attach/);assert.equal(removes,2);c.update(spec);c.destroy();assert.equal(removes,2);
+ assert.throws(()=>attachInteractions(c,target),/attach/);assert.equal(removes,3);c.update(spec);c.destroy();assert.equal(removes,3);
 });
 test('destroy removes DOM listeners and overlay even when a leave listener throws',()=>{
  const c=chart(),target=new Target(),root=rootFixture();const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p});const s=c.getScene();target.fire('pointermove',{clientX:s.xScale.map(1),clientY:s.yScale.map(2)});
@@ -128,4 +128,39 @@ test('failed legend DOM replacement detaches unpublished click callbacks and lat
  list.replaceChildren=replace;c.update(spec);
  list.children[0].children[0].onclick();assert.equal(calls,1);
  binding.destroy();stale();before();assert.equal(calls,1);c.destroy();
+});
+
+
+test('interaction setup removes a listener installed before a host failure',()=>{
+ const c=chart(),target=new Target(),live=new Map();
+ const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);
+ target.addEventListener=(type,fn)=>{add(type,fn);live.set(type,fn);if(type==='pointercancel')throw Error('installed then failed');};
+ target.removeEventListener=(type,fn)=>{remove(type,fn);if(live.get(type)===fn)live.delete(type);};
+ assert.throws(()=>attachInteractions(c,target),/installed then failed/);assert.equal(live.size,0);
+ c.update(spec);c.destroy();assert.equal(live.size,0);
+});
+test('interaction setup rolls back after synchronous destruction during registration',()=>{
+ for(const throws of [false,true]){
+  const c=chart(),target=new Target(),live=new Map();
+  const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);
+  target.addEventListener=(type,fn)=>{
+   if(type==='pointerleave')c.destroy();
+   add(type,fn);live.set(type,fn);
+   if(type==='pointerleave'&&throws)throw Error('late host failure');
+  };
+  target.removeEventListener=(type,fn)=>{remove(type,fn);if(live.get(type)===fn)live.delete(type);};
+  assert.throws(()=>attachInteractions(c,target),/destroyed during initialization|late host failure/);
+  assert.equal(live.size,0);
+ }
+});
+test('interaction releases a subscription returned after synchronous destruction',()=>{
+ const c=chart(),target=new Target(),on=c.on;
+ let unsubscribed=0;
+ c.on=function(type,listener){
+  const off=on.call(this,type,listener);
+  if(type==='destroy')c.destroy();
+  return ()=>{unsubscribed++;off();};
+ };
+ assert.throws(()=>attachInteractions(c,target),/destroyed during initialization/);
+ assert.equal(unsubscribed,2);
 });

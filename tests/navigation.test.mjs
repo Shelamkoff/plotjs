@@ -276,3 +276,43 @@ test('pan preview reentrant update, capture loss, cancellation and nested input 
  for(const options of [{preparePanRange:null},{previewPanRange:null},{preparePanRange(){},previewPanRange(){}}])assert.throws(()=>attachViewportNavigation(chart,target,{...options,onChange(){}}),TypeError);
  assert.equal(target.listeners.size,0);chart.destroy();
 });
+
+
+test('viewport setup removes listeners when registration fails after installing or after destruction',()=>{
+ for(const mode of ['throw','destroy','destroy-throw']){
+  const chart=createChartEngine(base,renderer),target=new Target(),add=target.addEventListener.bind(target);
+  target.addEventListener=(type,fn,opts)=>{
+   if(type==='pointermove'&&mode.startsWith('destroy'))chart.destroy();
+   add(type,fn,opts);
+   if(type==='pointermove'&&mode.includes('throw'))throw Error('late host failure');
+  };
+  assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){}}),/late host failure|destroyed during initialization/);
+  assert.ok([...target.listeners.values()].every(list=>list.length===0));
+  chart.destroy();
+ }
+});
+test('viewport setup unsubscribes a destroy registration returned after synchronous destruction',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target(),on=chart.on;
+ let removed=0;
+ chart.on=function(type,listener){const off=on.call(this,type,listener);if(type==='destroy')chart.destroy();return ()=>{removed++;off();};};
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){}}),/destroyed during initialization/);
+ assert.equal(removed,2);assert.equal(target.listeners.size,0);
+});
+test('resize observation cannot attach after synchronous destruction or a late host error',()=>{
+ for(const throws of [false,true]){
+  const chart=createChartEngine(base,renderer);let observer,removed=0;
+  class Observer{
+   constructor(){observer=this;}
+   observe(element){chart.destroy();this.element=element;if(throws)throw Error('late observe failure');}
+   disconnect(){removed++;this.element=undefined;}
+  }
+  const element={ownerDocument:{defaultView:{ResizeObserver:Observer}}};
+  assert.throws(()=>observeChartSize(chart,element,()=>{}),/destroyed during initialization|late observe failure/);
+  assert.equal(observer.element,undefined);assert.equal(removed,2);
+ }
+ const chart=createChartEngine(base,renderer),on=chart.on;let disconnects=0,observes=0,unsubscribed=0;
+ class Observer{observe(){observes++;}disconnect(){disconnects++;}}
+ chart.on=function(type,listener){const off=on.call(this,type,listener);chart.destroy();return ()=>{unsubscribed++;off();};};
+ assert.throws(()=>observeChartSize(chart,{ownerDocument:{defaultView:{ResizeObserver:Observer}}},()=>{}),/destroyed during initialization/);
+ assert.equal(observes,0);assert.equal(disconnects,1);assert.equal(unsubscribed,1);
+});

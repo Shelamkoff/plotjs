@@ -2,6 +2,7 @@ import type {Chart,ChartFrame} from './engine.js';
 import type {ChartTarget,PointerMapper,Position} from './pointer.js';
 import type {Bounds} from './scales.js';
 import {mapClientPoint} from './pointer.js';
+import {installOwnedResource,subscribeOwned} from './dom-lifecycle.js';
 import {panViewport,solveViewportPan,solveViewportPinch,solveViewportZoom,zoomViewportAt} from './viewport.js';
 import type {ViewportPanResult,ViewportPinchResult,ViewportZoomResult} from './viewport.js';
 
@@ -265,12 +266,13 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     cleanups.unshift(()=>endGesture(owned.target));cleanupAll(cleanups,'Viewport binding cleanup failed');
   }
   function listen(type:string,listener:EventListener,opts?:AddEventListenerOptions):void {
-    const target=owner!.target;
-    target.addEventListener(type,listener,opts);cleanups.push(()=>target.removeEventListener(type,listener,opts));
+    const owned=owner!,target=owned.target;
+    installOwnedResource(cleanups,()=>owner===owned,()=>target.addEventListener(type,listener,opts),()=>target.removeEventListener(type,listener,opts),'Viewport binding destroyed during initialization');
   }
   try{
-    cleanups.push(owner!.chart.on('update',()=>{if(owner){revision++;if(!publishing)endGesture(owner.target);}}));
-    cleanups.push(owner!.chart.on('destroy',destroy));
+    const owned=owner!,current=()=>owner===owned,message='Viewport binding destroyed during initialization';
+    subscribeOwned(cleanups,current,()=>owned.chart.on('update',()=>{if(owner){revision++;if(!publishing)endGesture(owner.target);}}),message);
+    subscribeOwned(cleanups,current,()=>owned.chart.on('destroy',destroy),message);
     if(wheel)listen('wheel',onWheel,{passive:false});
     if(pan||pinch){listen('pointerdown',onDown);listen('pointermove',onMove);listen('pointerup',onUp);listen('pointercancel',onCancel);listen('lostpointercapture',onCancel);}
   }catch(error){rethrowSetup(error,destroy);}
@@ -300,8 +302,18 @@ function bindResize(owner:ResizeOwner|undefined):DomBinding {
     last=Object.freeze({width,height});owned.onResize(last);
   }
   try{
-    const observer=new owner!.Observer(resized);
-    cleanups.push(()=>observer.disconnect());cleanups.push(owner!.chart.on('destroy',destroy));observer.observe(owner!.element);
+    const owned=owner!,current=()=>owner===owned,message='Resize binding destroyed during initialization';
+    const observer=new owned.Observer(resized);
+    cleanups.push(()=>observer.disconnect());
+    subscribeOwned(cleanups,current,()=>owned.chart.on('destroy',destroy),message);
+    // Disconnect was registered above even if subscription fails.
+    // Reentrant destruction during observe may precede host registration.
+    try{observer.observe(owned.element);}
+    catch(error){
+      if(!current())try{observer.disconnect();}catch(cleanup){throw new AggregateError([error,cleanup],message+'; rollback failed');}
+      throw error;
+    }
+    if(!current()){observer.disconnect();throw new Error(message);}
   }catch(error){rethrowSetup(error,destroy);}
   return Object.freeze({destroy});
 }

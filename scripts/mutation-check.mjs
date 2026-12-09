@@ -7,6 +7,9 @@ import {fileURLToPath} from 'node:url';
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"dom-install-rollback","path":"src/dom-lifecycle.ts","before":"cleanups.push(off);\n  try{install();}","after":"try{install();cleanups.push(off);}","tests":["interaction.test.mjs","navigation.test.mjs"]},
+  {"id":"dom-install-destroyed","path":"src/dom-lifecycle.ts","before":"if(!current()){off();throw new Error(message);}\n}\n/** A synchronous subscription","after":"if(!current())throw new Error(message);\n}\n/** A synchronous subscription","tests":["interaction.test.mjs","navigation.test.mjs"]},
+  {"id":"dom-subscribe-destroyed","path":"src/dom-lifecycle.ts","before":"const off=subscribe();\n  if(!current()){off();throw new Error(message);}","after":"const off=subscribe();\n  if(!current())throw new Error(message);","tests":["interaction.test.mjs","navigation.test.mjs"]},
   {
     "id": "kahan-correction",
     "path": "src/stack-totals.ts",

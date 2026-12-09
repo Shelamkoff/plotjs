@@ -1,6 +1,7 @@
 import type { Chart, ChartFrame } from './engine.js';
 import type { HitResult } from './hit.js';
 import { EventHub } from './events.js';
+import {installOwnedResource,subscribeOwned} from './dom-lifecycle.js';
 
 import {point,mapClientPoint} from './pointer.js';
 import type {ChartTarget,Position,PointerMapper} from './pointer.js';
@@ -68,11 +69,11 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
     throwErrors(errors,'Interaction cleanup failed');
   }
   try {
-    const {chart,target}=owner!;
-    cleanups.push(chart.on('update',()=>{if(owner)throwErrors(leave('update'),'Pointer leave listeners failed');}));
-    cleanups.push(chart.on('destroy',destroy));
+    const owned=owner!,{chart,target}=owned,current=()=>owner===owned,message='Interaction destroyed during initialization';
+    subscribeOwned(cleanups,current,()=>chart.on('update',()=>{if(owner)throwErrors(leave('update'),'Pointer leave listeners failed');}),message);
+    subscribeOwned(cleanups,current,()=>chart.on('destroy',destroy),message);
     for(const [type,listener] of [['pointermove',move],['pointerleave',exit],['pointercancel',exit],['click',select]] as const){
-      target.addEventListener(type,listener);cleanups.push(()=>target.removeEventListener(type,listener));
+      installOwnedResource(cleanups,current,()=>target.addEventListener(type,listener),()=>target.removeEventListener(type,listener),message);
     }
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Interaction initialization and cleanup failed');}throw error;}
   return Object.freeze({on<K extends keyof InteractionEvents>(type:K,listener:(event:InteractionEvents[K])=>void):()=>void {
