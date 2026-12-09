@@ -128,5 +128,6 @@
   "public-column-copy-view-offset public-point-at-row-index public-column-missing-y-size-validation",
   "public-ring-append-busy public-ring-cold-snapshot-during-validation",
   "ring-position-count-kept ring-position-same-publication ring-position-empty-overlap",
-  "public-scheduler-early-handle-cancel public-scheduler-reentrant-cancel-handle public-scheduler-failure-discards-next"
+  "public-scheduler-early-handle-cancel public-scheduler-reentrant-cancel-handle public-scheduler-failure-discards-next",
+  "public-scheduler-retain-superseded-factory public-scheduler-retain-failed-request"
 ]
