@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-wheel-line-units","path":"src/navigation.ts","before":"event.deltaMode===1?16:","after":"event.deltaMode===1?1:","tests":["wheel-contract-witness.test.mjs"]},
+  {"id":"public-wheel-page-height","path":"src/navigation.ts","before":"event.deltaMode===2?frame.height:1","after":"event.deltaMode===2?frame.width:1","tests":["wheel-contract-witness.test.mjs"]},
+  {"id":"public-wheel-clamp","path":"src/navigation.ts","before":"Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)))","after":"Math.exp(Math.max(-8,Math.min(8,-delta*owned.sensitivity)))","tests":["wheel-contract-witness.test.mjs"]},
+  {"id":"public-wheel-consumer-recovery","path":"src/navigation.ts","before":"try{if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame,...details}));}finally{publishing=false;}","after":"if(owner===owned)owned.onChange(Object.freeze({reason,viewport,frame,...details}));publishing=false;","tests":["wheel-contract-witness.test.mjs"]},
   {"id":"public-resize-observed-target","path":"src/navigation.ts","before":"entries.find(e=>e.target===owned.element)","after":"entries[0]","tests":["resize-contract-witness.test.mjs"]},
   {"id":"public-resize-report-before-callback","path":"src/navigation.ts","before":"last=Object.freeze({width,height});owned.onResize(last);","after":"const next=Object.freeze({width,height});owned.onResize(next);last=next;","tests":["resize-contract-witness.test.mjs"]},
   {"id":"public-observer-all-errors","path":"src/events.ts","before":"catch(error){errors.push(error);}","after":"catch(error){if(!errors.length)errors.push(error);}","tests":["event-contract-witness.test.mjs"]},

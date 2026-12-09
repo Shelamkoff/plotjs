@@ -75,6 +75,7 @@ jobs:
           - 'public-mixed-append-old-offset public-mixed-append-discarded-old-read'
           - 'public-observer-all-errors public-interaction-detach-before-host-cleanup'
           - 'public-resize-observed-target public-resize-report-before-callback'
+          - 'public-wheel-line-units public-wheel-page-height public-wheel-clamp public-wheel-consumer-recovery'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
