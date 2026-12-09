@@ -32,13 +32,28 @@ test('batch appends preserve order for both storage types and capacity one',()=>
   b.appendMany(Array.from({length:20},(_,i)=>row(10+i)));assert.deepEqual([...b.snapshot()],Array.from({length:cap},(_,i)=>row(30-cap+i)));
  }
 });
-test('invalid points and batches are atomic, even in discarded prefix',()=>{
- const b=ring(2);b.appendMany([row(1),row(2)]);const before=b.snapshot();
+test('invalid points and batches preserve live rows and published snapshots, even in discarded prefix',()=>{
  const invalid=[null,undefined,{}, {x:NaN,y:0},{x:Infinity,y:null},{x:1,y:NaN},{x:1,y:Infinity},{x:1,y:undefined},{x:1,y:2,size:NaN},{x:1,y:2,size:null},{x:'1',y:2}];
- for(const p of invalid){assert.throws(()=>b.append(p));assert.throws(()=>b.appendMany([p,row(4),row(5)]));assert.equal(b.snapshot(),before);}
- assert.throws(()=>b.appendMany({length:1,0:row(2)}),TypeError);assert.throws(()=>b.appendMany(Array(1)));assert.equal(b.snapshot(),before);
- const getter={get x(){throw new Error('source failed');},y:1};assert.throws(()=>b.appendMany([row(3),getter]),/source failed/);assert.equal(b.snapshot(),before);
- b.append(row(9));assert.deepEqual([...b.snapshot()],[row(2),row(9)]);
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const b=new api.RingBuffer(2,{snapshotStorage});b.appendMany([row(1),row(2)]);const before=b.snapshot(),expected=[row(1),row(2)];
+  const unchanged=()=>{
+   assert.equal(b.length,2);assert.deepEqual([b.at(0),b.at(1)],expected);assert.equal(b.at(2),undefined);
+   assert.equal(b.snapshot(),before);assert.deepEqual([...before],expected);
+  };
+  for(const p of invalid){
+   const type=p==null?TypeError:RangeError;
+   assert.throws(()=>b.append(p),type);unchanged();
+   assert.throws(()=>b.appendMany([p,row(4),row(5)]),type);unchanged();
+   assert.throws(()=>b.appendMany([row(3),p]),type);unchanged();
+  }
+  assert.throws(()=>b.appendMany({length:1,0:row(2)}),TypeError);unchanged();
+  assert.throws(()=>b.appendMany(Array(1)),TypeError);unchanged();
+  const sourceError=new Error('source failed');let observed;
+  const getter={get x(){observed=[b.at(0),b.at(1)];throw sourceError;},y:1};
+  assert.throws(()=>b.appendMany([row(3),getter]),error=>error===sourceError);
+  assert.deepEqual(observed,expected);unchanged();
+  b.append(row(9));assert.deepEqual([...b.snapshot()],[row(2),row(9)]);assert.deepEqual([...before],expected);
+ }
 });
 test('reentrant mutations reject without partial publication; reads see old state',()=>{
  const b=ring(3);b.append(row(0));const before=b.snapshot();
