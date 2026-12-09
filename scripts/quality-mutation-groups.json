@@ -123,5 +123,6 @@
   "public-geometry-bar-width public-geometry-composed-offset",
   "public-bubble-visibility-domain public-bubble-effective-domain",
   "public-composed-empty-column-slot",
-  "public-formatter-preserve-duplicate-labels public-formatter-validate-later-label"
+  "public-formatter-preserve-duplicate-labels public-formatter-validate-later-label",
+  "public-update-unknown-error-kind public-append-invalid-limit-read public-append-retained-error-identity public-update-series-array-freeze"
 ]
