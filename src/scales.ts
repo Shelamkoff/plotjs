@@ -134,7 +134,9 @@ export function niceLinearTicks(domain:Bounds,count=5):readonly number[] {
   // indices, repeated float addition and drifting decimal fractions.
   for(let k=first;k<=last;k++){
     const value=Number(String(k*step)+'e'+unit);
-    if(Number.isFinite(value)&&value>=a&&value<=b&&(!result.length||value>result[result.length-1]!))result.push(value);
+    // A negative decimal smaller than half a subnormal quantum rounds to -0.
+    // Decimal grid zero is canonical, unlike the ordinary linear fallback.
+    if(Number.isFinite(value)&&value>=a&&value<=b&&(!result.length||value>result[result.length-1]!))result.push(value===0?0:value);
   }
   return result.length>=2?result:scale.ticks(count);
 }

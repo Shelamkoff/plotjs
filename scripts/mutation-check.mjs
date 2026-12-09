@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"nice-decimal-retain-negative-zero","path":"src/scales.ts","before":"if(Number.isFinite(value)&&value>=a&&value<=b&&(!result.length||value>result[result.length-1]!))result.push(value===0?0:value);","after":"if(Number.isFinite(value)&&value>=a&&value<=b&&(!result.length||value>result[result.length-1]!))result.push(value);","tests":["nice-ticks.test.mjs"]},
+  {"id":"nice-decimal-pre-round-step","path":"src/scales.ts","before":"const value=Number(String(k*step)+'e'+unit);","after":"const value=Number(k)*Number(String(step)+'e'+unit);","tests":["nice-ticks.test.mjs"]},
   {"id":"log-ticks-lower-ordinal","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);","after":"const v=i<=last-i?this.#at(i/count,false):this.#at((last-i)/last,true);","tests":["log-scale-precision.test.mjs"]},
   {"id":"log-ticks-upper-ordinal","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);","after":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/count,true);","tests":["log-scale-precision.test.mjs"]},
   {"id":"log-ticks-retain-duplicate","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);\n      if(!result.length||v>result[result.length-1]!)result.push(v);","after":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);\n      result.push(v);","tests":["log-scale-precision.test.mjs"]},

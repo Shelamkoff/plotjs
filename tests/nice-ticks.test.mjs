@@ -100,3 +100,49 @@ test('nice decimal grids match an enumerated lattice, including full even fallba
  assert.equal(cases,4100);
  assert.ok(interiorFallbacks>0,'must exercise fallback with interior ticks');
 });
+
+test('decimal grids canonicalize negative values rounded to zero without changing adjacent subnormals',()=>{
+ const t=Number.MIN_VALUE;
+ const cases=[
+  [[-2*t,2*t],17,[-2*t,-t,0,t,2*t]],
+  [[-2*t,0],9,[-2*t,-t,0]],
+  [[-t,t],17,[-t,0,t]],
+  [[-t,-0],1000,[-t,0]]
+ ];
+ for(const [domain,count,expected] of cases){
+  const actual=niceLinearTicks(domain,count);
+  assert.deepEqual(actual,expected,JSON.stringify({domain,count}));
+  assert.ok(actual.every(value=>!Object.is(value,-0)));
+ }
+});
+
+test('decimal tick grids select exact 1/2/5 steps across decimal exponents and distinguish rounded duplicates from fallback',()=>{
+ // Integer endpoints on a fixed thousandth lattice, followed by
+ // independent decimal-to-binary64 conversion of each selected point.
+ // The expected grid does not use any PlotJS arithmetic.
+ const exponents=[-323,-308,-100,-1,0,15,100,306];
+ const windows=[[-20,-1],[-20,20],[-1,1],[1,20],[3,7],[7,11],[11,19],[1,2]];
+ const counts=[2,3,5,9,17,1000];
+ const steps=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000];
+ let grids=0,fallbacks=0,roundedDuplicates=0;
+ for(const exponent of exponents)for(const [a,b] of windows)for(const count of counts){
+  const domain=[Number(a+'e'+exponent),Number(b+'e'+exponent)];
+  const step=steps.find(s=>s*(count-1)>=(b-a)*1000);
+  assert.ok(step);
+  const candidates=[];
+  for(let k=a*1000;k<=b*1000;k++)if(k%step===0)candidates.push(Number(k+'e'+(exponent-3)));
+  const selected=[...new Set(candidates)]; // also canonicalizes zero
+  if(selected.length<candidates.length)roundedDuplicates++;
+  const actual=niceLinearTicks(domain,count);
+  if(selected.length>=2){
+   assert.deepEqual(actual,selected,JSON.stringify({exponent,a,b,count,step}));
+   grids++;
+  }else{
+   // This is a separate fallback-contract comparison, not an
+   // independent numerical oracle for ordinary linear interpolation.
+   assert.deepEqual(actual,new LinearScale(domain,[0,1]).ticks(count));
+   fallbacks++;
+  }
+ }
+ assert.equal(grids,320);assert.equal(fallbacks,64);assert.equal(roundedDuplicates,11);
+});
