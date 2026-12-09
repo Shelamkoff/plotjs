@@ -111,5 +111,6 @@
   "public-hit-closed-rectangle-far-boundary public-hit-partition-nearest",
   "duplicate-rect-height duplicate-sector-start duplicate-sector-inner duplicate-sector-outer duplicate-resume-omit-interval",
   "dense-total-budget-ignored dense-total-budget-equality dense-total-budget-charge-failed",
-  "directory-refresh-full-rescan"
+  "directory-refresh-full-rescan",
+  "mapped-primitive-packed-ordinal mapped-invalid-later-row mapped-borrowed-view"
 ]

@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"mapped-primitive-packed-ordinal","path":"src/hit-storage.ts","before":"const j=(vertices?vertices[i]!:i)*stride,x=c[j]!,y=c[j+1]!;","after":"const j=(vertices&&mark.type==='polyline'?vertices[i]!:i)*stride,x=c[j]!,y=c[j+1]!;","tests":["mapped-hit-witness.test.mjs"]},
+  {"id":"mapped-invalid-later-row","path":"src/hit-storage.ts","before":"if(y===null||y===undefined)throw new RangeError('Pick mapping must reference a non-null point');\n    length++;","after":"if(length===0&&(y===null||y===undefined))throw new RangeError('Pick mapping must reference a non-null point');\n    length++;","tests":["mapped-hit-witness.test.mjs"]},
+  {"id":"mapped-borrowed-view","path":"src/hit-storage.ts","before":"const indices=owned&&mapping.byteOffset===0&&mapping.byteLength===mapping.buffer.byteLength?mapping:new Uint32Array(mapping);","after":"const indices=owned||mapping.byteOffset!==0?mapping:new Uint32Array(mapping);","tests":["mapped-hit-witness.test.mjs"]},
   {"id":"directory-refresh-full-rescan","path":"src/hit-directory.ts","before":"  const next=previous.slice();\n  for(const block of dirty)next[block]=minimum(bins,block);\n  return next;","after":"  return buildBucketDirectory(bins);","tests":["hit-directory-refresh.test.mjs"]},
   {"id":"dense-total-budget-ignored","path":"src/hit-dense.ts","before":"this.#points+count<=DENSE_CELL_MAX","after":"count<=DENSE_CELL_MAX","tests":["dense-cell-budget.test.mjs"]},
   {"id":"dense-total-budget-equality","path":"src/hit-dense.ts","before":"this.#points+count<=DENSE_CELL_MAX","after":"this.#points+count<DENSE_CELL_MAX","tests":["dense-cell-budget.test.mjs"]},
