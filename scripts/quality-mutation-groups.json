@@ -86,5 +86,6 @@
   "public-destroyed-frame public-observer-error public-render-before-commit public-stale-index",
   "public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver",
   "public-append-retained-offset public-replace-input-array",
-  "public-scatter-radius"
+  "public-scatter-radius",
+  "public-canvas-rounded-dpr public-canvas-failed-clip-restore"
 ]

@@ -59,6 +59,7 @@ jobs:
           - 'public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver'
           - 'public-append-retained-offset public-replace-input-array'
           - 'public-scatter-radius'
+          - 'public-canvas-rounded-dpr public-canvas-failed-clip-restore'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

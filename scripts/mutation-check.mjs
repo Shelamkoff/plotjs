@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-canvas-rounded-dpr","path":"src/canvas.ts","before":"ctx.setTransform(sx,0,0,sy,0,0);","after":"ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);","tests":["canvas.test.mjs"]},
+  {"id":"public-canvas-failed-clip-restore","path":"src/canvas.ts","before":"    } finally {ctx.restore();}\n  } finally {\n    // The current path","after":"    } catch(error){throw error;}\n    ctx.restore();\n  } finally {\n    // The current path","tests":["canvas.test.mjs"]},
   {"id":"public-scatter-radius","path":"src/hit.ts","before":"case 'circle':return circleDistance(x,y,g.x,g.y,g.radius);","after":"case 'circle':return circleDistance(x,y,g.x,g.y,g.radius+1);","tests":["stream-contract-witness.test.mjs"]},
   {"id":"public-destroyed-frame","path":"src/engine.ts","before":"getFrame(){active();return frame!;}","after":"getFrame(){return frame!;}","tests":["lifecycle.test.mjs"]},
   {"id":"public-observer-error","path":"src/engine.ts","before":"if(errors.length)throw new ChartEventError('update',errors);","after":"if(errors.length&&Boolean(0))throw new ChartEventError('update',errors);","tests":["lifecycle.test.mjs"]},

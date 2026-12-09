@@ -9,13 +9,19 @@ function fixture() {
   const context = new Proxy({}, {get(target,key){if(key in target)return target[key];return (...args)=>calls.push([key,...args]);},set(target,key,value){calls.push([key,value]);target[key]=value;return true;}});
   return {calls,canvas:{width:300,height:150,getContext(type){assert.equal(type,'2d');return context;}}};
 }
-test('canvas applies DPR and clips data marks, balances save/restore',()=>{
-  const {canvas,calls}=fixture();const s=buildScene(spec());renderCanvas(canvas,s,2);
-  assert.equal(canvas.width,1280);assert.equal(canvas.height,640);
-  assert.ok(calls.some(c=>c[0]==='setTransform'&&c[1]===2&&c[4]===2));
-  const clip=calls.findIndex(c=>c[0]==='clip');assert.ok(clip>0);
-  assert.ok(calls.slice(clip).some(c=>c[0]==='arc'));
-  assert.equal(calls.filter(c=>c[0]==='save').length,calls.filter(c=>c[0]==='restore').length);
+test('canvas maps rounded backing dimensions without skew or translation and clips the exact plot',()=>{
+  for(const [width,height,ratio,backingWidth,backingHeight,plotWidth,plotHeight] of [[640,320,2,1280,640,552,272],[401,241,1.25,501,301,313,193]]){
+    const {canvas,calls}=fixture();renderCanvas(canvas,buildScene(spec({width,height})),ratio);
+    assert.deepEqual([canvas.width,canvas.height],[backingWidth,backingHeight]);
+    const transform=['setTransform',backingWidth/width,0,0,backingHeight/height,0,0];
+    assert.deepEqual(calls.filter(c=>c[0]==='setTransform'),[transform]);
+    const clip=calls.findIndex(c=>c[0]==='clip'),arc=calls.findIndex(c=>c[0]==='arc');
+    assert.ok(clip>0&&arc>clip);
+    assert.deepEqual(calls[clip-1],['rect',64,16,plotWidth,plotHeight]);
+    let depth=0;
+    for(const c of calls){if(c[0]==='save')depth++;if(c[0]==='restore')assert.ok(--depth>=0);}
+    assert.equal(depth,0);
+  }
 });
 test('backing allocation is checked before modifying canvas',()=>{
   const {canvas,calls}=fixture();const s=buildScene(spec());
@@ -33,10 +39,26 @@ test('missing Canvas context is reported',()=>{
   const canvas={width:10,height:10,getContext(){return null;}};
   assert.throws(()=>createChart(canvas,spec()),/context/i);assert.equal(canvas.width,10);
 });
-test('render failure does not commit new scene and restores state',()=>{
-  const {canvas}=fixture();const ctx=canvas.getContext('2d');const chart=createChart(canvas,spec());const old=chart.getScene();
-  let saves=0,restores=0;ctx.save=()=>saves++;ctx.restore=()=>restores++;ctx.stroke=()=>{throw new Error('device failure');};
-  assert.throws(()=>chart.update(spec({width:700})),/device failure/);assert.deepEqual(chart.getScene(),old);assert.equal(saves,restores);
+for(const method of ['stroke','fill'])test(`Canvas ${method} failure preserves the committed frame, restores state and permits retry`,()=>{
+  const {canvas,calls}=fixture(),ctx=canvas.getContext('2d'),chart=createChart(canvas,spec());
+  const old=chart.getScene(),frame=chart.getFrame(),next=spec({width:700}),failure=Error('device failure');
+  let attempts=0,updates=0;chart.on('update',()=>updates++);
+  const original=ctx[method];
+  try{
+    ctx[method]=()=>{attempts++;calls.push(['failed-draw']);throw failure;};
+    const start=calls.length;
+    assert.throws(()=>chart.update(next),e=>e===failure);
+    const failed=calls.slice(start),at=failed.findIndex(c=>c[0]==='failed-draw');
+    assert.equal(attempts,1);assert.ok(at>=0);
+    assert.equal(failed.slice(0,at).some(c=>c[0]==='clip'),method==='fill');
+    let depth=0;
+    for(const c of failed){if(c[0]==='save')depth++;if(c[0]==='restore')assert.ok(--depth>=0);}
+    assert.equal(depth,0,'all saved drawing scopes must be restored on failure');
+    assert.ok(failed.slice(at+1).some(c=>c[0]==='beginPath'),'transient path must be cleared on failure');
+    assert.equal(chart.getFrame(),frame);assert.deepEqual(chart.getScene(),old);assert.equal(updates,0);
+    ctx[method]=original;chart.update(next);
+    assert.equal(chart.getFrame().width,700);assert.equal(canvas.width,700);assert.equal(updates,1);
+  }finally{ctx[method]=original;chart.destroy();}
 });
 test('canvas rejects nonfinite transforms before changing backing size',()=>{
   const {canvas,calls}=fixture();
