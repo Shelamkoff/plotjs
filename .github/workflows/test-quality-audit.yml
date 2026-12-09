@@ -9,6 +9,8 @@ on:
       - 'scripts/test-run-reporter.mjs'
       - 'scripts/test-run-evidence.mjs'
       - 'scripts/lttb-oracle.py'
+      - 'scripts/mutation-check.mjs'
+      - 'scripts/quality-mutation-groups.json'
 permissions:
   contents: read
 jobs:
@@ -46,3 +48,20 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: python3 scripts/lttb-oracle.py
+  public-contract-mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - 'public-destroyed-frame public-observer-error public-render-before-commit public-stale-index'
+          - 'public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver'
+          - 'public-append-retained-offset public-replace-input-array'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run test:mutation -- ${{ matrix.group }}
