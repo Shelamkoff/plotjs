@@ -47,7 +47,18 @@ test('log axis auto bounds, gaps and required positive bar baseline',()=>{
 });
 test('time axes UTC labels and boundary extent',()=>{
   const max=8640000000000000;
-  for(const v of [-max,0,max]){const s=buildScene(spec(points([v,1]),{xAxis:{scale:'time'}}));assert.ok(s.xScale instanceof TimeScale);assert.ok(s.xTicks.every(t=>t.label===new Date(t.value).toISOString()));}
+  const cases=[
+    [-max,[-max,-max+1],['-271821-04-20T00:00:00.000Z','-271821-04-20T00:00:00.001Z']],
+    [0,[-1,0,1],['1969-12-31T23:59:59.999Z','1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.001Z']],
+    [max,[max-1,max],['+275760-09-12T23:59:59.999Z','+275760-09-13T00:00:00.000Z']]
+  ];
+  for(const [v,values,labels] of cases){
+    const s=buildScene(spec(points([v,1]),{xAxis:{scale:'time',ticks:5}}));
+    assert.ok(s.xScale instanceof TimeScale);
+    assert.deepEqual(s.xScale.domain,[values[0],values.at(-1)]);
+    assert.deepEqual(s.xTicks.map(t=>t.value),values);
+    assert.deepEqual(s.xTicks.map(t=>t.label),labels);
+  }
   assert.deepEqual(buildScene(spec([],{xAxis:{scale:'time'}})).xScale.domain,[0,1000]);
   assert.throws(()=>buildScene(spec(points([0.5,null]),{xAxis:{scale:'time'}})),RangeError);
 });
