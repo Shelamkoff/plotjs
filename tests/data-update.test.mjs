@@ -27,12 +27,26 @@ test('rolling append keeps newest points by input order, including empty and zer
  assert.deepEqual(appendSeriesData(base,'a',added,{maxPoints:0}).series[0].data,[]);
  assert.equal(appendSeriesData(base,'a',[],{maxPoints:3}),base);
 });
-test('bounded append does not read or allocate discarded old and new prefixes',()=>{
- const old=new Array(1_000_000);Object.defineProperty(old,0,{get(){throw Error('discarded old prefix read');}});old[old.length-1]=points[2];
+test('bounded append reads only retained old and incoming suffixes',()=>{
+ const reads=[];
+ const guarded=(label,last)=>{
+  const raw=new Array(1_000_000);raw[raw.length-1]=last;
+  return new Proxy(raw,{get(target,key,receiver){
+   if(typeof key==='string'&&/^\\d+$/.test(key)){
+    reads.push([label,Number(key)]);
+    assert.equal(Number(key),target.length-1,'discarded '+label+' prefix read');
+   }
+   return Reflect.get(target,key,receiver);
+  }});
+ };
+ const old=guarded('old',{x:2,y:3});
  const config={...base,series:[{...base.series[0],data:old},base.series[1]]};
- const added=[{x:3,y:4}];assert.deepEqual(appendSeriesData(config,'a',added,{maxPoints:2}).series[0].data,[points[2],added[0]]);
- const large=new Array(1_000_000);Object.defineProperty(large,0,{get(){throw Error('discarded incoming prefix read');}});large[large.length-1]=added[0];
- assert.deepEqual(appendSeriesData(config,'a',large,{maxPoints:1}).series[0].data,added);
+ const added=[{x:3,y:4}];assert.deepEqual(appendSeriesData(config,'a',added,{maxPoints:2}).series[0].data,[{x:2,y:3},{x:3,y:4}]);
+ assert.deepEqual(reads,[['old',999999]]);
+ reads.length=0;
+ const large=guarded('incoming',added[0]);
+ assert.deepEqual(appendSeriesData(config,'a',large,{maxPoints:1}).series[0].data,[{x:3,y:4}]);
+ assert.deepEqual(reads,[['incoming',999999]]);
 });
 test('invalid update targets, arrays and rolling bounds fail before any change',()=>{
  for(const value of [null,{},'points',new Float64Array(2)]){assert.throws(()=>replaceSeriesData(base,'a',value));assert.throws(()=>appendSeriesData(base,'a',value));}

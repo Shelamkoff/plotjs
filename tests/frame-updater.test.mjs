@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createChartEngine,createFrameUpdater,ChartEventError} from '../dist/index.js';
 
 const spec=y=>({width:320,height:240,xAxis:{domain:[0,1]},yAxis:{domain:[0,10]},hitTesting:true,series:[{id:'a',kind:'line',data:[{x:0,y}]}]});
@@ -56,25 +58,49 @@ test('scheduler must defer callbacks and support cancellation; use a supplied sc
  const {chart}=fixture();assert.throws(()=>createFrameUpdater(chart,{request(){}}),/scheduler/);
  const u=createFrameUpdater(chart,{request(cb){cb();return 0;},cancel(){}});
  assert.throws(()=>u.schedule(spec(2)),/defer/);assert.equal(value(chart),1);u.destroy();
- if(typeof globalThis.requestAnimationFrame!=='function')assert.throws(()=>createFrameUpdater(chart),/requestAnimationFrame/);
- chart.destroy();
+ const originals=['requestAnimationFrame','cancelAnimationFrame'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
+ try{
+  for(const [name] of originals)Object.defineProperty(globalThis,name,{configurable:true,value:undefined});
+  assert.throws(()=>createFrameUpdater(chart),/requestAnimationFrame/);
+ }finally{
+  for(const [name,descriptor] of originals)if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
+  chart.destroy();
+ }
 });
 test('direct update does not cancel a queued complete spec',()=>{
  const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
  u.schedule(spec(2));chart.update(spec(3));fire();assert.equal(value(chart),2);chart.destroy();
 });
-test('native default scheduler binds request/cancel and does not touch the DOM at import',()=>{
+test('native default scheduler binds request/cancel to the host receiver',()=>{
  const originalRequest=Object.getOwnPropertyDescriptor(globalThis,'requestAnimationFrame'),originalCancel=Object.getOwnPropertyDescriptor(globalThis,'cancelAnimationFrame');
  const {chart,scheduler,fire,queued}=fixture();
  try{
-  Object.defineProperty(globalThis,'requestAnimationFrame',{configurable:true,value:cb=>scheduler.request(cb)});
-  Object.defineProperty(globalThis,'cancelAnimationFrame',{configurable:true,value:id=>scheduler.cancel(id)});
+  Object.defineProperty(globalThis,'requestAnimationFrame',{configurable:true,value:function(cb){assert.equal(this,globalThis);return scheduler.request(cb);}});
+  Object.defineProperty(globalThis,'cancelAnimationFrame',{configurable:true,value:function(id){assert.equal(this,globalThis);scheduler.cancel(id);}});
   const u=createFrameUpdater(chart);u.schedule(spec(7));fire();assert.equal(value(chart),7);
   u.schedule(spec(9));chart.destroy();assert.equal(queued.size,0);
  }finally{
   if(originalRequest)Object.defineProperty(globalThis,'requestAnimationFrame',originalRequest);else delete globalThis.requestAnimationFrame;
   if(originalCancel)Object.defineProperty(globalThis,'cancelAnimationFrame',originalCancel);else delete globalThis.cancelAnimationFrame;
  }
+});
+test('core package import neither accesses the DOM nor schedules work',()=>{
+ // Static imports in this file run before its tests; they cannot test
+ // import-time host access. Use a fresh process with hostile host getters.
+ const cwd=fileURLToPath(new URL('../',import.meta.url));
+ const script=`
+  const reads=[];
+  for(const name of ['window','document','requestAnimationFrame','cancelAnimationFrame']){
+   Object.defineProperty(globalThis,name,{configurable:true,get(){reads.push(name);throw Error('Unexpected host access: '+name);}});
+  }
+  const api=await import('plotjs');
+  if(typeof api.createFrameUpdater!=='function')throw Error('Package import did not expose createFrameUpdater');
+  if(reads.length)throw Error('Swallowed import-time host access: '+reads.join(','));
+  process.stdout.write('import-complete');
+ `;
+ const result=spawnSync(process.execPath,['--input-type=module','-e',script],{cwd,encoding:'utf8',timeout:10000});
+ assert.ifError(result.error);assert.equal(result.signal,null);assert.equal(result.status,0,result.stderr);
+ assert.equal(result.stdout,'import-complete');
 });
 test('queued specifications are borrowed until commit, not deep copied or interpreted as deltas',()=>{
  const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler),next=spec(2);
@@ -89,9 +115,13 @@ test('lazy factories resolve only the latest payload at frame or flush time',()=
  u.schedule(spec(7));u.scheduleLazy(()=>{calls++;return spec(8);});u.flush();assert.equal(calls,2);assert.equal(queued.size,0);assert.equal(value(chart),8);chart.destroy();
 });
 test('lazy cancellation and destruction do not evaluate pending factories',()=>{
- const {chart,scheduler,history}=fixture(),u=createFrameUpdater(chart,scheduler);const never=()=>{throw Error('must not evaluate');};
- u.scheduleLazy(never);u.cancel();history.get(0)();u.scheduleLazy(never);chart.destroy();history.get(1)();
+ const {chart,scheduler,history,renderer,queued}=fixture(),u=createFrameUpdater(chart,scheduler);
+ let evaluations=0;const never=()=>{evaluations++;throw Error('must not evaluate');};
+ u.scheduleLazy(never);u.cancel();history.get(0)();
+ assert.equal(evaluations,0);assert.equal(value(chart),1);assert.equal(renderer.calls,1);
+ u.scheduleLazy(never);chart.destroy();history.get(1)();
  assert.throws(()=>u.scheduleLazy(never),/destroyed/);u.cancel();
+ assert.equal(evaluations,0);assert.equal(renderer.calls,1);assert.equal(queued.size,0);
 });
 test('lazy factory errors leave the chart unchanged and later frames recover',()=>{
  const {chart,scheduler,fire}=fixture(),u=createFrameUpdater(chart,scheduler);
