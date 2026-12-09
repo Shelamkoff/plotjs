@@ -26,6 +26,13 @@ try{
  const result=await page.evaluate(()=>({status:document.body.dataset.status,text:document.querySelector('#result').textContent}));
  assert.deepEqual(errors,[]);assert.equal(result.status,'pass',result.text);
  const data=JSON.parse(result.text);assert.equal(data.cases.length,8);assert.ok(data.cases.every(c=>c.exact));
+ assert.equal(data.checks,144);
+ for(const c of data.cases){
+  assert.equal(c.checks,18);
+  assert.equal(c.partialTransfers,Number(c.expectReuse));
+  assert.equal(c.verifiedPartialWrites,Number(c.expectReuse));
+  assert.equal(c.orderSensitive,true);
+ }
  for(const row of data.cases)console.log('PLOTJS_PUBLIC_PREFIX_CASE '+JSON.stringify(row));
- console.log('PLOTJS_PUBLIC_PREFIX_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),cases:data.cases.length,comparisons:data.checks,admitted:data.admitted,exact:true}));
+ console.log('PLOTJS_PUBLIC_PREFIX_SUMMARY '+JSON.stringify({browser:name,version:browser.version(),cases:data.cases.length,comparisons:data.checks,admitted:data.admitted,partialTransfers:data.cases.reduce((n,c)=>n+c.verifiedPartialWrites,0),orderSensitiveCases:data.cases.filter(c=>c.orderSensitive).length,exact:true}));
 }finally{try{await browser?.close();}finally{await new Promise(ok=>server.close(ok));}}

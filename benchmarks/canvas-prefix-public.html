@@ -18,9 +18,22 @@ function fixture(kind,cachePaths,alpha,background){
  const stable={id:'stable',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius:2.5,lineWidth:1.75,stroke:'rgba(30,90,170,.35)',fill:'rgba(30,90,170,.35)'}};
  const cursor=i=>({id:'cursor',kind:'scatter',data:columns([n*.4+i*10],[40+i%5]),style:{radius:6,fill:'rgba(200,40,90,.5)'}});
  const spec=i=>({width:401,height:241,hitTesting:true,xAxis:{domain:[0,n]},yAxis:{domain:[0,100]},theme:{background},series:[stable,cursor(i)]});
- let token=0,puts=0,reads=0,full=0;
+ let token=0,puts=0,reads=0,full=0,failTransfer=false,partialTransfers=0,verifiedPartialWrites=0;
  const put=ctx.putImageData,get=ctx.getImageData,fill=ctx.fillRect;
- ctx.putImageData=function(...args){puts++;return put.apply(this,args);};
+ ctx.putImageData=function(...args){
+  puts++;
+  if(!failTransfer)return put.apply(this,args);
+  failTransfer=false;partialTransfers++;
+  const [image,x,y]=args;
+  // Simulate a host that has already touched the backing before
+  // reporting transfer failure. Both writes use native Canvas.
+  put.call(this,image,x,y,0,0,image.width,Math.floor(image.height/2));
+  const poison=this.createImageData(1,1);poison.data.set([255,0,255,255]);
+  put.call(this,poison,0,0);
+  const observed=get.call(this,0,0,1,1).data;
+  if(observed[0]===255&&observed[1]===0&&observed[2]===255&&observed[3]===255)verifiedPartialWrites++;
+  throw Error('partial native transfer failed');
+ };
  ctx.getImageData=function(...args){reads++;return get.apply(this,args);};
  ctx.fillRect=function(...args){if(args[0]===0&&args[1]===0)full++;return fill.apply(this,args);};
  const options={pixelRatio:1.25,cachePaths};
@@ -28,12 +41,24 @@ function fixture(kind,cachePaths,alpha,background){
  const oracle=createChart(control,spec(0),options);
  let lastPuts=0,checks=0;
  try{
-  const verify=(i,wantRestore,label)=>{
-   const previous=puts;const cfg=spec(i);chart.update(cfg);oracle.update(cfg);
+  const composed=i=>{
+   const cfg=spec(i);
+   // Both tail marks cover the same center, with distinct translucent
+   // paints. Reversing them must change native source-over pixels.
+   const last={...cursor(i),id:'second-cursor',style:{radius:5,fill:'rgba(20,170,80,.5)'}};
+   return {...cfg,series:[...cfg.series,last]};
+  };
+  const verify=(i,wantRestore,label,cfg=spec(i))=>{
+   const previous=puts;chart.update(cfg);oracle.update(cfg);
    assert(puts-previous===Number(wantRestore),label+' unexpected restore '+JSON.stringify({kind,cachePaths,alpha,background,supported,puts,previous}));
    parity(get.call(ctx,0,0,target.width,target.height).data,read(control),label);
    assert(chart.getHitTargetCount()===oracle.getHitTargetCount(),label+' hits');
    assert(chart.getHitTargetAt(n).source.point.x===n*.4+i*10,label+' provenance');
+   if(cfg.series.length===3){
+    assert(chart.getHitTargetCount()===n+2,label+' composed hit count');
+    const hit=chart.getHitTargetAt(n+1);
+    assert(hit.source.point.x===n*.4+i*10&&hit.source.point.y===40+i%5,label+' second provenance');
+   }
    checks++;
   };
   verify(1,false,'capture');verify(2,expectReuse,'restore');verify(3,expectReuse,'restore again');
@@ -51,7 +76,37 @@ function fixture(kind,cachePaths,alpha,background){
    if(i>=12){timings.full.push(x);timings.cached.push(y);}
   }
   parity(get.call(ctx,0,0,target.width,target.height).data,read(control),'final');
-  return {kind,cachePaths,alpha,background,supported:!!supported,expectReuse,count:n,checks,puts,reads,full,measuredFullDraws:full-beforeFull,fullMs:stats(timings.full),cachedMs:stats(timings.cached),exact:true};
+  const measuredFullDraws=full-beforeFull,measuredPuts=puts,measuredReads=reads,measuredFull=full;
+  // This is a separate correctness sequence, outside timing samples.
+  const beforeFailureFull=full,beforeFailureReads=reads;
+  failTransfer=expectReuse;
+  verify(17,expectReuse,'partial transfer failure fallback');
+  assert(full===beforeFailureFull+1,'must fully draw after partial transfer');
+  assert(partialTransfers===Number(expectReuse)&&verifiedPartialWrites===Number(expectReuse),
+   'native partial transfer was not actually exercised');
+  assert(!failTransfer,'fault was not consumed');
+  verify(18,false,'rejected checkpoint remains rejected');
+  verify(19,false,'rejected checkpoint does not recapture');
+  assert(reads===beforeFailureReads,'must not recapture rejected checkpoint');
+  token++;
+  verify(20,false,'revision after rejection');verify(21,false,'new capture');verify(22,expectReuse,'restore new checkpoint');
+  // Force a new compatible prefix, then verify every ordered suffix
+  // primitive, including overlap, against the ordinary full renderer.
+  token++;
+  verify(23,false,'composed suffix probation',composed(23));
+  verify(24,false,'composed suffix capture',composed(24));
+  const final=composed(25);
+  verify(25,expectReuse,'composed suffix restore',final);
+  const normal=read(control).slice();
+  oracle.update({...final,series:[final.series[0],final.series[2],final.series[1]]});
+  const reversed=read(control);
+  const orderSensitive=normal.some((v,i)=>v!==reversed[i]);
+  assert(orderSensitive,'overlapping suffix fixture must distinguish draw order');
+  oracle.update(final);parity(get.call(ctx,0,0,target.width,target.height).data,read(control),'composed order recovery');
+  return {kind,cachePaths,alpha,background,supported:!!supported,expectReuse,count:n,checks,
+   puts:measuredPuts,reads:measuredReads,full:measuredFull,measuredFullDraws,
+   partialTransfers,verifiedPartialWrites,orderSensitive,
+   fullMs:stats(timings.full),cachedMs:stats(timings.cached),exact:true};
  }finally{chart.destroy();oracle.destroy();delete ctx.putImageData;delete ctx.getImageData;delete ctx.fillRect;target.remove();control.remove();}
 }
 try{
