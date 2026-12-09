@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"axis-label-tie-later-start","path":"src/axis-label-layout.ts","before":"intervals.sort((a,b)=>a.end-b.end||a.start-b.start||a.index-b.index);","after":"intervals.sort((a,b)=>a.end-b.end||b.start-a.start||a.index-b.index);","tests":["axis-label-layout.test.mjs"]},
+  {"id":"axis-corner-filter-hidden-x","path":"src/axis-label-layout.ts","before":"if(ticks[i]!.labelVisible!==false)boxes.push(labelBox(ticks[i]!,metrics[i]!,side,position,gap));","after":"boxes.push(labelBox(ticks[i]!,metrics[i]!,side,position,gap));","tests":["axis-label-layout.test.mjs"]},
+  {"id":"axis-label-spacing-exclusive","path":"src/axis-label-layout.ts","before":"if(interval.start>=lastEnd&&interval.start-lastEnd>=minGap){","after":"if(interval.start>=lastEnd&&interval.start-lastEnd>minGap){","tests":["axis-label-layout.test.mjs"]},
   {"id":"adaptive-grid-metrics-prefix","path":"src/scene.ts","before":"metrics:metrics===undefined?undefined:kept.map(i=>metrics[i]!)","after":"metrics:metrics===undefined?undefined:metrics.slice(0,kept.length)","tests":["adaptive-grid.test.mjs"]},
   {"id":"adaptive-grid-spacing-exclusive","path":"src/scene.ts","before":"if(Math.abs(position-last)>=tickSpacing){last=position;kept?.push(i);}","after":"if(Math.abs(position-last)>tickSpacing){last=position;kept?.push(i);}","tests":["adaptive-grid.test.mjs"]},
   {"id":"adaptive-grid-rejected-baseline","path":"src/scene.ts","before":"else if(kept===undefined)kept=Array.from({length:i},(_,index)=>index);","after":"else {last=position;if(kept===undefined)kept=Array.from({length:i},(_,index)=>index);}","tests":["adaptive-grid.test.mjs"]},
