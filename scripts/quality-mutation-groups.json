@@ -103,6 +103,7 @@
   "calendar-month-truncate-first calendar-month-truncate-last",
   "adaptive-grid-metrics-prefix adaptive-grid-spacing-exclusive adaptive-grid-rejected-baseline",
   "axis-label-tie-later-start axis-corner-filter-hidden-x axis-label-spacing-exclusive",
+  "adaptive-angle-later-tie adaptive-angle-ignore-full-labels adaptive-width-ignore-outward-budget axis-label-split-grapheme axis-measure-replace-user-error",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",

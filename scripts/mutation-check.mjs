@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"adaptive-angle-later-tie","path":"src/scene.ts","before":"visible===best.visible&&full>best.full","after":"visible===best.visible&&full>=best.full","tests":["adaptive-axis-labels.test.mjs"]},
+  {"id":"adaptive-angle-ignore-full-labels","path":"src/scene.ts","before":"if(best===undefined||visible>best.visible||visible===best.visible&&full>best.full)","after":"if(best===undefined||visible>best.visible)","tests":["adaptive-axis-labels.test.mjs"]},
+  {"id":"adaptive-width-ignore-outward-budget","path":"src/axis-label-layout.ts","before":"return (horizontal?box.width:box.height)<=slots[i]!&&(horizontal?box.height:box.width)<=outward;","after":"return (horizontal?box.width:box.height)<=slots[i]!&&outward>=0;","tests":["adaptive-axis-labels.test.mjs"]},
+  {"id":"axis-label-split-grapheme","path":"src/axis-label-layout.ts","before":"const cut=segment.index;","after":"const cut=mid;","tests":["adaptive-axis-labels.test.mjs","axis-label-truncation.test.mjs"]},
+  {"id":"axis-measure-replace-user-error","path":"src/axis-label-layout.ts","before":"const metrics=options.measure(label,font);","after":"const metrics=(()=>{try{return options.measure(label,font);}catch{throw new RangeError('Axis label measurement failed');}})();","tests":["adaptive-axis-labels.test.mjs"]},
   {"id":"axis-label-tie-later-start","path":"src/axis-label-layout.ts","before":"intervals.sort((a,b)=>a.end-b.end||a.start-b.start||a.index-b.index);","after":"intervals.sort((a,b)=>a.end-b.end||b.start-a.start||a.index-b.index);","tests":["axis-label-layout.test.mjs"]},
   {"id":"axis-corner-filter-hidden-x","path":"src/axis-label-layout.ts","before":"if(ticks[i]!.labelVisible!==false)boxes.push(labelBox(ticks[i]!,metrics[i]!,side,position,gap));","after":"boxes.push(labelBox(ticks[i]!,metrics[i]!,side,position,gap));","tests":["axis-label-layout.test.mjs"]},
   {"id":"axis-label-spacing-exclusive","path":"src/axis-label-layout.ts","before":"if(interval.start>=lastEnd&&interval.start-lastEnd>=minGap){","after":"if(interval.start>=lastEnd&&interval.start-lastEnd>minGap){","tests":["axis-label-layout.test.mjs"]},

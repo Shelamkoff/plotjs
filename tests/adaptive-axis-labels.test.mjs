@@ -135,3 +135,135 @@ test('automatic selection measures full labels once and failed adaptive updates 
  assert.throws(()=>buildScene({...spec,series:[],axisLabelLayout:undefined,xAxis:{scale:'category',categories:['A','B'],viewport:[.1,.2],labelMaxWidth:'auto'}}),/Automatic axis labels require/);
  assert.deepEqual(chart.getScene(),old);assert.equal(renders,1);chart.destroy();
 });
+
+
+// Each array explicitly lists complete graphemes. The reference does
+// not invoke Intl.Segmenter, a PlotJS scale, or a trial buildScene.
+const unicodeParts=[['A','e\u0301','🇸🇪','x','👩🏽‍💻','Z'],['B','👍🏽','x','한','Y'],
+ ['C','क्‍ष','x','e\u0301','🇫🇮','Y'],['D','x','👨‍👩‍👧‍👦','Y'],['E','한','x','🇳🇴','👍🏽','Z']];
+function labelFixture(trial){
+ const marker={text:'…',width:7,height:11+3*(trial%4)},metrics=new Map([['…',marker],['',{text:'',width:0,height:0}]]),forms=[];
+ for(let i=0;i<unicodeParts.length;i++){
+  const pieces=unicodeParts[i],list=[],height=marker.height;let text='',width=0;
+  for(let j=0;j<pieces.length;j++){
+   text+=pieces[j];width+=7+((trial*13+i*11+j*17)%23);
+   if(j===pieces.length-1){const full={text,width,height};list.unshift(full);metrics.set(text,full);}
+   else{const form={text:text+'…',width:width+marker.width,height};list.push(form);metrics.set(form.text,form);}
+  }
+  forms.push([list[0],...list.slice(1).reverse(),marker]);
+ }
+ return {forms,metrics};
+}
+// Transform all four rectangle corners rather than using the production
+// envelope helper. Cardinal angles have exact coefficients.
+function boxFor(m,angle,horizontal){
+ const radians=angle*Math.PI/180,c=angle===-90?0:Math.cos(radians),s=angle===-90?-1:Math.sin(radians);
+ const corners=[[-1,-1],[-1,1],[1,-1],[1,1]].map(([i,j])=>[i*m.width/2*c-j*m.height/2*s,i*m.width/2*s+j*m.height/2*c]);
+ const w=Math.max(...corners.map(p=>p[0]))-Math.min(...corners.map(p=>p[0]));
+ const h=Math.max(...corners.map(p=>p[1]))-Math.min(...corners.map(p=>p[1]));
+ return {along:horizontal?w:h,outward:horizontal?h:w};
+}
+function chooseIntervals(items,gap){
+ const ordered=items.filter(item=>!item.hidden).sort((a,b)=>a.end-b.end||a.start-b.start||a.index-b.index);
+ let best=[];
+ for(let mask=0;mask<2**ordered.length;mask++){
+  const seq=ordered.flatMap((item,i)=>mask&(1<<i)?[i]:[]);
+  if(seq.some((rank,i)=>i>0&&ordered[rank].start-ordered[seq[i-1]].end<gap))continue;
+  let before=false;
+  for(let i=0;i<Math.min(seq.length,best.length);i++)if(seq[i]!==best[i]){before=seq[i]<best[i];break;}
+  if(seq.length>best.length||seq.length===best.length&&before)best=seq;
+ }
+ return new Set(best.map(rank=>ordered[rank].index));
+}
+function rotationReference(forms,orientation,step,margin,gap,autoWidth){
+ const horizontal=orientation==='vertical',positions=forms.map((_,i)=>64+i*step),trials=[];
+ for(const rotation of [0,-30,-45,-60,-90]){
+  const items=forms.map((list,index)=>{
+   const fits=form=>{const b=boxFor(form,rotation,horizontal);return b.along<=step-gap&&b.outward<=margin-6;};
+   // The supplied metrics are monotone. Enumerate every complete
+   // proper prefix instead of reproducing the UTF-16 binary search.
+   const form=autoWidth?list.find(fits):list[0];
+   const box=form?boxFor(form,rotation,horizontal):{along:0,outward:0};
+   return {index,form:form?.text??'',full:form===list[0],hidden:form===undefined,...box,
+    start:positions[index]-box.along/2,end:positions[index]+box.along/2};
+  });
+  const selected=chooseIntervals(items,gap);
+  trials.push({rotation,items,selected,visible:selected.size,full:items.filter(i=>selected.has(i.index)&&i.full).length});
+ }
+ trials.sort((a,b)=>b.visible-a.visible||b.full-a.full||Math.abs(a.rotation)-Math.abs(b.rotation));
+ return {best:trials[0],trials};
+}
+test('adaptive angle and Unicode display forms match independent exhaustive geometry and prefix enumeration',()=>{
+ let cases=0,hidden=0,short=0,tie=0,fullPreference=0;
+ const winners=new Set();
+ for(const orientation of ['vertical','horizontal'])for(const autoWidth of [false,true])for(const step of [24,48,80])for(const margin of [20,48,100])for(let trial=0;trial<4;trial++){
+  const gap=[3,7,11,5][trial],{forms,metrics}=labelFixture(trial);
+  const {best,trials}=rotationReference(forms,orientation,step,margin,gap,autoWidth);
+  const horizontal=orientation==='vertical',width=horizontal?128+4*step:400,height=horizontal?400:128+4*step;
+  const labels=forms.map(list=>list[0].text),formatted=[],calls=new Map();
+  const options={minGap:gap,measure(label,font){
+   assert.equal(this,options);assert.equal(font,'14px monospace');
+   const metric=metrics.get(label);assert.ok(metric,'measured an invalid grapheme prefix: '+label);
+   calls.set(label,(calls.get(label)??0)+1);
+   return {width:metric.width,height:metric.height};
+  }};
+  const spec={width,height,orientation,series:[],theme:{font:'14px monospace',tickGap:6},
+   insets:horizontal?{left:64,right:64,top:64,bottom:margin}:{left:margin,right:64,top:64,bottom:64},
+   xAxis:{domain:[0,4],ticks:5,labelRotation:'auto',...(autoWidth?{labelMaxWidth:'auto'}:{}),
+    format(v){formatted.push(v);return labels[v];}},
+   yAxis:{domain:[0,1],ticks:2,format:()=>''},axisLabelLayout:options};
+  const scene=buildScene(spec),ticks=logicalX(scene);
+  assert.deepEqual(scene.plot,horizontal?{x:64,y:64,width:4*step,height:height-64-margin}:
+   {x:margin,y:64,width:width-margin-64,height:4*step});
+  assert.deepEqual(formatted,[0,1,2,3,4]);
+  assert.deepEqual(ticks.map(t=>[t.value,t.position,t.label]),labels.map((label,i)=>[i,64+i*step,label]));
+  assert.equal(visible(ticks).length,best.visible);
+  for(const [i,tick] of ticks.entries()){
+   const item=best.items[i],p=64+i*step;
+   assert.equal(tick.displayLabel,item.full?undefined:item.form,JSON.stringify({orientation,autoWidth,step,margin,trial,i}));
+   assert.equal(tick.labelVisible!==false,best.selected.has(i));
+   assert.equal(angle(tick),best.rotation);
+   assert.equal(calls.get(labels[i]),1,'full label must be measured once');
+   if(best.rotation===0)assert.equal(tick.labelPlacement,undefined);
+   else{
+    close(tick.labelPlacement.x,horizontal?p:margin-6-item.outward/2);
+    close(tick.labelPlacement.y,horizontal?height-margin+6+item.outward/2:p);
+    assert.ok(Object.isFrozen(tick.labelPlacement));
+   }
+  }
+  cases++;winners.add(best.rotation);
+  hidden+=best.items.filter(i=>!best.selected.has(i.index)).length;
+  short+=best.items.filter(i=>!i.full&&best.selected.has(i.index)).length;
+  if(best.full!==forms.length&&trials.slice(1).some(t=>t.visible===best.visible&&t.full===best.full))tie++;
+  if(trials.slice(1).some(t=>t.visible===best.visible&&t.full<best.full&&Math.abs(t.rotation)<Math.abs(best.rotation)))fullPreference++;
+ }
+ assert.equal(cases,144);
+ assert.deepEqual([...winners].sort((a,b)=>a-b),[-90,-60,-45,-30,0]);
+ assert.ok(hidden>0&&short>0&&tie>0&&fullPreference>0,'must exercise all scoring and fitting policies');
+});
+
+test('automatic width propagates exact measurer failures at full, marker and prefix probes and recovers',()=>{
+ const full=['A very long label','B very long label'],errors=[new RangeError('full metric failure'),new Error('ellipsis failure'),{reason:'prefix failure'}];
+ const spec={width:192,height:300,series:[],insets:{left:64,right:64,top:32,bottom:64},
+  xAxis:{domain:[0,1],ticks:2,labelRotation:'auto',labelMaxWidth:'auto',format:v=>full[v]},
+  yAxis:{domain:[0,1],ticks:2,format:()=>''},axisLabelLayout:{measure,minGap:6}};
+ let renders=0,updates=0;const chart=createChartEngine(spec,{render(){renders++;},destroy(){}});
+ const original=chart.getFrame(),scene=chart.getScene();chart.on('update',()=>updates++);
+ try{
+  for(const [i,failure] of errors.entries()){
+   let reached=0;
+   const opts={minGap:6,measure(label){
+    const fail=i===0?label===full[0]:i===1?label==='…':label!=='…'&&label.endsWith('…');
+    if(fail){reached++;throw failure;}
+    return measure(label);
+   }};
+   assert.throws(()=>chart.update({...spec,axisLabelLayout:opts}),error=>error===failure);
+   assert.equal(reached,1);
+   assert.equal(chart.getFrame(),original);assert.deepEqual(chart.getScene(),scene);
+   assert.equal(renders,1);assert.equal(updates,0);
+  }
+  chart.update({...spec,width:320});assert.equal(renders,2);assert.equal(updates,1);
+  assert.equal(chart.getFrame().width,320);assert.notEqual(chart.getFrame(),original);
+  assert.deepEqual(logicalX(chart.getScene()).map(t=>t.label),full);
+ }finally{chart.destroy();}
+});
