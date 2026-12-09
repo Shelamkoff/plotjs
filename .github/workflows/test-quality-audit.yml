@@ -60,6 +60,7 @@ jobs:
           - 'public-append-retained-offset public-replace-input-array'
           - 'public-scatter-radius'
           - 'public-canvas-rounded-dpr public-canvas-failed-clip-restore'
+          - 'public-svg-rect-y public-svg-bubble-center public-svg-early-size public-svg-retained-early-size'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -87,5 +87,6 @@
   "public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver",
   "public-append-retained-offset public-replace-input-array",
   "public-scatter-radius",
-  "public-canvas-rounded-dpr public-canvas-failed-clip-restore"
+  "public-canvas-rounded-dpr public-canvas-failed-clip-restore",
+  "public-svg-rect-y public-svg-bubble-center public-svg-early-size public-svg-retained-early-size"
 ]
