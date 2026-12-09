@@ -96,7 +96,7 @@ test('automatic policies work on both orientations, all scale families and indep
   }
  }
 });
-test('reference-slot widths honor nonuniform ticks, transposition and rotation without mutating geometry',()=>{
+test('reference-slot widths preserve ticks and fit rotated labels in both orientations without mutating geometry',()=>{
  for(const orientation of ['vertical','horizontal'])for(const rotation of [0,-30,-90,'auto']){
   const data=new ColumnarData({x:Float64Array.of(1,10000),y:Float64Array.of(1,100)});
   const spec={...base,width:900,height:700,orientation,hitTesting:true,series:[{id:'p',kind:'line',data}],
@@ -106,9 +106,16 @@ test('reference-slot widths honor nonuniform ticks, transposition and rotation w
   const s=buildScene(spec),plain=buildScene({...spec,xAxis:{...spec.xAxis,labelRotation:0,labelMaxWidth:undefined},yAxis:{...spec.yAxis,labelRotation:0,labelMaxWidth:undefined}});
   assert.deepEqual(s.navigation,plain.navigation);assert.deepEqual(s.marks,plain.marks);assert.deepEqual(s.hitTargets,plain.hitTargets);
   const ticks=logicalX(s),physicalHorizontal=orientation==='vertical';
+  // Nine geometric ticks are uniformly spaced in log projection. Even at
+  // the smaller 420px span, each slot is 52.5 - 6px wide; the rotated
+  // 10x20 ellipsis fits every slot and the fixed outward margins.
+  assert.equal(ticks.length,9);
+  const original=t=>[t.value,t.position,t.label];
+  assert.deepEqual(ticks.map(original),logicalX(plain).map(original));
+  assert.equal(visible(ticks).length,9);
   const sorted=[...ticks].sort((a,b)=>a.position-b.position);
   for(let i=0;i<sorted.length;i++){
-   const t=sorted[i];if(t.labelVisible===false)continue;
+   const t=sorted[i];assert.ok(text(t).length>0);
    const box=envelope(t),span=physicalHorizontal?s.plot.width:s.plot.height,edge=physicalHorizontal?s.width:s.height;
    const distance=Math.min(span,i? t.position-sorted[i-1].position:Infinity,i+1<sorted.length?sorted[i+1].position-t.position:Infinity);
    assert.ok((physicalHorizontal?box.width:box.height)<=Math.min(Math.max(0,distance-6),2*Math.min(t.position,edge-t.position))+1e-8);
