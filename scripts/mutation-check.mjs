@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"path-proof-publish-on-predecessor","path":"src/path-transition.ts","before":"transitions.set(mark,Object.freeze({previous:token,expired,retained}));","after":"transitions.set(prior,Object.freeze({previous:token,expired,retained}));","tests":["renderer-transition-witness.test.mjs"]},
+  {"id":"rect-proof-bind-wrong-token","path":"src/rect-transition.ts","before":"tokens.set(prior,token);","after":"tokens.set(mark,token);","tests":["renderer-transition-witness.test.mjs"]},
+  {"id":"path-proof-expired-step-edges","path":"src/stream-geometry.ts","before":"recordPathTransition(mark,prior,from*stride/2,coordinateLength(retained)/2);","after":"recordPathTransition(mark,prior,from,coordinateLength(retained)/2);","tests":["renderer-transition-witness.test.mjs"]},
+  {"id":"geometry-key-ignore-fill","path":"src/geometry-cache.ts","before":"style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,","after":"style.stroke,undefined,style.lineWidth,style.radius,style.barWidth,","tests":["renderer-transition-witness.test.mjs"]},
+  {"id":"geometry-key-ignore-step","path":"src/geometry-cache.ts","before":"series.kind,series.baseline,series.step,series.sizeDomainMax,","after":"series.kind,series.baseline,undefined,series.sizeDomainMax,","tests":["renderer-transition-witness.test.mjs"]},
   {"id":"svg-fifo-exact-retained-boundary","path":"src/svg-path.ts","before":"if(old&&start+length<=overlap!.retained){","after":"if(old&&start+length<overlap!.retained){","tests":["svg-path-cache.test.mjs"]},
   {"id":"svg-budget-reject-exact-fit","path":"src/svg-path.ts","before":"if(chunks&&characters>maxCharacters){","after":"if(chunks&&characters>=maxCharacters){","tests":["svg-path-cache.test.mjs"]},
   {"id":"svg-budget-truncate-overflow-blocks","path":"src/svg-path.ts","before":"else overBudget!.push(text);","after":"else if(overBudget!.length===0)overBudget!.push(text);","tests":["svg-path-cache.test.mjs"]},
