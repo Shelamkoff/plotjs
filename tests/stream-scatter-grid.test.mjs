@@ -83,22 +83,35 @@ test('fragmented scatter can reuse exact memberships after full geometry project
  const growing=make(5000,Array.from({length:128},(_,i)=>({...row(i),y:i%100}))),g=fixture(config(growing.snapshot()));g.index();const prior=g.grid;
  growing.appendMany(Array.from({length:4000},(_,i)=>row(i+128)));g.update(config(growing.snapshot()));g.index();assert.ok(g.grid.n>prior.n*2);assert.equal(g.grid.base,0);inspect(g.grid);compare(g.index(),g.built.scene);
 });
-test('mixed scatter and line stream partitions preserve source order, old queries and failure rollback',()=>{
- const a=make(1024),b=make(1024),r={fail:false,render(){if(this.fail)throw Error('device');},destroy(){}};
+test('mixed scatter and line publishes every frame while selected queries remain lazy',()=>{
+ const failure=Error('device'),a=make(1024),b=make(1024),r={fail:false,render(){if(this.fail)throw failure;},destroy(){}};
  const spec=(flip=false,extra={})=>{const s=config(a.snapshot(),extra);s.series.push({id:'b',kind:'line',data:b.snapshot()});if(flip)s.series.reverse();return s;};
  let current=spec();const chart=createChartEngine(current,r);
  let seed=932771;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
- for(let i=0;i<40;i++){
-  for(const ring of [a,b])ring.appendMany(Array.from({length:i%7+1},(_,j)=>({x:Math.floor(random()*100),y:j%3===0?null:Math.floor(random()*100)})));
-  const next=spec(i%2===0,{orientation:i%10<5?'vertical':'horizontal',...(i%11===0?{hiddenIds:['b']}: {})});
-  if(i%9===0){const before=chart.getScene();r.fail=true;assert.throws(()=>chart.update(next),/device/);assert.deepEqual(chart.getScene(),before);r.fail=false;}
-  chart.update(next);current=next;
-  if(i%5===0)continue;
-  const scene=buildScene(current);assert.deepEqual(chart.getScene(),scene);
-  const index=createHitIndex(scene),p=scene.plot;
-  for(const q of [...queries(scene),...Array.from({length:10},()=>[p.x+random()*p.width,p.y+random()*p.height,random()*30])])assert.deepEqual(chart.hitTest(...q),index.hitTest(...q));
- }
- chart.destroy();
+ let updates=0,unqueried=0,queried=0,eventFrame;
+ chart.on('update',event=>{updates++;eventFrame=event.frame;});
+ try{
+  for(let i=0;i<40;i++){
+   for(const ring of [a,b])ring.appendMany(Array.from({length:i%7+1},(_,j)=>({x:Math.floor(random()*100),y:j%3===0?null:Math.floor(random()*100)})));
+   const next=spec(i%2===0,{orientation:i%10<5?'vertical':'horizontal',...(i%11===0?{hiddenIds:['b']}: {})});
+   const beforeFrame=chart.getFrame();
+   if(i%9===0){const before=chart.getScene();r.fail=true;assert.throws(()=>chart.update(next),error=>error===failure);r.fail=false;assert.deepEqual(chart.getScene(),before);assert.equal(chart.getFrame(),beforeFrame);assert.equal(updates,i);}
+   chart.update(next);current=next;
+   const scene=buildScene(current),frame=chart.getFrame();
+   assert.deepEqual(chart.getScene(),scene);
+   assert.notEqual(frame,beforeFrame);assert.equal(updates,i+1);assert.equal(eventFrame,frame);
+   assert.equal(frame.navigation.orientation,next.orientation);assert.deepEqual(frame.legend.map(item=>[item.id,item.visible]),next.series.map(item=>[item.id,!next.hiddenIds?.includes(item.id)]));
+   assert.deepEqual(frame.navigation,scene.navigation);assert.deepEqual(frame.plot,scene.plot);
+   // Preserve the deliberately unqueried frames to exercise lazy index
+   // carry. The model and update event still require full verification.
+   if(i%5===0){unqueried++;}else{
+    const index=createHitIndex(scene),p=scene.plot;
+    for(const q of [...queries(scene),...Array.from({length:10},()=>[p.x+random()*p.width,p.y+random()*p.height,random()*30])])assert.deepEqual(chart.hitTest(...q),index.hitTest(...q));
+    queried++;
+   }
+  }
+  assert.equal(updates,40);assert.equal(unqueried,8);assert.equal(queried,32);
+ }finally{chart.destroy();}
  const mapping=Uint32Array.of(0),registry=new SeriesRegistry().register('scatter',{build(){return [{type:'dots',coordinates:Float64Array.of(100,100),color:'red',radius:2,pointIndices:mapping}];}});
  const built=buildCachedScene(config(a.snapshot()),registry);assert.equal(built.geometry.has('a'),false);
 });

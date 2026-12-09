@@ -46,19 +46,33 @@ test('grid growth, all missing overlap, and huge circle spill keep results equiv
  const gap=make(512,[...Array.from({length:256},(_,i)=>row(i)),...Array.from({length:256},(_,i)=>({x:i%100,y:null}))]);
  const g=fixture(config(gap.snapshot(),{},{style:{radius:1000}}));g.index();gap.appendMany(Array.from({length:256},(_,i)=>i%2?{x:i%100,y:null}:row(i)));g.update(config(gap.snapshot(),{},{style:{radius:1000}}));const idx=g.index();compare(idx,g.built.scene,queries(g.built.scene));
 });
-test('seeded mixed stream updates match fresh grids, including old indices and draw-order ties',()=>{
+test('seeded mixed streams publish every model and preserve lazy hit queries across updates',()=>{
  let seed=873042;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
- const a=make(700),b=make(500),renderer={fail:false,render(){if(this.fail)throw Error('render failed');},destroy(){}},snapshot=()=>({id:'b',kind:'line',data:b.snapshot()});
+ const failure=Error('render failed'),a=make(700),b=make(500),renderer={fail:false,render(){if(this.fail)throw failure;},destroy(){}},snapshot=()=>({id:'b',kind:'line',data:b.snapshot()});
  let spec=config(a.snapshot());const chart=createChartEngine(spec,renderer);
+ let updates=0,unqueried=0,queried=0,eventFrame;
+ chart.on('update',event=>{updates++;eventFrame=event.frame;});
  try{
   for(let trial=0;trial<160;trial++){
    for(const ring of [a,b])ring.appendMany(Array.from({length:Math.floor(rand()*20)+1},()=>({x:Math.floor(rand()*10)*10,y:rand()<.22?null:Math.floor(rand()*10)*10})));
    const next=config(a.snapshot(),{orientation:trial%30<15?'horizontal':'vertical'});next.series.push(snapshot());if(trial%3===0)next.series.reverse();if(trial%11===0)next.hiddenIds=['b'];
-   if(trial%13===0){renderer.fail=true;assert.throws(()=>chart.update(next),/render failed/);renderer.fail=false;assert.deepEqual(chart.getScene(),buildScene(spec));}
-   chart.update(next);spec=next;if(trial%5===0)continue;
-   const scene=buildScene(spec),p=scene.plot,full=createHitIndex(scene);
-   for(const q of [...queries(scene),...Array.from({length:12},()=>[p.x+rand()*p.width,p.y+rand()*p.height,rand()*60])])assert.deepEqual(chart.hitTest(...q),full.hitTest(...q));
+   const beforeFrame=chart.getFrame();
+   if(trial%13===0){renderer.fail=true;assert.throws(()=>chart.update(next),error=>error===failure);renderer.fail=false;assert.deepEqual(chart.getScene(),buildScene(spec));assert.equal(chart.getFrame(),beforeFrame);assert.equal(updates,trial);}
+   chart.update(next);spec=next;
+   const scene=buildScene(spec),frame=chart.getFrame();
+   assert.deepEqual(chart.getScene(),scene);
+   assert.notEqual(frame,beforeFrame);assert.equal(updates,trial+1);assert.equal(eventFrame,frame);
+   assert.equal(frame.navigation.orientation,next.orientation);assert.deepEqual(frame.legend.map(item=>[item.id,item.visible]),next.series.map(item=>[item.id,!next.hiddenIds?.includes(item.id)]));
+   assert.deepEqual(frame.navigation,scene.navigation);assert.deepEqual(frame.plot,scene.plot);
+   // Unqueried frames are part of the lazy-grid workload, not skipped
+   // model assertions. Keep the existing random query sequence intact.
+   if(trial%5===0){unqueried++;}else{
+    const p=scene.plot,full=createHitIndex(scene);
+    for(const q of [...queries(scene),...Array.from({length:12},()=>[p.x+rand()*p.width,p.y+rand()*p.height,rand()*60])])assert.deepEqual(chart.hitTest(...q),full.hitTest(...q));
+    queried++;
+   }
   }
+  assert.equal(updates,160);assert.equal(unqueried,32);assert.equal(queried,128);
  }finally{chart.destroy();}
 });
 test('append-only and empty-gap overlap with an eligible replacement, viewport clipping and changed plot',()=>{

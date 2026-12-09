@@ -69,6 +69,7 @@ jobs:
           - 'ordered-warm-ordinal-alias'
           - 'stack-fifo-retained-y-scan'
           - 'public-radial-invalid-render public-radial-value-error-kind'
+          - 'public-unqueried-frame-stale'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

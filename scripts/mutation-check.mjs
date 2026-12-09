@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-unqueried-frame-stale","path":"src/engine.ts","before":"current=candidate;frame=frameOf(candidate.scene);index=undefined;","after":"current=candidate;frame=index!==undefined?frameOf(candidate.scene):frame!;index=undefined;","tests":["stream-hit.test.mjs","stream-scatter-grid.test.mjs"]},
   {"id":"public-radial-invalid-render","path":"src/engine.ts","before":"        const candidate=owned.build(next,current);","after":"        let candidate:B;try{candidate=owned.build(next,current);}catch(error){if(current?.scene.coordinateSystem==='radial')owned.renderer.render(current.scene);throw error;}","tests":["radial.test.mjs"]},
   {"id":"public-radial-value-error-kind","path":"src/radial.ts","before":"throw new RangeError('Radial value must be finite and nonnegative');","after":"throw new TypeError('Radial value must be finite and nonnegative');","tests":["radial.test.mjs"]},
   {"id":"stack-fifo-retained-y-scan","path":"src/stack-fifo.ts","before":"  let expired=0;","after":"  for(let i=0;i<overlap.count;i++)void data.yAt(i);\n  let expired=0;","tests":["stack-fifo.test.mjs"]},
