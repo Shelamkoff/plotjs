@@ -99,5 +99,6 @@
   "public-radial-invalid-render public-radial-value-error-kind",
   "public-unqueried-frame-stale",
   "public-extension-rectangle-tail public-extension-y-padding",
-  "public-named-log-missing-ticks public-named-axis-offset-error-kind"
+  "public-named-log-missing-ticks public-named-axis-offset-error-kind",
+  "public-mixed-append-old-offset public-mixed-append-discarded-old-read"
 ]

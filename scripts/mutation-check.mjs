@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-mixed-append-old-offset","path":"src/data-update.ts","before":"const j=from+i,p=","after":"const j=old instanceof ColumnarData?from+i:i,p=","tests":["mixed-append-witness.test.mjs"]},
+  {"id":"public-mixed-append-discarded-old-read","path":"src/data-update.ts","before":"    let hasSize=false;","after":"    if(!(old instanceof ColumnarData))for(let i=0;i<Math.min(from,old.length);i++)void old[i]?.x;\n    let hasSize=false;","tests":["mixed-append-witness.test.mjs"]},
   {"id":"public-named-log-missing-ticks","path":"src/scene.ts","before":"ticks:positionedAxisTicks(draft,side,position,theme,labelLayout,metrics,cornerFilter)","after":"ticks:!primary&&draft.view.kind==='log'?Object.freeze([]):positionedAxisTicks(draft,side,position,theme,labelLayout,metrics,cornerFilter)","tests":["named-axis-witness.test.mjs"]},
   {"id":"public-named-axis-offset-error-kind","path":"src/scene.ts","before":"throw new RangeError('Invalid or duplicate value axis offset');","after":"throw new TypeError('Invalid or duplicate value axis offset');","tests":["named-axis-witness.test.mjs"]},
   {"id":"public-extension-rectangle-tail","path":"src/series.ts","before":"for(let i=0;i<mark.coordinates.length;i+=4) {","after":"for(let i=0;i<4;i+=4) {","tests":["extension-contract-witness.test.mjs"]},
