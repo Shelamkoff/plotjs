@@ -99,6 +99,7 @@ jobs:
           - 'public-bubble-visibility-domain public-bubble-effective-domain'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
           - 'public-composed-empty-column-slot'
+          - 'public-formatter-preserve-duplicate-labels public-formatter-validate-later-label'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
