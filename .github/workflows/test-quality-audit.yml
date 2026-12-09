@@ -67,6 +67,7 @@ jobs:
           - 'public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal fifo-extent'
           - 'public-label-collision-ordinal public-label-wrong-magnitude'
           - 'ordered-warm-ordinal-alias'
+          - 'stack-fifo-retained-y-scan'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

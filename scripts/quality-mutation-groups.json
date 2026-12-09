@@ -94,5 +94,6 @@
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
-  "ordered-warm-ordinal-alias"
+  "ordered-warm-ordinal-alias",
+  "stack-fifo-retained-y-scan"
 ]

@@ -12,13 +12,15 @@ const spec=(series,extra={})=>({width:800,height:450,xAxis:{domain:[-10,10000]},
 const rows=(n,shift=0)=>Array.from({length:n},(_,i)=>({x:i,y:i%97===96?null:(i+shift)%21-10}));
 const rowSpec=cfg=>({...cfg,series:cfg.series.map(s=>({...s,data:Array.from(s.data)}))});
 function plan(input,previous,previousSources){const registry=createRegistry(),theme=resolveTheme();return prepareBars(input.map((s,i)=>({series:s,definition:registry.get('bar'),style:resolveStyle(theme,i,s.style)})),'stacked',theme.barGap,()=> 'linear',previous,previousSources);}
-function instrument(fn){
- const append=StackTotals.prototype.append,get=Map.prototype.get,xAt=ColumnarData.prototype.xAt;
+function instrument(fn,traceY=false){
+ const append=StackTotals.prototype.append,get=Map.prototype.get,xAt=ColumnarData.prototype.xAt,yAt=ColumnarData.prototype.yAt;
+ const yReads=[];
  let aligned=0,generic=0,numericGets=0,xReads=0;
  StackTotals.prototype.append=function(...args){if(this.aligned)aligned++;else generic++;return append.apply(this,args);};
  Map.prototype.get=function(k){if(typeof k==='number')numericGets++;return get.call(this,k);};
  ColumnarData.prototype.xAt=function(i){xReads++;return xAt.call(this,i);};
- try{return {value:fn(),aligned,generic,numericGets,xReads};}finally{StackTotals.prototype.append=append;Map.prototype.get=get;ColumnarData.prototype.xAt=xAt;}
+ if(traceY)ColumnarData.prototype.yAt=function(i){yReads.push([this,i]);return yAt.call(this,i);};
+ try{return {value:fn(),aligned,generic,numericGets,xReads,yReads};}finally{StackTotals.prototype.append=append;Map.prototype.get=get;ColumnarData.prototype.xAt=xAt;if(traceY)ColumnarData.prototype.yAt=yAt;}
 }
 // Independent reference to pre-alpha.43 Kahan implementation.
 function legacy(totals,x,value){
@@ -53,14 +55,21 @@ function advance(rings,start,count,make){for(let j=0;j<rings.length;j++)rings[j]
 function countVisible(input,start=0){return input.reduce((sum,s)=>{for(let i=start;i<s.data.length;i++)if(s.data.yAt(i)!==null)sum++;return sum;},0);}
 function nextPlan(input,prior){return plan(input,prior.stacks,prior.composedSources);}
 const row=(i,j)=>({x:i,y:(i+j*13)%97===96?null:(i+j*11)%21-10,size:i});
-test('synchronous aligned FIFO accumulates only new categories, with exact endpoint/extent parity and no old row scan',()=>{
+test('synchronous aligned FIFO accumulates only new categories with bounded scalar X/Y reads and exact endpoint parity',()=>{
  const n=5000,rings=makeRings(n,row);let input=sources(rings),p=plan(input,new Map(),new Map());
  parity(input,p);let end=n;
  for(const batch of [1,17,100,3,200]){
   const old=p;advance(rings,end,batch,row);end+=batch;input=sources(rings);
-  const stats=instrument(()=>nextPlan(input,old));
+  const oldSources=new Set(old.stacks.get('0').members.map(m=>m.data)),newSources=new Set(input.map(s=>s.data));
+  const stats=instrument(()=>nextPlan(input,old),true);
   p=stats.value;assert.equal(stats.aligned,countVisible(input,n-batch));assert.equal(stats.generic,0);
   assert.ok(stats.xReads<=batch*12+20,'X reads '+stats.xReads);
+  // Endpoint copies and extent reduction may be linear in numerical
+  // geometry. This probe bounds scalar source reads, not total work.
+  for(const [source,i] of stats.yReads){
+   assert.ok(Number.isInteger(i)&&(oldSources.has(source)&&i>=0&&i<batch||newSources.has(source)&&i>=n-batch&&i<n),'unexpected retained scalar Y read '+i);
+  }
+  assert.ok(stats.yReads.length<=2*input.length*batch,'Y reads '+stats.yReads.length);
   for(const s of input){
    const previous=old.stacks.get('0').members.find(m=>m.id===s.id),next=p.bars.get(s.id).endpoints;
    let expired=0;for(let i=0;i<batch;i++)if(previous.data.yAt(i)!==null)expired++;
