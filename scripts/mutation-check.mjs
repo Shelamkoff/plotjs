@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"source-table-publish-reader-before-complete-page","path":"src/source-table.ts","before":"fragment.append(rowOf(doc,source,labels));","after":"fragment.append(rowOf(doc,source,labels));owned.reader=reader;","tests":["source-table.test.mjs"]},
   {"id":"legend-unpublished-handlers","path":"src/interaction.ts","before":"try{clearLegendButtons(nextButtons);}catch(cleanup){throw new AggregateError([error,cleanup],'Legend render and cleanup failed');}","after":"void nextButtons;","tests":["legend-ownership-witness.test.mjs"]},
   {"id":"legend-cleanup-stops-first","path":"src/interaction.ts","before":"for(const {node} of buttons.values())try{node.onclick=null;}catch(error){errors.push(error);}","after":"for(const {node} of buttons.values())try{node.onclick=null;}catch(error){errors.push(error);break;}","tests":["legend-ownership-witness.test.mjs"]},
   {"id":"legend-publish-before-cleanup","path":"src/interaction.ts","before":"generation=revision;buttons=nextButtons;published=true;\n    clearLegendButtons(previous);","after":"clearLegendButtons(previous);\n    generation=revision;buttons=nextButtons;published=true;","tests":["legend-ownership-witness.test.mjs"]},

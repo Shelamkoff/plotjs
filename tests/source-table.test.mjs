@@ -72,14 +72,50 @@ test('a million immutable rows need only current-page reads and a bounded elemen
   table.goToPage(0);assert.equal(reads,75);assert.equal(walk(panel).length,count);
  }finally{table?.destroy();ColumnarData.prototype.at=original;}
 });
-test('failed source read preserves prior page and source; reentrant publication is rejected',()=>{
+test('failed source read preserves prior page and reader even after preparing a different candidate row',()=>{
+ const root=fixture(),table=mountSourceTable(source(7),root,{pageSize:3}),panel=role(root,'source-table');
+ const position=role(panel,'source-position'),input=role(panel,'source-jump');
+ const before=[
+  ['a','<b>literal</b>','Hidden','4','3','—','0'],
+  ['a','<b>literal</b>','Hidden','5','4','4','—'],
+  ['a','<b>literal</b>','Hidden','6','5','—','—']
+ ];
+ const failure=new Error('read failure'),candidateReads=[];
+ const bad={coordinateSystem:'cartesian',length:12,at(i){
+  candidateReads.push(i);
+  if(i===4)throw failure;
+  return {kind:'cartesian',id:'candidate',label:'New source',visible:true,index:i,point:{x:100+i,y:200+i,size:1}};
+ }};
+ try{
+  table.goToPage(1);assert.deepEqual(values(panel),before);
+  input.focus();input.value='2';
+  assert.throws(()=>table.update(bad),error=>error===failure);
+  assert.deepEqual(candidateReads,[3,4]);
+  assert.equal(table.getPage(),1);assert.deepEqual(values(panel),before);
+  assert.equal(position.textContent,'Page: 2 / 3 (4–6 / 7)');
+  assert.equal(input.value,'2');assert.equal(input.max,'3');
+  // Navigating only to an index that the rejected adapter can also read
+  // is not enough: the old and candidate values must be distinguishable.
+  table.goToPage(2);
+  assert.equal(table.getPage(),2);
+  assert.deepEqual(values(panel),[['a','<b>literal</b>','Hidden','7','6','6','0']]);
+  assert.equal(position.textContent,'Page: 3 / 3 (7–7 / 7)');
+  table.goToPage(1);assert.deepEqual(values(panel),before);
+  assert.deepEqual(candidateReads,[3,4],'navigation must use only the committed reader');
+ }finally{table.destroy();}
+});
+test('reentrant source publication is rejected without replacing the committed reader',()=>{
  const root=fixture(),good=source(7),table=mountSourceTable(good,root,{pageSize:3}),panel=role(root,'source-table');
- table.goToPage(1);const before=values(panel);
- const bad={coordinateSystem:'cartesian',length:7,at(i){if(i===4)throw Error('read failure');return good.at(i);}};
- assert.throws(()=>table.update(bad),/read failure/);assert.equal(table.getPage(),1);assert.deepEqual(values(panel),before);
- const nested={...bad,at(i){table.update(good);return good.at(i);}};
- assert.throws(()=>table.update(nested),/busy/);assert.deepEqual(values(panel),before);
- table.goToPage(2);assert.equal(values(panel)[0][4],'6');table.destroy();
+ const reads=[];
+ const nested={coordinateSystem:'cartesian',length:12,at(i){reads.push(i);table.update(source(1));return good.at(i);}};
+ try{
+  table.goToPage(1);const before=values(panel);
+  assert.throws(()=>table.update(nested),{name:'Error',message:'Source table is busy'});
+  assert.deepEqual(reads,[3]);
+  assert.equal(table.getPage(),1);assert.deepEqual(values(panel),before);
+  table.goToPage(2);assert.deepEqual(values(panel),[['a','<b>literal</b>','Hidden','7','6','6','0']]);
+  assert.deepEqual(reads,[3]);
+ }finally{table.destroy();}
 });
 test('source table handles initialization and cleanup failures without leaking listeners or owned nodes',()=>{
  const root=fixture(),data=source(7);
