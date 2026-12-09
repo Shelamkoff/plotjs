@@ -1,6 +1,6 @@
 # PlotJS
 
-A framework-independent TypeScript charting engine with separate Canvas 2D and SVG adapters, a headless numeric core, and zero runtime dependencies. **Alpha / not yet a stable release.** MIT licensed. The package is ESM-only; publication is disabled by `private: true`. npm package-name availability has not been verified. See [release readiness and supported scope](docs/release-readiness.md) for verified compatibility and remaining limitations.
+A framework-independent TypeScript charting engine with separate Canvas 2D and SVG adapters, a headless numeric core, and zero runtime dependencies. **Alpha / not yet a stable release.** MIT licensed. The package is ESM-only; publication is disabled by `private: true`. npm package-name availability has not been verified. See [release readiness and supported scope](docs/release-readiness.md) and the [release checklist](docs/release-checklist.md) for verified compatibility and remaining limitations.
 
 ## Run locally
 

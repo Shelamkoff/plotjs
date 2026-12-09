@@ -53,7 +53,7 @@ Types: `ChartTarget`, `DatumHighlight`, `DatumInspectionChart`, `DatumNavigator`
 
 The installed-package check compares the actual ESM runtime exports against the explicit catalogue, then uses TypeScript's semantic export table to verify every declared value and type name in all four installed entry declarations. Additional positive and negative consumer witnesses run in NodeNext and bundler resolution, including a DOM-free core consumer. Internal deep imports must remain unavailable. This catches accidental additions/removals of named exports and declaration errors; it is not an exhaustive signature-level semantic-versioning checker.
 
-The package remains private and unpublished. Freezing the catalogue for a stable release, choosing the final version and enabling npm publication require explicit release decisions.
+The package remains private and unpublished. Freezing the catalogue for a stable release, choosing the final version and enabling npm publication require explicit release decisions; see the [release checklist](release-checklist.md).
 
 ## Declaration signature review gate
 
