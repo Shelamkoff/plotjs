@@ -126,5 +126,6 @@
   "public-formatter-preserve-duplicate-labels public-formatter-validate-later-label",
   "public-update-unknown-error-kind public-append-invalid-limit-read public-append-retained-error-identity public-update-series-array-freeze",
   "public-column-copy-view-offset public-point-at-row-index public-column-missing-y-size-validation",
-  "public-ring-append-busy public-ring-cold-snapshot-during-validation"
+  "public-ring-append-busy public-ring-cold-snapshot-during-validation",
+  "ring-position-count-kept ring-position-same-publication ring-position-empty-overlap"
 ]

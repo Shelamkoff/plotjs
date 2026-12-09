@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"ring-position-count-kept","path":"src/ring-buffer.ts","before":"this.#advance(count);","after":"this.#advance(kept);","tests":["ring-provenance-witness.test.mjs"]},
+  {"id":"ring-position-same-publication","path":"src/ring-buffer.ts","before":"b.end<=a.end","after":"b.end<a.end","tests":["ring-provenance-witness.test.mjs"]},
+  {"id":"ring-position-empty-overlap","path":"src/ring-buffer.ts","before":"start>=a.end","after":"start>a.end","tests":["ring-provenance-witness.test.mjs"]},
   {"id":"public-ring-append-busy","path":"src/ring-buffer.ts","before":"append(point:DataPoint):void {\n    this.#assertIdle();this.#busy=true;","after":"append(point:DataPoint):void {\n    this.#assertIdle();this.#busy=false;","tests":["ring-reentry-witness.test.mjs"]},
   {"id":"public-ring-cold-snapshot-during-validation","path":"src/ring-buffer.ts","before":"if(this.#snapshot!==undefined)return this.#snapshot;\n    const start=this.#physical(0);","after":"if(this.#snapshot!==undefined)return this.#snapshot;\n    this.#assertIdle();\n    const start=this.#physical(0);","tests":["ring-reentry-witness.test.mjs"]},
   {"id":"public-column-copy-view-offset","path":"src/data.ts","before":"if(window===undefined)return new Float64Array(source);","after":"if(window===undefined)return new Float64Array(source.buffer,0,source.length).slice();","tests":["columnar-access-witness.test.mjs"]},
