@@ -107,5 +107,6 @@
   "public-viewport-best-tie public-viewport-best-last public-viewport-tolerance-equality",
   "public-viewport-pair-error-kind public-viewport-invalid-render",
   "public-affine-underflow-zero-sign public-affine-tie-zero-sign",
-  "public-sector-signed-cardinal-projection"
+  "public-sector-signed-cardinal-projection",
+  "public-hit-closed-rectangle-far-boundary public-hit-partition-nearest"
 ]

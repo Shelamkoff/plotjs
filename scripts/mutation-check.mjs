@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-hit-closed-rectangle-far-boundary","path":"src/hit.ts","before":"  if(g.kind==='point')return false;\n  const w=","after":"  if(g.kind==='rect'&&(x0===right||y0===bottom))return true;\n  if(g.kind==='point')return false;\n  const w=","tests":["clipped-hit-witness.test.mjs"]},
+  {"id":"public-hit-partition-nearest","path":"src/hit.ts","before":"for(const grid of grids){const hit=grid.hitTest(x,y,best?.distance??tolerance);if(hit)best=hit;}","after":"for(const grid of grids){const hit=grid.hitTest(x,y,tolerance);if(hit)best=hit;}","tests":["clipped-hit-witness.test.mjs"]},
   {"id":"public-sector-signed-cardinal-projection","path":"src/affine-fallback.ts","before":"const dot=add(multiply(dx,du),multiply(dy,dv));","after":"let dot=add(multiply(dx,du),multiply(dy,dv));\n  if((u===0||v===0)&&dot.n<0n)dot=absDyadic(dot);","tests":["radial-cardinal-witness.test.mjs"]},
   {"id":"public-affine-underflow-zero-sign","path":"src/affine-fallback.ts","before":"if(exponent< -1075)return negative?-0:0;","after":"if(exponent< -1075)return 0;","tests":["signed-zero-projection.test.mjs"]},
   {"id":"public-affine-tie-zero-sign","path":"src/affine-fallback.ts","before":"return negative?-value:value;","after":"return negative&&value!==0?-value:value;","tests":["signed-zero-projection.test.mjs"]},
