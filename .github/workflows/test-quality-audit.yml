@@ -111,6 +111,7 @@ jobs:
           - 'legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup'
           - 'source-table-publish-reader-before-complete-page'
           - 'datum-highlight-retain-owner-after-destroy datum-highlight-stop-cleanup-after-error datum-highlight-drop-initialization-cause'
+          - 'datum-observer-drop-later-error datum-nested-delivery-clears-outer-guard datum-refresh-invalidates-committed-selection datum-invalidation-loses-observer-error'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

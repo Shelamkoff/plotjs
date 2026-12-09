@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ColumnarData,RingBuffer,createChartEngine,createRadialChartEngine} from '../dist/index.js';
+import {ColumnarData,RingBuffer,createChartEngine,createRadialChartEngine,ChartEventError} from '../dist/index.js';
 import {mountDatumNavigator,mountDatumHighlight} from '../dist/interaction.js';
 import {HitList} from '../dist/hit-storage.js';
 
@@ -171,7 +171,17 @@ test('selection observers read latest frame through nested chart refresh, not an
  nav.on('change',()=>{
   events++;
   assert.throws(()=>nav.goTo(1),/busy/);
-  if(!once){once=true;f.chart.update(cfg(rows,{width:900}));}
+  if(!once){
+   once=true;f.chart.update(cfg(rows,{width:900}));
+   // The outer delivery is still active after the nested refresh.
+   assert.throws(()=>nav.goTo(1),{name:'Error',message:'Datum navigator is busy'});
+   const panel=role(root,'datum-navigator'),input=role(panel,'datum-jump');
+   action(panel,'next').fire('click');
+   assert.equal(panel.fire('keydown',{key:'ArrowRight'}).defaultPrevented,false);
+   input.value='2';action(panel,'go').fire('click');
+   assert.equal(nav.getIndex(),8);
+   assert.equal(nav.getSelection().frame.width,900);
+  }
  });
  const snapshots=[];nav.on('change',()=>snapshots.push(nav.getSelection()));
  nav.goTo(8);assert.equal(events,2);assert.ok(snapshots.every(s=>s.frame.width===900&&s.index===8));
@@ -183,16 +193,72 @@ test('selection observers read latest frame through nested chart refresh, not an
  assert.equal(nav.getIndex(),9);assert.equal(record.index,8);off();
  f.chart.destroy();a.destroy();
 });
-test('failed automatic DOM refresh invalidates prior-frame selection and hides highlight',()=>{
+test('selection observer failures preserve exact causes, ordered delivery and committed selection on navigation and refresh',()=>{
  const f=engine(),root=fixture(),overlay=fixture(),nav=mountDatumNavigator(f.chart,root);
- mountDatumHighlight(nav,overlay);
- const marker=role(overlay,'datum-highlight'),position=role(root,'datum-position');
- Object.defineProperty(position,'textContent',{configurable:true,get(){return 'old';},set(){throw Error('panel host failed');}});
- assert.throws(()=>f.chart.update(cfg(rows.slice(0,2))),/committed/);
- assert.equal(nav.getSelection(),undefined);assert.equal(marker.style.display,'none');
- delete position.textContent;position.textContent='';
- f.chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(marker.style.display,'');
- f.chart.destroy();
+ const first=new Error('first change failure'),second={reason:'second change failure'};
+ const seen=[],prior=nav.getSelection(),oldFrame=f.chart.getFrame();
+ const record=(name,event)=>seen.push({name,event,selection:nav.getSelection()});
+ const a=nav.on('change',event=>{record('first',event);throw first;});
+ const b=nav.on('change',event=>{record('middle',event);});
+ const c=nav.on('change',event=>{record('second',event);throw second;});
+ const layer=mountDatumHighlight(nav,overlay),d=nav.on('change',event=>record('last',event));
+ const panel=role(root,'datum-navigator'),marker=role(overlay,'datum-highlight');
+ const causes=error=>{
+  assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);
+  assert.equal(error.errors[0],first);assert.equal(error.errors[1],second);
+ };
+ function check(index,count,frame,y){
+  const selection=nav.getSelection();
+  assert.equal(nav.getIndex(),index);assert.equal(selection.index,index);assert.equal(selection.count,count);
+  assert.equal(selection.frame,frame);assert.ok(Object.isFrozen(selection));
+  assert.equal(selection.hit.source.pointIndex,index);assert.equal(selection.hit.source.point.y,y);
+  assert.equal(value(panel,'y'),String(y));assert.equal(marker.style.display,'');
+  assert.deepEqual(seen.map(s=>s.name),['first','middle','second','last']);
+  for(const entry of seen){assert.deepEqual(entry.event,{type:'change'});assert.equal(entry.selection,selection);}
+  seen.length=0;
+ }
+ try{
+  assert.throws(()=>nav.goTo(5),error=>{causes(error);return true;});
+  check(5,25,oldFrame,6);assert.equal(f.renders,1);
+  assert.throws(()=>f.chart.update(cfg([{x:1,y:41},{x:2,y:42},{x:3,y:43}],{width:800})),error=>{
+   assert.ok(error instanceof ChartEventError);assert.equal(error.eventType,'update');assert.equal(error.errors.length,1);
+   causes(error.errors[0]);return true;
+  });
+  const frame=f.chart.getFrame();assert.notEqual(frame,oldFrame);assert.equal(frame.width,800);
+  check(2,3,frame,43);assert.equal(f.renders,2);
+  assert.equal(prior.index,0);assert.equal(prior.frame,oldFrame);assert.equal(prior.hit.source.point.y,1);
+  a();a();c();c();
+  nav.goTo(1);assert.equal(nav.getIndex(),1);assert.equal(value(panel,'y'),'42');
+  assert.deepEqual(seen.map(s=>s.name),['middle','last']);
+ }finally{a();b();c();d();layer.destroy();nav.destroy();f.chart.destroy();}
+});
+test('failed automatic DOM refresh invalidates prior-frame selection, hides highlight and preserves both failures',()=>{
+ const f=engine(),root=fixture(),overlay=fixture(),nav=mountDatumNavigator(f.chart,root);
+ nav.goTo(5);const old=nav.getSelection(),oldFrame=f.chart.getFrame();
+ const hostFailure=new Error('panel host failed'),observerFailure=new Error('invalidation observer failed'),seen=[];
+ const off=nav.on('change',event=>{seen.push({event,index:nav.getIndex(),selection:nav.getSelection()});throw observerFailure;});
+ const layer=mountDatumHighlight(nav,overlay),marker=role(overlay,'datum-highlight'),panel=role(root,'datum-navigator'),position=role(panel,'datum-position');
+ const descriptor=Object.getOwnPropertyDescriptor(position,'textContent');
+ Object.defineProperty(position,'textContent',{configurable:true,get(){return 'old';},set(){throw hostFailure;}});
+ try{
+  assert.throws(()=>f.chart.update(cfg(rows.slice(0,2),{width:750})),error=>{
+   assert.ok(error instanceof ChartEventError);assert.equal(error.eventType,'update');assert.equal(error.errors.length,1);
+   const both=error.errors[0];assert.ok(both instanceof AggregateError);assert.equal(both.errors.length,2);
+   assert.equal(both.errors[0],hostFailure);
+   assert.ok(both.errors[1] instanceof AggregateError);assert.equal(both.errors[1].errors.length,1);
+   assert.equal(both.errors[1].errors[0],observerFailure);return true;
+  });
+  assert.notEqual(f.chart.getFrame(),oldFrame);assert.equal(f.chart.getFrame().width,750);assert.equal(f.renders,2);
+  assert.equal(nav.getSelection(),undefined);assert.equal(nav.getIndex(),undefined);assert.equal(marker.style.display,'none');
+  assert.deepEqual(seen,[{event:{type:'change'},index:undefined,selection:undefined}]);
+  assert.equal(old.index,5);assert.equal(old.frame,oldFrame);assert.equal(old.hit.source.point.y,6);
+  action(panel,'next').fire('click');assert.equal(nav.getSelection(),undefined);assert.equal(seen.length,1);
+  off();Object.defineProperty(position,'textContent',descriptor);
+  f.chart.update(cfg(rows,{width:800}));
+  assert.equal(nav.getIndex(),0);assert.equal(nav.getSelection().frame,f.chart.getFrame());
+  assert.equal(value(panel,'y'),'1');assert.equal(marker.style.display,'');assert.equal(marker.getAttribute('viewBox'),'0 0 800 300');
+  assert.equal(f.renders,3);
+ }finally{off();Object.defineProperty(position,'textContent',descriptor);layer.destroy();nav.destroy();f.chart.destroy();}
 });
 test('highlight failed initialization preserves the host error and attempts every subscription rollback',()=>{
  const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture(),foreign=root.ownerDocument.createElement('span');

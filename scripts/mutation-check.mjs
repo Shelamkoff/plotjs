@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"datum-observer-drop-later-error","path":"src/datum-navigator.ts","before":"if(errors.length)throw new AggregateError(errors,'Datum selection committed; observers failed');","after":"if(errors.length)throw new AggregateError(errors.slice(0,1),'Datum selection committed; observers failed');","tests":["datum-navigator.test.mjs"]},
+  {"id":"datum-nested-delivery-clears-outer-guard","path":"src/datum-navigator.ts","before":"finally{notifying=prior;}","after":"finally{notifying=false;}","tests":["datum-navigator.test.mjs"]},
+  {"id":"datum-refresh-invalidates-committed-selection","path":"src/datum-navigator.ts","before":"if(owner===owned&&selection&&selection.frame!==owned.chart.getFrame()){","after":"if(owner===owned&&selection){","tests":["datum-navigator.test.mjs"]},
+  {"id":"datum-invalidation-loses-observer-error","path":"src/datum-navigator.ts","before":"try{notifyChange();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum refresh and invalidation failed');}","after":"try{notifyChange();}catch{throw error;}","tests":["datum-navigator.test.mjs"]},
   {"id":"datum-highlight-retain-owner-after-destroy","path":"src/datum-highlight.ts","before":"const owned=owner;if(!owned)return;owner=undefined;revision++;","after":"const owned=owner;if(!owned)return;revision++;","tests":["datum-navigator.test.mjs"]},
   {"id":"datum-highlight-stop-cleanup-after-error","path":"src/datum-highlight.ts","before":"for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}","after":"for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);break;}","tests":["datum-navigator.test.mjs"]},
   {"id":"datum-highlight-drop-initialization-cause","path":"src/datum-highlight.ts","before":"throw new AggregateError([error,cleanup],'Datum highlight initialization and cleanup failed');","after":"throw cleanup;","tests":["datum-navigator.test.mjs"]},
