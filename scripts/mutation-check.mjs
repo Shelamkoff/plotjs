@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-extension-rectangle-tail","path":"src/series.ts","before":"for(let i=0;i<mark.coordinates.length;i+=4) {","after":"for(let i=0;i<4;i+=4) {","tests":["extension-contract-witness.test.mjs"]},
+  {"id":"public-extension-y-padding","path":"src/scene.ts","before":"plan.padding=Math.max(plan.padding,yp);","after":"plan.padding=Math.max(plan.padding,isBuiltInSeries(definition)?yp:0);","tests":["extension-contract-witness.test.mjs"]},
   {"id":"public-unqueried-frame-stale","path":"src/engine.ts","before":"current=candidate;frame=frameOf(candidate.scene);index=undefined;","after":"current=candidate;frame=index!==undefined?frameOf(candidate.scene):frame!;index=undefined;","tests":["stream-hit.test.mjs","stream-scatter-grid.test.mjs"]},
   {"id":"public-radial-invalid-render","path":"src/engine.ts","before":"        const candidate=owned.build(next,current);","after":"        let candidate:B;try{candidate=owned.build(next,current);}catch(error){if(current?.scene.coordinateSystem==='radial')owned.renderer.render(current.scene);throw error;}","tests":["radial.test.mjs"]},
   {"id":"public-radial-value-error-kind","path":"src/radial.ts","before":"throw new RangeError('Radial value must be finite and nonnegative');","after":"throw new TypeError('Radial value must be finite and nonnegative');","tests":["radial.test.mjs"]},
