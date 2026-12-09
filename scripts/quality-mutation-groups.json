@@ -104,5 +104,6 @@
   "public-observer-all-errors public-interaction-detach-before-host-cleanup",
   "public-resize-observed-target public-resize-report-before-callback",
   "public-wheel-line-units public-wheel-page-height public-wheel-clamp public-wheel-consumer-recovery",
-  "public-viewport-best-tie public-viewport-best-last public-viewport-tolerance-equality"
+  "public-viewport-best-tie public-viewport-best-last public-viewport-tolerance-equality",
+  "public-viewport-pair-error-kind public-viewport-invalid-render"
 ]

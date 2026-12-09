@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-viewport-pair-error-kind","path":"src/viewport.ts","before":"if(!Array.isArray(viewport)||viewport.length!==2)throw new TypeError('Viewport must be a pair');","after":"if(!Array.isArray(viewport)||viewport.length!==2)throw new RangeError('Viewport must be a pair');","tests":["viewport-update-witness.test.mjs"]},
+  {"id":"public-viewport-invalid-render","path":"src/engine.ts","before":"        const candidate=owned.build(next,current);","after":"        let candidate:B;try{candidate=owned.build(next,current);}catch(error){if(error instanceof RangeError&&error.message==='Viewport must ascend within the full domain')owned.renderer.render(current!.scene);throw error;}","tests":["viewport-update-witness.test.mjs"]},
   {"id":"public-viewport-best-tie","path":"src/viewport.ts","before":"if(best===undefined||error<bestError){best=viewport;bestError=error;}","after":"if(best===undefined||error<=bestError){best=viewport;bestError=error;}","tests":["viewport-solver-witness.test.mjs"]},
   {"id":"public-viewport-best-last","path":"src/viewport.ts","before":"if(best===undefined||error<bestError){best=viewport;bestError=error;}","after":"if(best===undefined||Number.isFinite(error)){best=viewport;bestError=error;}","tests":["viewport-solver-witness.test.mjs"]},
   {"id":"public-viewport-tolerance-equality","path":"src/viewport.ts","before":"if(bestError<=tolerance)break;","after":"if(bestError<tolerance)break;","tests":["viewport-solver-witness.test.mjs"]},
