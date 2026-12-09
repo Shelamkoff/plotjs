@@ -392,6 +392,99 @@ test('retained SVG invalidates text when only shortened form changes and preserv
  const last=role(svg,'axes');chart.update(first);assert.equal(role(svg,'axes'),last);chart.destroy();
 });
 
+for(const orientation of ['vertical','horizontal']){
+ test('retained SVG independently invalidates accessible names and rotated centers, with detached failure recovery ('+orientation+')',()=>{
+  let suffix=' <original>',displayWidth=24,displayHeight=10;
+  const horizontal=orientation==='horizontal';
+  const {svg}=svgFixture();
+  const first=config([stable],{width:768,height:512,orientation,
+   insets:{left:128,right:128,top:128,bottom:128},
+   theme:{tickGap:6},
+   xAxis:{domain:[0,100],ticks:3,labelMaxWidth:24,labelRotation:-90,format:v=>'X'+v/50+suffix},
+   yAxis:{domain:[0,10],ticks:3,format:v=>'P'+v},
+   axisLabelLayout:{measure(label){
+    if(/^X[012]…$/.test(label))return {width:displayWidth,height:displayHeight};
+    return {width:label.length*8,height:10};
+   },minGap:4}});
+  const chart=createSvgChart(svg,first,{incremental:true});
+  const group=svg.firstChild,plot=role(svg,'plot'),mark=plot.firstChild,bg=role(svg,'background'),grid=role(svg,'grid').attrs.get('d');
+  assert.ok(group&&plot&&mark&&bg&&grid);
+  let updates=0;chart.on('update',()=>updates++);
+  const names=()=>[0,1,2].map(i=>'X'+i+suffix);
+  const xNodes=()=>role(svg,'labels').children.filter(n=>n.attrs.get('aria-label')?.startsWith('X')||n.textContent.startsWith('X'));
+  function verifyGeometry(){
+   assert.equal(svg.firstChild,group);assert.equal(role(svg,'plot'),plot);
+   assert.equal(plot.firstChild,mark);assert.equal(role(svg,'background'),bg);
+   assert.equal(role(svg,'grid').attrs.get('d'),grid);
+   assert.deepEqual(chart.getScene().plot,{x:128,y:128,width:512,height:256});
+  }
+  function verifyShortened(){
+   verifyGeometry();const nodes=xNodes();
+   assert.equal(nodes.length,3);
+   for(const [i,node] of nodes.entries()){
+    const x=horizontal?122-displayHeight/2:128+256*i;
+    const y=horizontal?128+128*i:390+displayWidth/2;
+    assert.equal(node.textContent,'X'+i+'…');
+    assert.equal(node.attrs.get('aria-label'),names()[i]);
+    assert.equal(node.attrs.get('x'),String(x));assert.equal(node.attrs.get('y'),String(y));
+    assert.equal(node.attrs.get('transform'),'rotate(-90 '+x+' '+y+')');
+    assert.equal(node.attrs.get('text-anchor'),'middle');assert.equal(node.attrs.get('dominant-baseline'),'central');
+   }
+  }
+  function changed(action){
+   const old=role(svg,'axes'),before=updates;
+   action();assert.notEqual(role(svg,'axes'),old);assert.equal(old.parentNode,null);
+   assert.equal(updates,before+1);verifyGeometry();
+  }
+  try{
+   verifyShortened();const beforeText=xNodes().map(n=>n.textContent);
+   const originalNames=names();
+   suffix=' <renamed>';
+   changed(()=>chart.update(first));verifyShortened();
+   assert.notDeepEqual(names(),originalNames);assert.deepEqual(xNodes().map(n=>n.textContent),beforeText);
+   const renamed=role(svg,'axes');chart.update(first);assert.equal(role(svg,'axes'),renamed);
+   const priorPositions=xNodes().map(n=>[n.attrs.get('x'),n.attrs.get('y')]);
+   if(horizontal)displayHeight=18;else displayWidth=20;
+   changed(()=>chart.update(first));verifyShortened();
+   for(const [i,node] of xNodes().entries()){
+    assert.equal(node.attrs.get(horizontal?'y':'x'),priorPositions[i][horizontal?1:0]);
+    assert.notEqual(node.attrs.get(horizontal?'x':'y'),priorPositions[i][horizontal?0:1]);
+   }
+   const retained=role(svg,'axes'),frame=chart.getFrame(),snapshot=tree(svg),priorUpdates=updates;
+   suffix=' <rejected>';
+   const error=new Error('detached accessible name assignment failed');
+   const doc=svg.ownerDocument,create=doc.createElementNS;
+   let failures=0;
+   doc.createElementNS=function(ns,tag){
+    const node=create.call(this,ns,tag),set=node.setAttribute;
+    node.setAttribute=function(k,v){
+     set.call(this,k,v);
+     if(k==='aria-label'&&v==='X1 <rejected>'){failures++;throw error;}
+    };
+    return node;
+   };
+   try{
+    assert.throws(()=>chart.update(first),actual=>actual===error);
+    assert.equal(failures,1);assert.equal(chart.getFrame(),frame);
+    assert.equal(role(svg,'axes'),retained);assert.deepEqual(tree(svg),snapshot);
+    assert.equal(updates,priorUpdates);verifyGeometry();
+   }finally{doc.createElementNS=create;}
+   changed(()=>chart.update(first));verifyShortened();
+   const same=role(svg,'axes');chart.update(first);assert.equal(role(svg,'axes'),same);
+   // Remove shortening: replacement nodes must not retain an obsolete
+   // accessible-name attribute, while the literal label remains intact.
+   const expanded={...first,xAxis:{...first.xAxis,labelMaxWidth:200}};
+   changed(()=>chart.update(expanded));
+   assert.deepEqual(xNodes().map(n=>n.textContent),names());
+   assert.ok(xNodes().every(n=>!n.attrs.has('aria-label')));
+   // With a zero budget the labels are hidden, but not their grid lines.
+   const hidden={...first,xAxis:{...first.xAxis,labelMaxWidth:0}};
+   changed(()=>chart.update(hidden));assert.equal(xNodes().length,0);
+   changed(()=>chart.update(first));verifyShortened();
+  }finally{chart.destroy();}
+ });
+}
+
 test('adaptive grid changes invalidate only SVG axes when final projection is unchanged',()=>{
  const {svg}=svgFixture(),first=config([stable],{xAxis:{domain:[0,100],ticks:'auto',tickSpacing:40}});
  const chart=createSvgChart(svg,first,{incremental:true}),plot=role(svg,'plot'),mark=plot.firstChild,axes=role(svg,'axes');

@@ -105,6 +105,7 @@
   "axis-label-tie-later-start axis-corner-filter-hidden-x axis-label-spacing-exclusive",
   "adaptive-angle-later-tie adaptive-angle-ignore-full-labels adaptive-width-ignore-outward-budget axis-label-split-grapheme axis-measure-replace-user-error",
   "canvas-label-restore-on-success-only canvas-label-transform-order canvas-measurer-ignore-advance canvas-measurer-ignore-font-box",
+  "svg-axes-key-ignore-original-accessible-name svg-axes-key-ignore-rotated-x svg-axes-key-ignore-rotated-y",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
