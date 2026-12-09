@@ -79,3 +79,24 @@ test('nice mode rejects unsupported scales and invalid options without committin
  assert.equal(renders,1);assert.deepEqual(chart.getScene().xTicks,old.xTicks);
  chart.update({...spec,xAxis:{tickMode:'nice'}});assert.equal(renders,2);chart.destroy();
 });
+
+test('nice decimal grids match an enumerated lattice, including full even fallback',()=>{
+ // Finite exhaustive domain: integer endpoints -20..20. A fixed
+ // table of decimal grids in tenths avoids the production decimal
+ // decomposition, exponent selection and signed floor/ceiling code.
+ const counts=[2,3,5,9,17],grids=[1,2,5,10,20,50,100,200,500].map(step=>({step,
+  ticks:Array.from({length:1001},(_,i)=>i-500).filter(i=>i%step===0)}));
+ let cases=0,interiorFallbacks=0;
+ for(let a=-20;a<20;a++)for(let b=a+1;b<=20;b++)for(const count of counts){
+  const grid=grids.find(g=>g.step*(count-1)>=(b-a)*10);
+  const selected=grid.ticks.filter(v=>v>=10*a&&v<=10*b).map(v=>v/10);
+  // Powers-of-two subdivision denominators make every fallback value
+  // exactly representable. Never use LinearScale as the oracle.
+  const expected=selected.length>=2?selected:Array.from({length:count},(_,i)=>a+(b-a)*i/(count-1));
+  if(selected.length<2&&count>2)interiorFallbacks++;
+  assert.deepEqual(niceLinearTicks([a,b],count),expected,JSON.stringify({a,b,count,step:grid.step}));
+  cases++;
+ }
+ assert.equal(cases,4100);
+ assert.ok(interiorFallbacks>0,'must exercise fallback with interior ticks');
+});
