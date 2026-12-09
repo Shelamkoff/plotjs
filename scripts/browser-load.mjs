@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
+import {assertBrowserLoadEvidence} from './browser-load-evidence.mjs';
 import {createHash} from 'node:crypto';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -134,6 +135,7 @@ try{
    assert.ok(r.stdout.includes('data-status="pass"'),String(report??r.stdout.slice(-3000)));
    assert.ok(report,'Missing browser report');
    const result=JSON.parse(report.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));
+   assertBrowserLoadEvidence(c,result);
    if(c.pathProbe){
     assert.equal(typeof result.pixelBytes,'string','Missing RGBA bytes');
     const rgba=Buffer.from(result.pixelBytes,'base64');

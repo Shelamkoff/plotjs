@@ -12,6 +12,7 @@ on:
       - 'tests/browser.html'
       - 'benchmarks/browser-load.html'
       - 'scripts/browser-load.mjs'
+      - 'scripts/browser-load-evidence.mjs'
       - 'scripts/mutation-check.mjs'
       - 'tests/svg-path-cache.test.mjs'
       - 'benchmarks/svg-command-serialization.mjs'
@@ -88,6 +89,7 @@ jobs:
           git archive 57b93e156747f71f5a21ab54ff0d62ad884170b2 | tar -x -C "$prior"
           ln -s "$PWD/node_modules" "$prior/node_modules"
           cp scripts/browser-load.mjs "$prior/scripts/browser-load.mjs"
+          cp scripts/browser-load-evidence.mjs "$prior/scripts/browser-load-evidence.mjs"
           cp benchmarks/browser-load.html "$prior/benchmarks/browser-load.html"
           (cd "$prior" && npm run benchmark:browser -- --growth-disks --shard=${{ matrix.shard }}/4) | tee "$RUNNER_TEMP/growth-before.log"
           node scripts/browser-load.mjs --growth-disks --shard=${{ matrix.shard }}/4 | tee "$RUNNER_TEMP/growth-after.log"
