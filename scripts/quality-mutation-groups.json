@@ -124,5 +124,6 @@
   "public-bubble-visibility-domain public-bubble-effective-domain",
   "public-composed-empty-column-slot",
   "public-formatter-preserve-duplicate-labels public-formatter-validate-later-label",
-  "public-update-unknown-error-kind public-append-invalid-limit-read public-append-retained-error-identity public-update-series-array-freeze"
+  "public-update-unknown-error-kind public-append-invalid-limit-read public-append-retained-error-identity public-update-series-array-freeze",
+  "public-column-copy-view-offset public-point-at-row-index public-column-missing-y-size-validation"
 ]
