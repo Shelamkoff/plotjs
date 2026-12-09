@@ -250,6 +250,113 @@ test('cancelled or failed pan preview does not consume movement; accepted no-op 
  assert.equal(requests.length,3);close(chart.getFrame().navigation.x.domain[1],9.4);
  binding.destroy();chart.destroy();
 });
+// A 32-unit window over a 64-unit domain, with fixed logical ranges.
+// Each eighth of the physical range corresponds to exactly four data
+// units. These expected proposals do not call the production solver.
+function panFixture(orientation,kind){
+ const initial={width:720,height:400,insets:{left:40,right:40,top:40,bottom:40},series:[],orientation,
+  xAxis:{domain:[0,64],viewport:[16,48]}};
+ let current=initial,renders=0,mode='ok',consumer='commit',prepares=0;
+ const predictionError=new Error('pan prediction failed'),consumerError=new Error('pan consumer failed');
+ const target=new Target(),chart=createChartEngine(current,{render(){renders++;},destroy(){}}),requests=[],predictions=[];
+ const range=orientation==='horizontal'?[40,360]:[40,680];
+ const span=range[1]-range[0],middle=range[0]+span/2;
+ function predict(viewport,frame){
+  assert.equal(frame,chart.getFrame());predictions.push({viewport,frame});
+  if(mode==='throw')throw predictionError;
+  if(mode==='cancel')return undefined;
+  if(mode==='invalid')return [40,40];
+  return range.slice();
+ }
+ const options={mapPointer:p=>p,wheel:false,onChange(request){
+  assert.equal(request.frame,chart.getFrame());
+  assert.equal(request.reason,'pan');assert.ok(Object.isFrozen(request)&&Object.isFrozen(request.viewport));
+  assert.equal(request.zoom,undefined);assert.equal(request.pinch,undefined);
+  if(kind==='plain')assert.equal(request.pan,undefined);
+  else{
+   assert.ok(request.pan);assert.equal(request.pan.viewport,request.viewport);
+   assert.ok(Object.isFrozen(request.pan));
+  }
+  requests.push(request);
+  if(consumer==='throw')throw consumerError;
+  if(consumer==='decline')return;
+  current={...current,xAxis:{...current.xAxis,viewport:request.viewport}};chart.update(current);
+ }};
+ if(kind==='direct')options.previewPanRange=function(viewport,frame){assert.equal(this,options);return predict(viewport,frame);};
+ if(kind==='prepared')options.preparePanRange=function(frame){assert.equal(this,options);assert.equal(frame,chart.getFrame());prepares++;return viewport=>predict(viewport,frame);};
+ const binding=attachViewportNavigation(chart,target,options);
+ function send(type,offset,extra={}){
+  const pos=middle+span*offset,coords=orientation==='horizontal'?{clientX:360,clientY:pos}:{clientX:pos,clientY:200};
+  return target.fire(type,{...coords,...extra});
+ }
+ return {chart,target,binding,requests,predictions,range,send,predictionError,consumerError,
+  set mode(value){mode=value;},set consumer(value){consumer=value;},get renders(){return renders;},get prepares(){return prepares;},
+  destroy(){binding.destroy();chart.destroy();}};
+}
+for(const orientation of ['vertical','horizontal'])for(const kind of ['direct','prepared']){
+ test('rejected pan predictions preserve accepted baseline and bounded no-op advances it ('+orientation+', '+kind+')',()=>{
+  const p=panFixture(orientation,kind),{chart,target,send,requests,predictions}=p,initial=chart.getFrame();
+  let prevented=0;
+  try{
+   assert.deepEqual(initial.navigation.x.range,p.range);assert.deepEqual(initial.navigation.x.domain,[16,48]);
+   assert.equal(send('pointerdown',0).defaultPrevented,true);assert.deepEqual([...target.captured],[1]);
+   assert.equal(send('pointermove',0).defaultPrevented,false);assert.equal(predictions.length,0);assert.equal(p.prepares,0);
+   p.mode='cancel';
+   assert.equal(send('pointermove',-1/8).defaultPrevented,false);
+   p.mode='throw';
+   assert.throws(()=>send('pointermove',-1/4,{preventDefault(){prevented++;}}),error=>error===p.predictionError);
+   p.mode='invalid';
+   assert.throws(()=>send('pointermove',-5/16,{preventDefault(){prevented++;}}),RangeError);
+   assert.equal(prevented,0);assert.equal(requests.length,0);assert.equal(chart.getFrame(),initial);assert.equal(p.renders,1);
+   assert.deepEqual([...target.captured],[1]);
+   assert.deepEqual(predictions.map(x=>x.viewport),[[20,52],[24,56],[26,58]]);
+   assert.ok(predictions.every(x=>x.frame===initial));
+   p.mode='ok';
+   assert.equal(send('pointermove',-3/8).defaultPrevented,true);
+   assert.deepEqual(requests[0].viewport,[28,60]);assert.equal(requests[0].frame,initial);
+   assert.equal(requests[0].pan.passes,1);assert.equal(requests[0].pan.pixelError,0);assert.equal(requests[0].pan.converged,true);
+   assert.deepEqual(chart.getFrame().navigation.x.domain,[28,60]);assert.equal(p.renders,2);
+   assert.equal(send('pointermove',-1/2).defaultPrevented,true);
+   assert.deepEqual(requests[1].viewport,[32,64]);assert.equal(p.renders,3);
+   const bound=chart.getFrame(),before=predictions.length;
+   assert.equal(send('pointermove',-3/4).defaultPrevented,false);
+   assert.equal(chart.getFrame(),bound);assert.equal(requests.length,2);assert.equal(predictions.length,before);
+   assert.equal(send('pointermove',-5/8).defaultPrevented,true);
+   assert.deepEqual(requests[2].viewport,[28,60]);assert.equal(requests[2].frame,bound);
+   assert.deepEqual(chart.getFrame().navigation.x.domain,[28,60]);assert.equal(p.renders,4);
+   assert.equal(predictions.length,6);assert.equal(p.prepares,kind==='prepared'?6:0);
+   assert.deepEqual([...target.captured],[1]);send('pointerup',-5/8);assert.equal(target.captured.size,0);
+  }finally{p.destroy();}
+ });
+}
+for(const orientation of ['vertical','horizontal'])for(const kind of ['plain','direct','prepared']){
+ test('accepted pan advances baseline even if consumer throws or declines ('+orientation+', '+kind+')',()=>{
+  const p=panFixture(orientation,kind),{chart,target,send,requests}=p,initial=chart.getFrame();
+  let prevented=0;
+  try{
+   assert.equal(send('pointerdown',0).defaultPrevented,true);
+   p.consumer='throw';
+   assert.throws(()=>send('pointermove',-1/4,{preventDefault(){prevented++;}}),error=>error===p.consumerError);
+   assert.equal(prevented,1);assert.equal(requests.length,1);assert.deepEqual(requests[0].viewport,[24,56]);
+   assert.equal(chart.getFrame(),initial);assert.equal(p.renders,1);assert.deepEqual([...target.captured],[1]);
+   p.consumer='decline';
+   assert.equal(send('pointermove',-3/8).defaultPrevented,true);
+   assert.equal(requests.length,2);assert.deepEqual(requests[1].viewport,[20,52]);
+   assert.equal(chart.getFrame(),initial);assert.equal(p.renders,1);
+   p.consumer='commit';
+   assert.equal(send('pointermove',-1/2).defaultPrevented,true);
+   assert.equal(requests.length,3);assert.deepEqual(requests[2].viewport,[20,52]);
+   assert.equal(requests[2].frame,initial);assert.deepEqual(chart.getFrame().navigation.x.domain,[20,52]);assert.equal(p.renders,2);
+   const next=chart.getFrame();
+   assert.equal(send('pointermove',-3/8).defaultPrevented,true);
+   assert.equal(requests.length,4);assert.deepEqual(requests[3].viewport,[16,48]);assert.equal(requests[3].frame,next);
+   assert.deepEqual(chart.getFrame().navigation.x.domain,[16,48]);assert.equal(p.renders,3);
+   assert.equal(p.predictions.length,kind==='plain'?0:4);assert.equal(p.prepares,kind==='prepared'?4:0);
+   assert.deepEqual([...target.captured],[1]);send('pointerup',-3/8);assert.equal(target.captured.size,0);
+  }finally{p.destroy();}
+ });
+}
+
 test('pan preview reentrant update, capture loss, cancellation and nested input cannot publish stale requests',()=>{
  for(const mode of ['update','destroy','binding','lost','nested','cancel','invalid','predict-update']){
   const spec={...base,xAxis:{viewport:[2,8]}},chart=createChartEngine(spec,renderer),target=new Target();

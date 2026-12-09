@@ -114,6 +114,7 @@ jobs:
           - 'datum-observer-drop-later-error datum-nested-delivery-clears-outer-guard datum-refresh-invalidates-committed-selection datum-invalidation-loses-observer-error'
           - 'interaction-read-superseded-mapped-position interaction-query-superseded-position interaction-publish-superseded-hit overlay-publish-superseded-tooltip'
           - 'navigation-capture-drop-rollback-error navigation-capture-release-first-only navigation-transition-drop-survivor-error'
+          - 'pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
