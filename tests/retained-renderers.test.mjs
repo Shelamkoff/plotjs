@@ -651,3 +651,93 @@ test('Canvas FIFO chunk assembly failure leaves the committed model and native p
   for(const [path,saved] of prior)assert.deepEqual(path.commands,saved);
  }finally{chart.destroy();}
 });
+
+
+test('retained SVG FIFO line, step and area paths follow exact source-row geometry across gaps, growth and eviction',()=>{
+ const capacity=1536,initialCount=800,gaps=new Set([0,1,770,772,1300,1301,1900,1902,2300,2301]);
+ const row=i=>({x:i,y:gaps.has(i)?null:2+(i*17)%250});
+ const batches=[1,255,1,256,1,255,256,257,513];
+ const modes=[['line',undefined],['step-line','before'],['step-line','after'],['step-line','middle'],['area',undefined]];
+ const baseline=8;
+ let cases=0,singletons=0,closed=0;
+ for(const [kind,step] of modes)for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal',ring=new RingBuffer(capacity),{svg}=svgFixture();
+  let end=initialCount;
+  ring.appendMany(Array.from({length:end},(_,i)=>row(i)));
+  const make=()=>({width:horizontal?384:640,height:horizontal?640:384,orientation,
+   insets:{left:64,right:64,top:64,bottom:64},xAxis:{domain:[0,4096],viewport:[0,4096]},
+   yAxis:{domain:[0,256],viewport:[0,256]},hitTesting:true,
+   series:[{id:'p',kind,data:ring.snapshot(),...(step===undefined?{}:{step}),
+    ...(kind==='area'?{baseline}:{}),style:{stroke:'rgba(1,2,3,.4)',fill:'rgba(4,5,6,.5)',radius:3}}]});
+  const chart=createSvgChart(svg,make(),{incremental:true});
+  const group=svg.firstChild,plot=role(svg,'plot'),axes=role(svg,'axes'),bg=role(svg,'background');
+  let updates=0;chart.on('update',()=>updates++);
+  const physical=(x,y)=>horizontal?[64+y,64+x/8]:[64+x/8,320-y];
+  function path(points){return points.map(([x,y],i)=>(i?'L':'M')+x+' '+y).join('');}
+  function expected(rows){
+   const runs=[];let run=[];
+   for(const r of rows){
+    if(r.y===null){if(run.length)runs.push(run);run=[];}
+    else run.push(r);
+   }
+   if(run.length)runs.push(run);
+   const result=[];
+   for(const points of runs){
+    if(points.length===1){
+     const [x,y]=physical(points[0].x,points[0].y),r=3,left=(x-r)+' '+y,right=(x+r)+' '+y;
+     result.push(['dots','M'+left+'A3 3 0 1 1 '+right+'A3 3 0 1 1 '+left+'Z']);
+     singletons++;continue;
+    }
+    const projected=points.map(p=>physical(p.x,p.y));
+    if(kind==='area'){
+     result.push(['polygon',path([physical(points[0].x,baseline),...projected,physical(points.at(-1).x,baseline)])+'Z']);
+     closed++;
+    }
+    if(kind==='step-line'){
+     const expanded=[projected[0]];
+     for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      if(step==='before')expanded.push(physical(a.x,b.y));
+      else if(step==='after')expanded.push(physical(b.x,a.y));
+      else{
+       const mid=(a.x+b.x)/2;
+       expanded.push(physical(mid,a.y),physical(mid,b.y));
+      }
+      expanded.push(projected[i]);
+     }
+     result.push(['polyline',path(expanded)]);
+    }else result.push(['polyline',path(projected)]);
+   }
+   return result;
+  }
+  function verify(){
+   const start=Math.max(0,end-capacity),rows=Array.from({length:end-start},(_,i)=>row(start+i));
+   const wanted=expected(rows);
+   assert.deepEqual(plot.children.map(n=>[n.attrs.get('data-plotjs-role'),n.attrs.get('d')]),wanted,
+    JSON.stringify({kind,step,orientation,start,end}));
+   const actual=chart.getScene();
+   assert.deepEqual(actual.plot,horizontal?{x:64,y:64,width:256,height:512}:{x:64,y:64,width:512,height:256});
+   const valid=rows.filter(r=>r.y!==null);
+   assert.equal(chart.getHitTargetCount(),valid.length);
+   for(const i of [0,Math.floor(valid.length/2),valid.length-1]){
+    const target=chart.getHitTargetAt(i);
+    assert.deepEqual([target.source.point.x,target.source.point.y],[valid[i].x,valid[i].y]);
+   }
+   assert.equal(svg.firstChild,group);assert.equal(role(svg,'plot'),plot);
+   assert.equal(role(svg,'axes'),axes);assert.equal(role(svg,'background'),bg);
+   cases++;
+  }
+  try{
+   verify();
+   for(const batch of batches){
+    ring.appendMany(Array.from({length:batch},(_,i)=>row(end+i)));end+=batch;
+    chart.update(make());verify();
+   }
+   assert.equal(updates,batches.length);
+   const nodes=plot.children.slice();chart.update(make());
+   assert.equal(plot.children.length,nodes.length);
+   for(let i=0;i<nodes.length;i++)assert.equal(plot.children[i],nodes[i]);
+  }finally{chart.destroy();}
+ }
+ assert.equal(cases,100);assert.ok(singletons>0&&closed>0);
+});

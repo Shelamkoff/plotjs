@@ -197,3 +197,80 @@ test('shared disk serializer preserves exact command text across block boundarie
   assert.throws(()=>prepareSvgPath(bad,undefined,undefined,0),/Unrepresentable SVG dot extent/);
  }
 });
+
+
+test('retained SVG core blocks preserve exact FIFO membership and complete text at every character-budget boundary',()=>{
+ // Explicit rows and absolute block membership are independent of
+ // the implementation's phase, offset and cache character arithmetic.
+ const windows=[[0,1024],[0,1025],[1,1025],[255,1026],[256,1025],[257,1027],[512,1026],[513,1025]];
+ const point=id=>[id*2,17*(id%31)-3];
+ function make(kind,start,n){
+  const points=Array.from({length:n},(_,i)=>point(start+i));
+  if(kind==='polyline')return {type:kind,color:'red',lineWidth:1,coordinates:Float64Array.from(points.flat())};
+  if(kind==='polygon')return {type:kind,color:'red',coordinates:Float64Array.from([[points[0][0],-12],...points,[points.at(-1)[0],-12]].flat())};
+  const coordinates=Float64Array.from(points.flatMap(([x,y],i)=>kind==='circles'?[x,y,1+(start+i)%7]:[x,y]));
+  return {type:kind,color:'red',coordinates,...(kind==='dots'?{radius:3}:{})};
+ }
+ function command(kind,id){
+  const [x,y]=point(id);
+  if(kind==='polyline'||kind==='polygon')return 'L'+x+' '+y;
+  const r=kind==='dots'?3:1+id%7;
+  return 'M'+(x-r)+' '+y+'A'+r+' '+r+' 0 1 1 '+(x+r)+' '+y+'A'+r+' '+r+' 0 1 1 '+(x-r)+' '+y+'Z';
+ }
+ let cases=0,shared=0,budgetChecks=0;
+ for(const kind of ['polyline','polygon','dots','circles']){
+  let previous,priorStart=0,priorCount=0,oldRanges=new Map();
+  for(const [start,count] of windows){
+   const mark=make(kind,start,count),proof=previous?{expired:start-priorStart,retained:priorStart+priorCount-start}:undefined;
+   const groups=[];
+   for(let id=start;id<start+count;id++){
+    const block=Math.floor(id/256),last=groups.at(-1);
+    if(last?.block===block)last.ids.push(id);else groups.push({block,ids:[id]});
+   }
+   const expected=groups.map(({ids})=>ids.map(id=>command(kind,id)).join(''));
+   const characters=expected.reduce((n,s)=>n+s.length,0);
+   const full=original(mark),old=previous&&structuredClone(previous);
+   const prepared=prepareSvgPath(mark,previous,proof);
+   assert.equal(prepared.d,full);
+   assert.equal(prepared.cache.characters,characters);
+   assert.deepEqual(prepared.cache.chunks.map(c=>c.text),expected);
+   const ranges=new Map();
+   for(const [i,{ids}] of groups.entries()){
+    const chunk=prepared.cache.chunks[i],key=ids[0]+':'+(ids.at(-1)+1);
+    assert.equal(chunk.count,ids.length);
+    if(oldRanges.has(key)){assert.equal(chunk,oldRanges.get(key),'complete retained block must survive');shared++;}
+    else assert.ok(!previous?.chunks.includes(chunk),'partial or new block cannot reuse an old block');
+    ranges.set(key,chunk);
+   }
+   const boundaries=[0,characters-1,characters,characters+1];let used=0;
+   for(const s of expected.slice(0,-1)){used+=s.length;boundaries.push(used-1,used,used+1);}
+   for(const limit of new Set(boundaries)){
+    const candidate=prepareSvgPath(mark,previous,proof,limit);
+    assert.equal(candidate.d,full,JSON.stringify({kind,start,count,limit}));
+    if(limit<characters)assert.equal(candidate.cache,undefined);
+    else assert.deepEqual(candidate.cache,prepared.cache);
+    budgetChecks++;
+   }
+   assert.deepEqual(previous,old);
+   previous=prepared.cache;priorStart=start;priorCount=count;oldRanges=ranges;cases++;
+  }
+ }
+ assert.equal(cases,32);assert.ok(shared>0);assert.ok(budgetChecks>400);
+});
+
+test('over-budget SVG serialization validates an invalid final disk even after reusing complete prefix blocks',()=>{
+ for(const type of ['dots','circles']){
+  const n=1025,stride=type==='dots'?2:3,coordinates=new Float64Array(n*stride);
+  if(type==='circles')for(let i=2;i<coordinates.length;i+=3)coordinates[i]=Number.MAX_VALUE;
+  const mark={type,color:'red',coordinates,...(type==='dots'?{radius:Number.MAX_VALUE}:{})};
+  const prior=prepareSvgPath(mark).cache,saved=structuredClone(prior);
+  const next={...mark,coordinates:coordinates.slice()};
+  next.coordinates[(n-1)*stride]=Number.MAX_VALUE;
+  for(const limit of [0,prior.chunks[0].text.length,prior.characters]){
+   assert.throws(()=>prepareSvgPath(next,prior,{expired:1,retained:n-1},limit),
+    {name:'RangeError',message:'Unrepresentable SVG dot extent'});
+   assert.deepEqual(prior,saved);
+  }
+  assert.equal(prepareSvgPath(mark,prior,{expired:1,retained:n-1},0).d,original(mark));
+ }
+});

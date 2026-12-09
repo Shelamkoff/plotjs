@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"svg-fifo-exact-retained-boundary","path":"src/svg-path.ts","before":"if(old&&start+length<=overlap!.retained){","after":"if(old&&start+length<overlap!.retained){","tests":["svg-path-cache.test.mjs"]},
+  {"id":"svg-budget-reject-exact-fit","path":"src/svg-path.ts","before":"if(chunks&&characters>maxCharacters){","after":"if(chunks&&characters>=maxCharacters){","tests":["svg-path-cache.test.mjs"]},
+  {"id":"svg-budget-truncate-overflow-blocks","path":"src/svg-path.ts","before":"else overBudget!.push(text);","after":"else if(overBudget!.length===0)overBudget!.push(text);","tests":["svg-path-cache.test.mjs"]},
+  {"id":"svg-fifo-polygon-lose-baseline-head","path":"src/svg-path.ts","before":"parts.unshift(polygonHead(mark));","after":"parts.unshift('M'+parts[0]!.slice(1).split('L')[0]!);","tests":["svg-path-cache.test.mjs","retained-renderers.test.mjs"]},
+  {"id":"svg-fifo-polyline-lose-move-command","path":"src/svg-path.ts","before":"if(mark.type==='polyline'&&parts.length)parts[0]='M'+parts[0]!.slice(1);","after":"if(mark.type==='polyline'&&parts.length)parts[0]='L'+parts[0]!.slice(1);","tests":["svg-path-cache.test.mjs","retained-renderers.test.mjs"]},
   {"id":"canvas-disk-reverse-block-order","path":"src/canvas-disk-path.ts","before":"for(const chunk of blocks.chunks)path.addPath(chunk.path);","after":"for(const chunk of [...blocks.chunks].reverse())path.addPath(chunk.path);","tests":["canvas-disk-path.test.mjs","retained-renderers.test.mjs"]},
   {"id":"canvas-disk-drop-retained-boundary","path":"src/canvas-disk-path.ts","before":"if(old&&start+length<=overlap!.retained){","after":"if(old&&start+length<overlap!.retained){","tests":["canvas-disk-path.test.mjs"]},
   {"id":"canvas-disk-reset-fifo-phase","path":"src/canvas-disk-path.ts","before":"const phase=old?(old.phase+overlap!.expired)%BLOCK:0,","after":"const phase=0,","tests":["canvas-disk-path.test.mjs","retained-renderers.test.mjs"]},
