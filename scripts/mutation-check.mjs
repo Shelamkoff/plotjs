@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"fragmented-contour-mark-kind-validation","path":"src/hit-storage.ts","before":"((count===1)!==(mark.type==='dots'))||runIndex>=starts.length","after":"runIndex>=starts.length","tests":["fragmented-contour-witness.test.mjs"]},
   {"id":"row-selection-bitmap-capacity","path":"src/row-mask.ts","before":"if(mask.count>upper)throw new RangeError('Invalid row selection capacity');","after":"if(mask.count>upper&&Boolean(0))throw new RangeError('Invalid row selection capacity');","tests":["row-selection-witness.test.mjs"]},
   {"id":"row-selection-bitmap-compaction","path":"src/row-mask.ts","before":"return compactRowSelection(mask);","after":"return mask;","tests":["row-selection-witness.test.mjs"]},
   {"id":"row-selection-sink-open","path":"src/row-mask.ts","before":"}finally{open=false;}\n    return new RowMask(length,words);","after":"}finally{open=true;}\n    return new RowMask(length,words);","tests":["row-selection-witness.test.mjs"]},

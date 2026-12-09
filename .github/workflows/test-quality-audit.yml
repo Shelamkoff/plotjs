@@ -89,6 +89,7 @@ jobs:
           - 'directory-refresh-full-rescan'
           - 'mapped-primitive-packed-ordinal mapped-invalid-later-row mapped-borrowed-view'
           - 'row-selection-bitmap-capacity row-selection-bitmap-compaction row-selection-sink-open'
+          - 'fragmented-contour-mark-kind-validation'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
     steps:
       - uses: actions/checkout@v4

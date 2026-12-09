@@ -113,5 +113,6 @@
   "dense-total-budget-ignored dense-total-budget-equality dense-total-budget-charge-failed",
   "directory-refresh-full-rescan",
   "mapped-primitive-packed-ordinal mapped-invalid-later-row mapped-borrowed-view",
-  "row-selection-bitmap-capacity row-selection-bitmap-compaction row-selection-sink-open"
+  "row-selection-bitmap-capacity row-selection-bitmap-compaction row-selection-sink-open",
+  "fragmented-contour-mark-kind-validation"
 ]
