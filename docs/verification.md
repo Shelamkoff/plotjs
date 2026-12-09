@@ -1000,3 +1000,21 @@ Commit e4bba5d3088826ea67e42f8eb0037dea17a85542 passed Check 47959841406 (826 te
 See [sampling contracts](sampling-contract.md#shared-integer-lattice-determinant-ranking-alpha112). An independent integer-lattice prototype checked 24,000 signed wide-exponent candidate decisions without disagreement. The production ranker caches the anchor offset, shares a nonincreasing exponent across terms and incumbent, and uses compact exact integer-coordinate representations. Three additional regressions and targeted mutations check incumbent/offset rescaling and sign, including transitions from the safe-integer lane. The Fraction oracle is unchanged; the paired benchmark compiles alpha.111 and checks exact selection parity before timing all workloads, including fractional collinearity. CI records actual results.
 
 The initial alpha.112 mutation run exposed an obsolete performance witness: disabling the safe-integer ranking lane still avoided DataView reads because exact integral coordinates now use compact BigInt conversion. The test now independently counts explicit BigInt conversions and binary64 decoding, requiring zero of both in the certified integer lane. The production implementation is unchanged in this test correction.
+
+# Integrated alpha.112 release-readiness audit
+
+The integrated candidate [654e55e](https://github.com/Shelamkoff/plotjs/commit/654e55eb27b9dc692741398023eb148eed115aef) includes segmented ring snapshots, exact cached visible counts, native fragmented contour FIFO extension, compact contour hits, detached streaming-grid seeds and commit-scoped hit cache ownership. The preceding strict lifecycle probe checked isolated and combined segmented workloads on Node 22 and 24 (14 scenarios, all collected; no retries needed) at revision 2befa6d. The full audit also runs the current combined probe independently on both versions.
+
+| Gate | Recorded result |
+| --- | --- |
+| [Check on master](https://github.com/Shelamkoff/plotjs/actions/runs/48194930982) | 979/979 on Node 22 and 24; strict build/types, installed package, Chromium smoke |
+| [Check on identical audit ref](https://github.com/Shelamkoff/plotjs/actions/runs/48194993904) | success |
+| [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48194993949) | 101/101 jobs: one validated plan, 82 mutation groups (269/269 curated mutants), two independent-oracle jobs, seven load shards, three browser compatibility/demo jobs, six browser-retention jobs |
+| [Ring segmented snapshots](https://github.com/Shelamkoff/plotjs/actions/runs/48194931000) | success |
+| [Ring snapshot quality](https://github.com/Shelamkoff/plotjs/actions/runs/48194931029) | success |
+| [Ring columnar ingestion](https://github.com/Shelamkoff/plotjs/actions/runs/48194931017) | success |
+| [Renderer quality](https://github.com/Shelamkoff/plotjs/actions/runs/48194931094) | success |
+| [Canvas frame reuse audit](https://github.com/Shelamkoff/plotjs/actions/runs/48194931043) | success |
+| [Canvas public prefix quality](https://github.com/Shelamkoff/plotjs/actions/runs/48194931080) | success |
+
+The 101-job result was verified across both pages of the run's job listing. No failed, skipped or cancelled jobs were counted as passes. Curated mutation coverage is not a whole-library mutation score. Runtime versions and pinned browser workloads are scoped to their CI environments. The package remains private alpha.112. Subsequent documentation-only changes describe this evidence without attributing unexecuted tests to their own commit. Manual assistive-technology review, the stable compatibility policy, package name and publication authorization remain outstanding.

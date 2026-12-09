@@ -200,7 +200,7 @@ Optimize exact LTTB ranking with a shared integer determinant lattice, cached an
 
 ## Latest fully extended candidate
 
-Alpha.111 (e4bba5d3088826ea67e42f8eb0037dea17a85542) passed the full 47-job extended matrix and 826 ordinary tests on Node 22/24. Layout quality was not triggered for that change. The private distributable remains suitable for internal evaluation, not a declaration of stability. See [verification](verification.md) for exact run records. Later candidate results require their own completed CI evidence.
+The integrated alpha.112 candidate [654e55e](https://github.com/Shelamkoff/plotjs/commit/654e55eb27b9dc692741398023eb148eed115aef) passed [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48194930982) (979/979 tests on both Node 22 and 24, package installation and Chromium smoke) and [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48194993949) (101/101 jobs). All 82 mutation groups covering 269 curated mutants passed, as did the independent oracles, three-engine browser compatibility/demo checks, seven browser-load shards and six browser-retention workloads. The audit branch points to the exact integrated commit. All seven master workflows associated with this candidate (Check included) passed; earlier focused hit/layout audits apply to their separately recorded revisions. See [verification](verification.md). No release, npm publication, exhaustive correctness or universal performance claim follows from these results. Later commits require their own applicable evidence.
 
 ## Current pre-release audit protocol
 
