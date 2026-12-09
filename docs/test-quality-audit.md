@@ -1,0 +1,17 @@
+# Test quality audit
+
+Baseline: d5c8e5b3ce529564a8bf6bda1b305d87dbd3ee9c. The earlier ordinary checks reported 991 tests, no failures, cancellations, skips or todos on Node 22/24. That is a successful execution result, not a certificate of test quality.
+
+Method: the contract-first and independent-oracle rules from the user's testing reference (Shelamkoff/skills, b5ea045) and vendored original TDD reference (f72828b) guide review. Behavior tests use the documented public chart/data/renderer/interaction seams. Internal performance certificates and architecture tests are reviewed separately; they cannot substitute for observable behavior. Preserve all supported inputs and features. No arbitrary expectation changes, broad exception swallowing, fake success or skipped required scenarios. Use independent literal or mathematical expectations for behavior, differential tests for optimization parity, real browser boundaries for host behavior, and explicit resource/operation budgets for internal performance claims.
+
+## Inventory and evidence
+
+At the baseline there are 131 top-level Node test files (about 1.1 MB), 40 JS/Python verification scripts, 16 CI workflow definitions and 92 benchmark files. Review each family against its public contracts; a scan or existing green run does not mean every test has been independently reviewed.
+
+## Confirmed finding: mutation runner false kill
+
+The prior classifier used the process exit code and TAP total tests/fail counts. A real module-initialization error was reproduced in a disposable Node 22 process: the runner emitted one failed file-wrapper test, and the old classifier returned killed, although the actual contract test never ran. A separate nested runner experiment showed that inheriting NODE_TEST_CONTEXT can produce an exit-zero run without executing files.
+
+The new runner evidence requires actual node:test terminal events, nonempty per-file summaries, consistent totals and exactly the original witness identities. Missing files, empty files, disabled/filtered tests, hook failures and process errors are not kills. Unexpected exceptions inside a previously executed test body still fail the contract; legitimate nested child failures are supported. The ordinary suite uses the same completeness checks, with explicit file discovery. New runner fixtures execute real isolated Node subprocesses. No production chart algorithms are changed.
+
+The remaining review must inspect behavior expectations and shared oracles, especially cache/streaming differential tests, exact arithmetic, host doubles, layout, interaction and browser rendering. Curated mutation coverage is not a whole-source score. Do not mark the complete test audit finished until the individual families have been reviewed.

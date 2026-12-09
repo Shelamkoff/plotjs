@@ -3,6 +3,7 @@ import {cpSync,existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSyn
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run-evidence.mjs';
 
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
@@ -1683,15 +1684,8 @@ function run(args,timeout){
  return {status:child.status,signal:child.signal,error:child.error,log:(child.stdout??'')+(child.stderr??'')};
 }
 function compile(){return run([tsc,'-p','tsconfig.json'],120000);}
-function test(paths){return run(['--test','--test-concurrency=1','--test-reporter=tap',...paths.map(p=>'tests/'+p)],180000);}
+function test(paths){return runTestEvidence(temp,paths.map(p=>'tests/'+p));}
 function passed(r){return !r.error&&!r.signal&&r.status===0;}
-function outcome(r){
- if(r.error||r.signal)return 'infrastructure';
- if(r.status===0)return 'survived';
- // A compiler failure, timeout, or missing test process is not a kill.
- const tests=Number(r.log.match(/^# tests (\d+)$/m)?.[1]??0),fail=Number(r.log.match(/^# fail (\d+)$/m)?.[1]??0);
- return r.status===1&&tests>0&&fail>0?'killed':'infrastructure';
-}
 const results=[];
 try{
  cpSync(join(root,'src'),join(temp,'src'),{recursive:true});
@@ -1701,9 +1695,8 @@ try{
  for(const path of tests)cpSync(join(root,'tests',path),join(temp,'tests',path));
  const baseline=compile();
  if(!passed(baseline))throw Error('Baseline compilation failed\n'+baseline.log);
- const before=test(tests);
- if(!passed(before))throw Error('Baseline tests failed\n'+before.log);
- console.log('Baseline passed: '+(before.log.match(/^# tests \d+$/m)?.[0]??'selected tests'));
+ const before=requirePassingEvidence(test(tests));
+ console.log('Baseline passed: '+before.summary.counts.tests+' real tests in '+before.files.length+' files');
  for(const m of selected){
   const path=join(temp,m.path),source=readFileSync(path,'utf8');
   if(source.split(m.before).length!==2){results.push({id:m.id,outcome:'invalid',reason:'non-unique source match'});continue;}
@@ -1711,8 +1704,8 @@ try{
   try{
    const built=compile();
    if(!passed(built)){results.push({id:m.id,outcome:built.error||built.signal?'infrastructure':'invalid',reason:built.log.slice(-1000)});continue;}
-   const r=test(m.tests),status=outcome(r);
-   results.push({id:m.id,outcome:status,failures:r.log.split('\n').filter(l=>/^not ok /.test(l)).slice(0,8),...(r.error?{error:String(r.error)}:{})});
+   const r=test(m.tests),status=mutationOutcome(r,before);
+   results.push({id:m.id,...status,failures:(r.report?.cases??[]).filter(c=>c.status==='fail').slice(0,8).map(c=>({name:c.name,file:c.file,failureType:c.failureType,message:c.message})),...(r.error?{error:String(r.error)}:{})});
   }finally{writeFileSync(path,source);}
   console.log(JSON.stringify(results.at(-1)));
  }

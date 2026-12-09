@@ -35,7 +35,7 @@
     "build": "tsc -p tsconfig.json",
     "prepack": "npm run clean && npm run build",
     "test:package": "node scripts/package-check.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node scripts/test-suite.mjs",
     "check": "npm run build && npm run test:types && npm test",
     "benchmark": "npm run build && node benchmarks/core.mjs",
     "test:types": "tsc -p tests/tsconfig.json",
