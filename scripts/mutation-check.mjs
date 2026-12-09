@@ -1652,6 +1652,19 @@ const mutants=[
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const ids=process.argv.slice(2);
 if(ids.includes('--list')){console.log(mutants.map(m=>m.id).join('\n'));process.exit(0);}
+if(ids.length===1&&ids[0]==='--validate'){
+ const known=new Set();
+ for(const mutant of mutants){
+  if(known.has(mutant.id))throw Error('Duplicate mutant '+mutant.id);
+  known.add(mutant.id);
+  if(!mutant.before||mutant.before===mutant.after)throw Error('Invalid mutation '+mutant.id);
+  const source=readFileSync(join(root,mutant.path),'utf8');
+  if(source.split(mutant.before).length!==2)throw Error('Non-unique source match for '+mutant.id);
+  if(!mutant.tests.length||mutant.tests.some(path=>!existsSync(join(root,'tests',path))))throw Error('Missing witness for '+mutant.id);
+ }
+ console.log('Validated '+known.size+' mutation templates and witnesses');
+ process.exit(0);
+}
 for(const id of ids)if(!mutants.some(m=>m.id===id))throw Error('Unknown mutant '+id);
 const selected=ids.length?mutants.filter(m=>ids.includes(m.id)):mutants;
 const tsc=process.env.PLOTJS_TSC?resolve(process.env.PLOTJS_TSC):join(root,'node_modules/typescript/bin/tsc');

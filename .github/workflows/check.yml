@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
+      - run: node scripts/quality-mutation-plan.mjs
       - run: npm run check
       - run: npm run test:package
       - name: Chromium browser smoke
