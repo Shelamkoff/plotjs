@@ -16,8 +16,8 @@ This document prepares the first stable release within the existing implemented 
 | --- | --- |
 | Strict build, public consumer type checks, unit/integration suite, installed package, Chromium smoke | [Check on candidate](https://github.com/Shelamkoff/plotjs/actions/runs/48199447513): 991/991 tests on Node 22 and 24 |
 | Public names and declaration graph | Same Check: four entry points, 51 runtime names, 118 type-name memberships, 165 reachable local declarations, no declaration changes relative to the pinned baseline |
-| Full integrated quality matrix | [Final integration run](https://github.com/Shelamkoff/plotjs/actions/runs/48200100791): launched; completion must be verified before release |
-| Candidate recheck on isolated audit ref | [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48200100789): launched; completion must be verified |
+| Full integrated quality matrix | [Final integration run](https://github.com/Shelamkoff/plotjs/actions/runs/48200100791): 103/103 jobs passed on 56fee18 |
+| Candidate recheck on isolated audit ref | [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48200100789): passed; [documentation-only successor Check](https://github.com/Shelamkoff/plotjs/actions/runs/48200285289) also passed |
 | DOM binding ownership and targeted interaction mutations | [Interaction and accessibility](https://github.com/Shelamkoff/plotjs/actions/runs/48198637627): success on preceding source-equivalent revision 5a8d251; final matrix repeats the ownership, mutation and browser checks |
 | Browser demo, keyboard interaction and automated accessibility | Same interaction run: Chromium, Firefox, WebKit; 13 scanned states per engine, zero recorded axe violations; incomplete checks remain for manual review |
 | Focused ring, renderer, layout and spatial-grid performance audits | See [verification](verification.md); results apply to the specific revisions and workloads recorded there, not a universal performance guarantee |
@@ -43,10 +43,10 @@ Do not mark these checks passed from automated browser role locators or axe outp
 - [x] Package manifest currently declares MIT, ESM-only exports, Node >=22, no runtime or peer dependencies.
 - [x] The current package check verifies the actual installed tarball, its contents, maps, local documentation links and public export names.
 - [ ] Review license ownership and release package metadata.
-- [ ] Confirm intended registry and package name/namespace availability. No availability check has been performed.
+- [ ] Confirm intended registry and package name/namespace availability. The private preview records an unauthenticated public registry observation; absence of public metadata is not proof of claimability or ownership.
 - [ ] Approve the stable public scope, compatibility policy and release version.
 - [ ] Complete or explicitly disposition the manual accessibility acceptance items without making unsupported conformance claims.
-- [ ] Confirm the final integrated audit and any required reruns.
+- [x] Confirm the final integrated audit of 56fee18 (all 103 jobs passed). Subsequent verification/documentation changes require their applicable checks.
 - [ ] Prepare final version metadata and release notes; build a clean final tarball, install it in an isolated consumer, verify manifest and artifact integrity.
 - [ ] Obtain explicit publication authorization before removing `private: true`, creating a release/tag or publishing.
 
@@ -59,3 +59,7 @@ Keep the current functional scope intact. The [roadmap](specification.md) contai
 The first stable release, if approved for this scope, provides a framework-independent TypeScript charting engine, a DOM-free numerical core, Canvas 2D and SVG rendering, native Cartesian and radial series, independent value axes and numeric/category/time/logarithmic scales. It includes immutable columnar data, bounded FIFO ingestion with optional segmented snapshots, opt-in sampling and viewport culling, exact source-aware hit queries, retained rendering options, controlled interaction and keyboard datum inspection, and full-source pagination/CSV export.
 
 The release notes must retain the documented limits: binary64 rather than exact decimal arithmetic, workload-dependent performance, strict domain and input contracts, application-owned chart descriptions and controls, and the absence of a general accessibility conformance or universal memory/FPS guarantee. Do not represent a draft as a published stable release.
+
+## Private candidate archive
+
+The Private release preview workflow keeps the exact tarball installed and tested by the package check. It independently repeats the clean pack with the same Node/npm/TypeScript toolchain and requires byte equality. It checks npm's reported integrity, writes SHA256SUMS and a verification report containing the source commit and toolchain, verifies the declaration graph, and uploads a short-lived GitHub Actions artifact for each Node version. This is a private-version preview, not a registry release or signed attestation. The separate public registry observation records only a read-only lookup, never a registration or availability guarantee. To reproduce locally, set PLOTJS_PACKAGE_ARTIFACT_DIR to a new absolute directory outside the checkout and run `npm run test:package`. The current version and private guard remain unchanged. A future approved final version still needs a newly built and verified archive.

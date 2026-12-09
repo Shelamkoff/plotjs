@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,writeFile,mkdir,rm,access} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,mkdir,rm,access,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {dirname,join,resolve,relative,sep} from 'node:path';
+import {dirname,join,resolve,relative,sep,isAbsolute,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyDeclarationExports} from './public-api-check.mjs';
 
@@ -11,6 +12,15 @@ const temp=await mkdtemp(join(tmpdir(),'plotjs-package-'));
 const manifest=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
 const compiler=join(root,'node_modules/typescript/bin/tsc');
 const npm=process.env.npm_execpath;
+// Optional release preview: keep the exact tested tarball, never publish.
+const artifactDir=process.env.PLOTJS_PACKAGE_ARTIFACT_DIR;
+if(artifactDir!==undefined){
+ const destination=resolve(artifactDir),rel=relative(root,destination);
+ if(!isAbsolute(artifactDir)||rel===''||(!rel.startsWith('..'+sep)&&rel!=='..'&&!isAbsolute(rel))){
+  await rm(temp,{recursive:true,force:true});throw Error('Artifact destination must be an absolute path outside the source checkout');
+ }
+ if(manifest.private!==true){await rm(temp,{recursive:true,force:true});throw Error('Private release preview requires private:true');}
+}
 if(!npm){await rm(temp,{recursive:true,force:true});throw Error('Use npm run test:package');}
 function run(args,cwd){
  const result=spawnSync(process.execPath,args,{cwd,encoding:'utf8',maxBuffer:8*1024*1024,timeout:120000});
@@ -143,5 +153,35 @@ solveViewportPinch(layout.navigation.x,2,{sourcePosition:100,targetPosition:120,
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM','types.test.ts'],consumer);
  run([compiler,...flags,'--module','ESNext','--moduleResolution','Bundler','--lib','ES2022,DOM','types.test.ts'],consumer);
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022','headless.ts'],consumer);
- console.log('PLOTJS_PACKAGE '+JSON.stringify({version:report.version,files:report.files.length,distFiles:[...paths].filter(p=>p.startsWith('dist/')).length,sourceFiles:[...paths].filter(p=>p.startsWith('src/')).length,docFiles:[...paths].filter(p=>p.startsWith('docs/')).length,bytes:report.size,unpackedBytes:report.unpackedSize,maps,localLinks,entryPoints:Object.keys(expected).length,runtimeExports:Object.values(expected).reduce((n,a)=>n+a.length,0),typeExports:declarations.reduce((n,a)=>n+a.types,0),typeConsumers:3,private:true,exact:true}));
+ const verified={version:report.version,files:report.files.length,distFiles:[...paths].filter(p=>p.startsWith('dist/')).length,sourceFiles:[...paths].filter(p=>p.startsWith('src/')).length,docFiles:[...paths].filter(p=>p.startsWith('docs/')).length,bytes:report.size,unpackedBytes:report.unpackedSize,maps,localLinks,entryPoints:Object.keys(expected).length,runtimeExports:Object.values(expected).reduce((n,a)=>n+a.length,0),typeExports:declarations.reduce((n,a)=>n+a.types,0),typeConsumers:3,private:true,exact:true};
+ console.log('PLOTJS_PACKAGE '+JSON.stringify(verified));
+ if(artifactDir!==undefined){
+  assert.equal(basename(report.filename),report.filename);
+  const tested=join(temp,report.filename),bytes=await readFile(tested);
+  const digest=algorithm=>createHash(algorithm).update(bytes).digest('hex');
+  const sha256=digest('sha256');
+  const integrity='sha512-'+createHash('sha512').update(bytes).digest('base64');
+  assert.equal(bytes.length,report.size);
+  assert.equal(integrity,report.integrity,'npm archive integrity');
+  assert.equal(digest('sha1'),report.shasum,'npm archive shasum');
+  // Independently rebuild from a clean dist with the same toolchain.
+  const second=join(temp,'repeat');await mkdir(second);
+  const repeated=JSON.parse(run([npm,'pack','--json','--pack-destination',second],root))[0];
+  assert.equal(repeated.filename,report.filename);
+  assert.equal(repeated.integrity,integrity,'Repeat archive integrity');
+  assert.ok(bytes.equals(await readFile(join(second,repeated.filename))),'Repeated archive must be byte-identical');
+  const git=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'});
+  if(git.error)throw git.error;
+  assert.equal(git.status,0,git.stderr);
+  const commit=git.stdout.trim();assert.match(commit,/^[0-9a-f]{40}$/);
+  if(process.env.GITHUB_SHA)assert.equal(commit,process.env.GITHUB_SHA);
+  const metadata={...verified,package:manifest.name,filename:report.filename,commit,node:process.version,npm:run([npm,'--version'],root),typescript:run([compiler,'--version'],root),sha256,integrity,repeatByteIdentical:true};
+  // mkdir without recursive mode rejects an existing destination, so
+  // a previously verified artifact cannot silently be overwritten.
+  await mkdir(artifactDir);
+  await copyFile(tested,join(artifactDir,report.filename));
+  await writeFile(join(artifactDir,'SHA256SUMS'),sha256+'  '+report.filename+'\n');
+  await writeFile(join(artifactDir,'verification.json'),JSON.stringify(metadata,null,2)+'\n');
+  console.log('PLOTJS_RELEASE_PREVIEW '+JSON.stringify(metadata));
+ }
 }finally{await rm(temp,{recursive:true,force:true});}

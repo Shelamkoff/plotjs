@@ -1,0 +1,52 @@
+name: Private release preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/release-preview.yml'
+      - 'scripts/package-check.mjs'
+      - 'scripts/public-api-check.mjs'
+      - 'scripts/public-api.json'
+      - 'scripts/public-api-compat.mjs'
+      - 'scripts/public-api-signatures.mjs'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - 'README.md'
+      - 'LICENSE'
+      - 'docs/**'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22,24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - name: Verify and preserve the private package
+        run: PLOTJS_PACKAGE_ARTIFACT_DIR="$RUNNER_TEMP/plotjs-preview" npm run test:package
+      - run: node scripts/public-api-compat.mjs
+      - name: Verify exported archive checksum
+        working-directory: ${{ runner.temp }}/plotjs-preview
+        run: sha256sum -c SHA256SUMS
+      - name: Public registry name observation
+        if: matrix.node == 22
+        run: node scripts/registry-name-observation.mjs "$RUNNER_TEMP/plotjs-preview/registry-observation.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plotjs-private-preview-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/plotjs-preview/
+          if-no-files-found: error
+          retention-days: 30
