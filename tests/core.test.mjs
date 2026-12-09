@@ -87,8 +87,8 @@ test('colliding default labels preserve every tick value; custom labels remain c
   assert.deepEqual(s.xTicks.map(t=>t.label),labels);
   assert.deepEqual(s.xTicks.map(t=>t.position),[64,202,340,478,616]);
   const data=[line([pt(0,0),pt(2,2)])];
-  const custom=buildScene(spec(data,{xAxis:{ticks:5,format:v=>`${v}`}}));
-  assert.deepEqual(custom.xTicks.map(t=>t.label),['$0','$0.5','$1','$1.5','$2']);
+  const custom=buildScene(spec(data,{xAxis:{ticks:5,format:v=>'USD '+v}}));
+  assert.deepEqual(custom.xTicks.map(t=>t.label),['USD 0','USD 0.5','USD 1','USD 1.5','USD 2']);
   const repeated=buildScene(spec(data,{xAxis:{ticks:5,format:()=> 'same'}}));
   assert.deepEqual(repeated.xTicks.map(t=>[t.value,t.label]),[0,.5,1,1.5,2].map(value=>[value,'same']));
 });
