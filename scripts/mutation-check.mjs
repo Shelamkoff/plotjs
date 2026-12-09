@@ -8,6 +8,12 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"raster-prefix-ignore-image-dimensions","path":"src/canvas-raster-prefix.ts","before":"return image.width===width&&image.height===height&&","after":"return width>0&&height>0&&","tests":["canvas-raster-prefix.test.mjs"]},
+  {"id":"raster-prefix-ignore-image-color-space","path":"src/canvas-raster-prefix.ts","before":"(image.colorSpace===undefined||image.colorSpace==='srgb')&&","after":"(image.colorSpace===undefined||typeof image.colorSpace==='string')&&","tests":["canvas-raster-prefix.test.mjs"]},
+  {"id":"raster-prefix-ignore-clamped-storage","path":"src/canvas-raster-prefix.ts","before":"image.data instanceof Uint8ClampedArray&&","after":"image.data!==undefined&&","tests":["canvas-raster-prefix.test.mjs"]},
+  {"id":"raster-prefix-ignore-image-length","path":"src/canvas-raster-prefix.ts","before":"image.data.byteLength===width*height*4&&","after":"image.data.byteLength>=0&&","tests":["canvas-raster-prefix.test.mjs"]},
+  {"id":"raster-prefix-capture-after-suffix","path":"src/canvas.ts","before":"if(prefix&&!prefix.image&&i+1===prefix.end){","after":"if(prefix&&!prefix.image&&i+1===scene.marks.length){","tests":["canvas-raster-prefix.test.mjs"]},
+  {"id":"raster-prefix-skip-last-suffix","path":"src/canvas.ts","before":"for(let i=start;i<scene.marks.length;i++){","after":"for(let i=start;i<scene.marks.length-(start>0?1:0);i++){","tests":["canvas-raster-prefix.test.mjs"]},
   {"id":"raster-admit-after-invalidation","path":"src/canvas-raster.ts","before":"if(generation===this.#generation){\n        if(equalKey(prior?.frame,key)","after":"if(generation>=0){\n        if(equalKey(prior?.frame,key)","tests":["canvas-raster-revision.test.mjs"]},
   {"id":"raster-certify-after-inspection-invalidation","path":"src/canvas-raster.ts","before":"if(environment&&generation===this.#generation){","after":"if(environment){","tests":["canvas-raster-revision.test.mjs"]},
   {"id":"raster-retain-replaced-font-listeners","path":"src/canvas-raster.ts","before":"for(const event of FONT_EVENTS)this.#fonts?.removeEventListener(event,this.#invalidate);\n    this.#fonts=next;","after":"this.#fonts=next;","tests":["canvas-raster-revision.test.mjs"]},

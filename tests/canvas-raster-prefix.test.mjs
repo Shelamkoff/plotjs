@@ -174,3 +174,91 @@ test('invalidation during prefix readback discards the captured image before it 
   }finally{chart.destroy();}
  }
 });
+
+
+// A readback is not a trusted checkpoint merely because it has an
+// ImageData-like shape. Check each declared metadata/byte invariant
+// independently, including an opaque buffer with swapped dimensions.
+test('prefix admission and transfer reject inconsistent RGBA8 dimensions, format and byte storage',()=>{
+ const width=7,height=5,length=width*height*4;
+ function opaque(){const data=new Uint8ClampedArray(length);for(let i=3;i<length;i+=4)data[i]=255;return {width,height,colorSpace:'srgb',data};}
+ let image=opaque(),reads=0,puts=0,attributes={colorSpace:'srgb',colorType:'unorm8'},lost=false;
+ const ctx={getContextAttributes(){return attributes;},isContextLost(){return lost;},
+  getImageData(...args){reads++;assert.deepEqual(args,[0,0,width,height]);return image;},
+  putImageData(value,x,y){puts++;assert.equal(value,image);assert.deepEqual([x,y],[0,0]);}};
+ assert.equal(captureRasterPrefix(ctx,width,height),image);assert.equal(restoreRasterPrefix(ctx,image,width,height),true);
+ assert.equal(reads,1);assert.equal(puts,1);
+ for(const [name,alter] of [
+  ['swapped dimensions',v=>({...v,width:height,height:width})],
+  ['wide gamut',v=>({...v,colorSpace:'display-p3'})],
+  ['unclamped bytes',v=>({...v,data:Uint8Array.from(v.data)})],
+  ['short buffer',v=>({...v,data:v.data.slice(0,-4)})],
+  ['long buffer',v=>{const data=new Uint8ClampedArray(length+4);data.set(v.data);data[length+3]=255;return {...v,data};}]
+ ]){
+  image=alter(opaque());const beforeReads=reads,beforePuts=puts;
+  assert.equal(captureRasterPrefix(ctx,width,height),undefined,name);
+  assert.equal(reads,beforeReads+1,name);
+  assert.equal(restoreRasterPrefix(ctx,image,width,height),false,name);
+  assert.equal(puts,beforePuts,name);
+ }
+ image=opaque();image.data[length-1]=254;
+ assert.equal(captureRasterPrefix(ctx,width,height),undefined,'last pixel must be opaque');
+ // Opacity is certified on capture; transfer receives only an owned,
+ // previously admitted image. Do not prescribe redundant alpha scans.
+ image=opaque();
+ for(const bad of [undefined,{}, {colorSpace:'display-p3'},{colorSpace:'srgb',colorType:'float16'}]){
+  attributes=bad;const before=[reads,puts];
+  assert.equal(captureRasterPrefix(ctx,width,height),undefined);
+  assert.equal(restoreRasterPrefix(ctx,image,width,height),false);assert.deepEqual([reads,puts],before);
+ }
+ attributes={colorSpace:'srgb'};lost=true;
+ const before=[reads,puts];
+ assert.equal(captureRasterPrefix(ctx,width,height),undefined);
+ assert.equal(restoreRasterPrefix(ctx,image,width,height),false);assert.deepEqual([reads,puts],before);
+ lost=false;assert.equal(captureRasterPrefix(ctx,width,height),image);
+ assert.equal(restoreRasterPrefix(ctx,image,width,height),true);
+});
+
+test('public prefix captures exactly after ordered dense marks and restores before every ordered suffix mark',()=>{
+ const f=fixture(),ctx=f.ctx,trace=[],captures=[],restores=[];
+ const baseFill=ctx.fill,baseReset=ctx.reset,baseRead=ctx.getImageData,basePut=ctx.putImageData,baseRect=ctx.fillRect;
+ const baseArc=ctx.arc;
+ let arcs=0,token=0,failTransfer=false;
+ ctx.reset=function(){trace.push(['reset']);return baseReset.call(this);};
+ ctx.fillRect=function(...args){trace.push(['background',this.fillStyle,...args]);return baseRect.apply(this,args);};
+ ctx.arc=function(...args){arcs++;return baseArc.apply(this,args);};
+ ctx.fill=function(...args){trace.push(['fill',this.fillStyle,arcs]);arcs=0;return baseFill.apply(this,args);};
+ ctx.getImageData=function(...args){trace.push(['capture',...args]);const image=baseRead.apply(this,args);captures.push(image);return image;};
+ ctx.putImageData=function(image,...args){
+  trace.push(['restore',...args]);restores.push(image);basePut.call(this,image,...args);
+  if(failTransfer){failTransfer=false;throw new Error('partial transfer rejected');}
+ };
+ const second=i=>({...cursor(i+1),id:'second',style:{radius:4,fill:'green'}});
+ const config=i=>cfg(i,{theme:{background:'#ffffff'},series:[dense,cursor(i),second(i)]});
+ const chart=createChart(f.canvas,config(0),{rasterRevision:()=>token,cacheRasterPrefix:true});
+ const body=trace=>trace.filter(e=>e[0]!=='reset');
+ const full=[['background','#ffffff',0,0,401,241],['fill','red',4096],['fill','blue',1],['fill','green',1]];
+ const captured=[...full.slice(0,2),['capture',0,0,401,241],...full.slice(2)];
+ const restored=[['restore',0,0],...full.slice(2)];
+ let updates=0;chart.on('update',()=>updates++);
+ function update(i,expected){
+  trace.length=0;const old=chart.getFrame(),prior=updates;chart.update(config(i));
+  assert.deepEqual(body(trace),expected);
+  assert.notEqual(chart.getFrame(),old);assert.equal(updates,prior+1);
+  assert.equal(chart.getHitTargetCount(),4098);
+  assert.equal(chart.getHitTargetAt(4096).source.point.x,200+i);
+  assert.equal(chart.getHitTargetAt(4097).source.point.x,201+i);
+ }
+ try{
+  assert.deepEqual(body(trace),full);assert.equal(captures.length,0);
+  update(1,captured);assert.equal(captures.length,1);
+  const old=captures[0];update(2,restored);assert.deepEqual(restores,[old]);
+  failTransfer=true;update(3,[['restore',0,0],...full]);
+  assert.deepEqual(trace,[['reset'],['restore',0,0],['reset'],...full]);
+  assert.equal(restores[1],old);assert.equal(failTransfer,false);
+  update(4,full);update(5,full);assert.equal(captures.length,1);assert.equal(restores.length,2);
+  token++;update(6,full);update(7,captured);assert.equal(captures.length,2);
+  update(8,restored);assert.equal(restores.length,3);assert.equal(restores[2],captures[1]);
+  assert.notEqual(restores[2],old);assert.equal(updates,8);
+ }finally{chart.destroy();}
+});
