@@ -95,6 +95,7 @@ jobs:
           - 'public-culling-infinite-guard public-culling-equal-guard-span public-culling-cached-nonmonotone'
           - 'summary-first-zero-sign summary-negative-zero-flag'
           - 'public-geometry-sampling-algorithm public-geometry-value-scale-kind'
+          - 'public-geometry-bar-width public-geometry-composed-offset'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
     steps:
       - uses: actions/checkout@v4

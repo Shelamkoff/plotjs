@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-geometry-bar-width","path":"src/geometry-cache.ts","before":"style.barWidth,","after":"undefined,","tests":["bar-cache-witness.test.mjs"]},
+  {"id":"public-geometry-composed-offset","path":"src/geometry-cache.ts","before":",composedOffset,","after":",undefined,","tests":["bar-cache-witness.test.mjs"]},
   {"id":"public-geometry-sampling-algorithm","path":"src/geometry-cache.ts","before":"series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,","after":"undefined,series.sampling?.maxPointsPerSegment,","tests":["geometry-cache-witness.test.mjs"]},
   {"id":"public-geometry-value-scale-kind","path":"src/geometry-cache.ts","before":"y.kind,...y.fullDomain,...y.domain,...y.range,","after":"undefined,...y.fullDomain,...y.domain,...y.range,","tests":["geometry-cache-witness.test.mjs"]},
   {"id":"summary-first-zero-sign","path":"src/data.ts","before":"if(v<min)min=v;if(v>max)max=v;","after":"if(v<min)min=v===0?0:v;if(v>max)max=v===0?0:v;","tests":["ring-summary.test.mjs"]},

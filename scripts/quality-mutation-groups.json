@@ -119,5 +119,6 @@
   "public-culling-left-guard-open public-culling-right-guard-open public-area-fill-unsampled",
   "public-culling-infinite-guard public-culling-equal-guard-span public-culling-cached-nonmonotone",
   "summary-first-zero-sign summary-negative-zero-flag",
-  "public-geometry-sampling-algorithm public-geometry-value-scale-kind"
+  "public-geometry-sampling-algorithm public-geometry-value-scale-kind",
+  "public-geometry-bar-width public-geometry-composed-offset"
 ]
