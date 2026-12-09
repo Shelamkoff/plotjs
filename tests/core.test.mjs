@@ -79,15 +79,32 @@ test('theme precedence, palette wrap, registry isolation and custom builders', (
   assert.throws(()=>buildScene(spec([line([],{kind:'custom'})])));
   assert.throws(()=>buildScene(spec([],{theme:{palette:[]}})));
 });
-test('tick label collisions fall back to distinct labels', () => {
-  const s=buildScene(spec([line([pt(1e15,0),pt(1e15+1,1)])]));
-  assert.equal(new Set(s.xTicks.map(t=>t.label)).size,s.xTicks.length);
-  const custom=buildScene(spec([line([pt(0,0),pt(2,2)])],{xAxis:{format:v=>`$${v}`}}));
-  assert.equal(custom.xTicks[0].label,'$0');
+test('colliding default labels preserve every tick value; custom labels remain caller-owned', () => {
+  const s=buildScene(spec([line([pt(1e15,0),pt(1e15+1,1)])],{xAxis:{ticks:5}}));
+  const values=[1e15,1e15+.25,1e15+.5,1e15+.75,1e15+1];
+  const labels=['1000000000000000','1000000000000000.2','1000000000000000.5','1000000000000000.8','1000000000000001'];
+  assert.deepEqual(s.xTicks.map(t=>t.value),values);
+  assert.deepEqual(s.xTicks.map(t=>t.label),labels);
+  assert.deepEqual(s.xTicks.map(t=>t.position),[64,202,340,478,616]);
+  const data=[line([pt(0,0),pt(2,2)])];
+  const custom=buildScene(spec(data,{xAxis:{ticks:5,format:v=>`${v}`}}));
+  assert.deepEqual(custom.xTicks.map(t=>t.label),['$0','$0.5','$1','$1.5','$2']);
+  const repeated=buildScene(spec(data,{xAxis:{ticks:5,format:()=> 'same'}}));
+  assert.deepEqual(repeated.xTicks.map(t=>[t.value,t.label]),[0,.5,1,1.5,2].map(value=>[value,'same']));
 });
-test('extreme finite values never format as infinity', () => {
-  const s=buildScene(spec([line([pt(0,0),pt(Number.MAX_VALUE,1)])]));
-  assert.ok(s.xTicks.every(t=>!t.label.includes('Infinity') && Number.isFinite(Number(t.label))));
+test('extreme finite domains retain all ticks and numerically meaningful finite labels', () => {
+  // These decimal values are exactly representable as the displayed
+  // Number strings, so no assumptions about formatting precision are needed.
+  const signed=buildScene(spec([line([pt(-1e308,0),pt(1e308,1)])],{xAxis:{ticks:5}}));
+  const expected=[-1e308,-5e307,0,5e307,1e308];
+  assert.deepEqual(signed.xTicks.map(t=>t.value),expected);
+  assert.deepEqual(signed.xTicks.map(t=>Number(t.label)),expected);
+  const max=Number.MAX_VALUE;
+  const s=buildScene(spec([line([pt(0,0),pt(max,1)])],{xAxis:{ticks:5}}));
+  assert.deepEqual(s.xTicks.map(t=>t.value),[0,max/4,max/2,max*.75,max]);
+  const numbers=s.xTicks.map(t=>Number(t.label));
+  assert.equal(numbers[0],0);
+  assert.ok(numbers.every((v,i)=>Number.isFinite(v)&&(i===0||v>numbers[i-1])));
 });
 test('invalid tick counts and plugin mark buffers are rejected', () => {
   const s = new LinearScale([0,1],[0,1]);

@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-label-collision-ordinal","path":"src/scene.ts","before":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map(String);","after":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map((_,i)=>String(i));","tests":["core.test.mjs"]},
+  {"id":"public-label-wrong-magnitude","path":"src/scene.ts","before":"return String(Number.isFinite(rounded) ? rounded : n);","after":"return String((Number.isFinite(rounded) ? rounded : n)/2);","tests":["core.test.mjs"]},
   {"id":"public-stack-axis-slots","path":"src/bar-layout.ts","before":"let axisSlots = stacksByAxis.get(axis);\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(axis, axisSlots); }","after":"let axisSlots = stacksByAxis.get(\"primary\");\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(\"primary\", axisSlots); }","tests":["stack-contract-witness.test.mjs"]},
   {"id":"public-stack-cache-axis","path":"src/bar-layout.ts","before":"const axis=series.yAxis===undefined?'primary':series.yAxis;","after":"const axis=\"primary\";","tests":["stack-contract-witness.test.mjs"]},
   {"id":"public-stack-tail-gap-ordinal","path":"src/stack-fifo.ts","before":"totals.append(undefined,y,endpoints,out,i-overlap.count);","after":"totals.append(undefined,y,endpoints,out,out/2-retained);","tests":["stack-contract-witness.test.mjs"]},
