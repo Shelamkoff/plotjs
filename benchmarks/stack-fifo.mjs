@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assertStackPreparation} from '../scripts/stack-preparation-evidence.mjs';
 import {performance} from 'node:perf_hooks';
 import {resolve,dirname,join} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
@@ -67,9 +68,19 @@ const theme=resolveTheme(),registry=createRegistry();
 function prepare(previous){
  return prepareBars(series().map((s,i)=>({series:s,definition:registry.get('bar'),style:resolveStyle(theme,i,s.style)})),'stacked',theme.barGap,()=> 'linear',previous?.stacks??new Map(),previous?.composedSources??new Map());
 }
-let prior=prepare();
+function verifyPreparation(plan){
+ const windows=data.map((source,j)=>{
+  const index=mode==='shared'?0:j;
+  return {id:String(j),data:source,start:positions[index]-n,rowAt:i=>row(i,index)};
+ });
+ return assertStackPreparation(plan,windows,n);
+}
+let prior=prepare(),preparationChecks=1,preparationEndpointPairs=verifyPreparation(prior);
 for(let t=0;t<warmup+samples;t++){
  advance();data=sources();const start=performance.now();prior=prepare(prior);const elapsed=performance.now()-start;
+ // Verify the exact timed result, after stopping the clock. Do not
+ // rebuild a second plan as a substitute for validating this sample.
+ preparationEndpointPairs+=verifyPreparation(prior);preparationChecks++;
  if(t>=warmup)preparations.push(elapsed);
 }
-console.log(JSON.stringify({n,series:3,mode,hitTesting,samples,additions,snapshotMs:stats(snapshots),prepareMs:stats(preparations),updateMs:stats(updates),...(hitTesting?{firstQueryMs:stats(queries)}:{}),heapMiB:+(memory.heapUsed/2**20).toFixed(2),arrayBufferMiB:+(memory.arrayBuffers/2**20).toFixed(2),geometryParity:true,endpointOracle:true,queryOracle:hitTesting}));
+console.log(JSON.stringify({n,series:3,mode,hitTesting,samples,additions,snapshotMs:stats(snapshots),prepareMs:stats(preparations),updateMs:stats(updates),...(hitTesting?{firstQueryMs:stats(queries)}:{}),heapMiB:+(memory.heapUsed/2**20).toFixed(2),arrayBufferMiB:+(memory.arrayBuffers/2**20).toFixed(2),geometryParity:true,endpointOracle:true,queryOracle:hitTesting,preparationOracle:true,preparationChecks,preparationEndpointPairs}));
