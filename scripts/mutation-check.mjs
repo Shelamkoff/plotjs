@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"ordered-warm-ordinal-alias","path":"src/ordered-stack.ts","before":"c.ids[c.row]=ordinal;c.row+=c.step;","after":"c.ids[c.row]=previousSources&&ordinal!==INDEPENDENT_X?0:ordinal;c.row+=c.step;","tests":["algorithm-oracles.test.mjs"]},
   {"id":"public-label-collision-ordinal","path":"src/scene.ts","before":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map(String);","after":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map((_,i)=>String(i));","tests":["core.test.mjs"]},
   {"id":"public-label-wrong-magnitude","path":"src/scene.ts","before":"return String(Number.isFinite(rounded) ? rounded : n);","after":"return String((Number.isFinite(rounded) ? rounded : n)/2);","tests":["core.test.mjs"]},
   {"id":"public-stack-axis-slots","path":"src/bar-layout.ts","before":"let axisSlots = stacksByAxis.get(axis);\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(axis, axisSlots); }","after":"let axisSlots = stacksByAxis.get(\"primary\");\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(\"primary\", axisSlots); }","tests":["stack-contract-witness.test.mjs"]},

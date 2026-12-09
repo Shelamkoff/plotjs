@@ -66,6 +66,7 @@ jobs:
           - 'public-log-inverse-lower-overflow public-log-inverse-upper-overflow'
           - 'public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal fifo-extent'
           - 'public-label-collision-ordinal public-label-wrong-magnitude'
+          - 'ordered-warm-ordinal-alias'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

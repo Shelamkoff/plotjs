@@ -14,8 +14,10 @@ function legacy(totals,x,value){
  if(value!==0){const adjusted=Math.abs(value)-t[lane+1];next=previous+adjusted;if(!Number.isFinite(next))throw new RangeError('overflow');t[lane+1]=(next-previous)-adjusted;t[lane]=next;}
  return value<0?[previous===0?0:-previous,next===0?0:-next]:[previous,next];
 }
-function compare(input){
- const p=orderedStack(input);assert.ok(p);
+// This reference preserves the legacy compensated accumulation policy.
+// The independent category oracle is the occurrence map, not the legacy sum.
+function compare(input,previousSources){
+ const p=orderedStack(input,previousSources);assert.ok(p);
  const occurrences=new Map(),ids=new Map(),reference=new Map(),totals=new StackTotals(true),out=new Float64Array(2);
  for(const s of input)for(const row of s.data)occurrences.set(row.x,(occurrences.get(row.x)??0)+1);
  let endpoints=0,ordinals=0;
@@ -32,7 +34,7 @@ function compare(input){
  assert.equal(ids.size,p.shared);assert.equal(new Set(ids.values()).size,p.shared);
  return {p,endpoints,ordinals};
 }
-test('independent exact Kahan endpoints and category IDs across mixed directions, shared sources and gaps',()=>{
+test('legacy Kahan bitwise parity and independent category membership across mixed directions, shared sources and gaps',()=>{
  const rand=seeded(0x5ca153);
  let endpoints=0,ordinals=0;
  for(let t=0;t<40;t++){
@@ -75,16 +77,19 @@ test('ordered fallback guards and shared capacity',()=>{
  assert.equal(orderedStack(group(a,[{x:0,y:1}])),undefined);
  const large=data(1024*1024+1,i=>i,()=>1);assert.equal(orderedStack(group(large,large)),undefined);
 });
-test('actual ring overlap summaries preserve unique order through wraps and reject foreign epoch',()=>{
+test('ordered plans with actual FIFO predecessors preserve every category and endpoint through wraps',()=>{
  const n=18000,rs=[0,1].map(j=>{const r=new RingBuffer(n);r.appendMany(data(n,i=>i+j,()=>j-1));return r;});
- let old=group(...rs.map(r=>r.snapshot()));compare(old);
+ let old=group(...rs.map(r=>r.snapshot())),checked=0;compare(old);
  for(let t=0;t<10;t++){
   rs.forEach((r,j)=>r.appendMany(Array.from({length:100},(_,i)=>({x:n+t*100+i+j,y:j===0?-0:1}))));
   const next=group(...rs.map(r=>r.snapshot())),prev=new Map(old.map(s=>[s.id,s.data]));
   assert.deepEqual(snapshotOverlap(old[0].data,next[0].data),{offset:100,count:n-100});
   assert.equal(snapshotOverlap(old[0].data,next[1].data),undefined);
-  assert.ok(orderedStack(next,prev));compare(next);old=next;
+  // Check the returned warm plan itself, not a second cold invocation.
+  const result=compare(next,prev);assert.equal(result.p.shared,n-1);
+  assert.equal(result.ordinals,2*n);checked+=result.ordinals;old=next;
  }
+ assert.equal(checked,360000);
 });
 const expected=(bins,base)=>Array.from({length:bins.length},(_,i)=>i).filter(i=>bins[i]?.length&&bins[i][0]<base);
 const found=(bins,directory,base)=>{const ids=[];visitExpiredBuckets(bins,directory,base,id=>ids.push(id));return ids;};
