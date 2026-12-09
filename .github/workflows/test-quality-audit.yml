@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/test-quality-audit.yml'
       - 'scripts/test-audit-inventory.mjs'
+      - 'tests/viewport-transformed-witness.test.mjs'
       - 'scripts/test-run-reporter.mjs'
       - 'scripts/test-run-evidence.mjs'
       - 'scripts/lttb-oracle.py'

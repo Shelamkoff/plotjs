@@ -72,6 +72,13 @@ test('time quantizes endpoints but scores the continuous virtual anchor, with po
  // projects the original -1.5 ms to 25 pixels (error 12.5).
  assert.deepEqual(solveViewportZoom(axis,2,{...opts,position:37.5}),
   {viewport:[-2,0],pixelError:12.5,converged:false,passes:1});
+ // The midpoint tie above is useful for the quantization contract, but
+ // its absolute residual is symmetric under rounding -1.5 to -1.
+ // At 31.25 pixels the virtual anchor is -1.75 ms; the unrounded
+ // window [-2.375,-0.375] quantizes to [-2,0]. Its projected anchor
+ // is 12.5 pixels, not the 0 pixels of an integer-rounded anchor.
+ assert.deepEqual(solveViewportZoom(axis,2,{...opts,position:31.25}),
+  {viewport:[-2,0],pixelError:18.75,converged:false,passes:1});
  // Pinch proposes [-2.5,-0.5]. Both endpoints round toward +Infinity.
  // The virtual source remains -1.5 ms, yielding 25 instead of 50.
  assert.deepEqual(solveViewportPinch(axis,2,{...opts,sourcePosition:37.5,targetPosition:50}),
