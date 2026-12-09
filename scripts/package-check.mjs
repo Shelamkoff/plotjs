@@ -4,6 +4,7 @@ import {mkdtemp,readFile,writeFile,mkdir,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {verifyDeclarationExports} from './public-api-check.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const temp=await mkdtemp(join(tmpdir(),'plotjs-package-'));
@@ -17,12 +18,8 @@ function run(args,cwd){
  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
  return result.stdout.trim();
 }
-const expected={
- 'plotjs':['ChartEventError','ColumnarData','LinearScale','LogScale','NO_POINT','RingBuffer','SeriesRegistry','TimeScale','appendSeriesData','buildRadialScene','buildScene','calendarTimeTicks','createChartEngine','createFrameUpdater','createHitIndex','createRadialChartEngine','createRegistry','createSourceData','darkTheme','extent','lightTheme','niceLinearTicks','panViewport','pointAt','prepareViewportLayout','previewChartLayout','replaceSeriesData','resolveTheme','sampleIndices','setItemVisibility','solveViewportPan','solveViewportPinch','solveViewportZoom','sourceCsv','zoomViewport'],
- 'plotjs/canvas':['createCanvasTextMeasurer','createChart','createRadialChart','renderCanvas'],
- 'plotjs/svg':['createChart','createRadialChart','renderSvg'],
- 'plotjs/interaction':['attachInteractions','attachViewportNavigation','mapClientPoint','mountChartOverlay','mountDatumHighlight','mountDatumNavigator','mountLegend','mountSourceTable','observeChartSize']
-};
+const inventory=JSON.parse(await readFile(join(root,'scripts/public-api.json'),'utf8'));
+const expected=Object.fromEntries(Object.entries(inventory).map(([name,entry])=>[name,entry.values]));
 try{
  // A stale generated module would otherwise survive tsc in a dirty dist.
  // Test the production prepack clean without touching source files.
@@ -42,6 +39,8 @@ try{
  const installed=join(consumer,'node_modules',manifest.name);
  const actual=JSON.parse(await readFile(join(installed,'package.json'),'utf8'));
  assert.deepEqual(actual.exports,manifest.exports);
+ const declarations=verifyDeclarationExports(installed,actual,inventory);
+ console.log('PLOTJS_PUBLIC_API '+JSON.stringify({entries:declarations,exact:true}));
  assert.equal(actual.private,true);assert.equal(actual.type,'module');
  assert.equal(Object.keys(actual.dependencies??{}).length,0);
  assert.equal(Object.keys(actual.peerDependencies??{}).length,0);
@@ -144,5 +143,5 @@ solveViewportPinch(layout.navigation.x,2,{sourcePosition:100,targetPosition:120,
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM','types.test.ts'],consumer);
  run([compiler,...flags,'--module','ESNext','--moduleResolution','Bundler','--lib','ES2022,DOM','types.test.ts'],consumer);
  run([compiler,...flags,'--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022','headless.ts'],consumer);
- console.log('PLOTJS_PACKAGE '+JSON.stringify({version:report.version,files:report.files.length,distFiles:[...paths].filter(p=>p.startsWith('dist/')).length,sourceFiles:[...paths].filter(p=>p.startsWith('src/')).length,docFiles:[...paths].filter(p=>p.startsWith('docs/')).length,bytes:report.size,unpackedBytes:report.unpackedSize,maps,localLinks,entryPoints:Object.keys(expected).length,runtimeExports:Object.values(expected).reduce((n,a)=>n+a.length,0),typeConsumers:3,private:true,exact:true}));
+ console.log('PLOTJS_PACKAGE '+JSON.stringify({version:report.version,files:report.files.length,distFiles:[...paths].filter(p=>p.startsWith('dist/')).length,sourceFiles:[...paths].filter(p=>p.startsWith('src/')).length,docFiles:[...paths].filter(p=>p.startsWith('docs/')).length,bytes:report.size,unpackedBytes:report.unpackedSize,maps,localLinks,entryPoints:Object.keys(expected).length,runtimeExports:Object.values(expected).reduce((n,a)=>n+a.length,0),typeExports:declarations.reduce((n,a)=>n+a.types,0),typeConsumers:3,private:true,exact:true}));
 }finally{await rm(temp,{recursive:true,force:true});}
