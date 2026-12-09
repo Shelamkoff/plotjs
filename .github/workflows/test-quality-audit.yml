@@ -86,6 +86,7 @@ jobs:
           - 'public-sector-signed-cardinal-projection'
           - 'duplicate-rect-height duplicate-sector-start duplicate-sector-inner duplicate-sector-outer duplicate-resume-omit-interval'
           - 'dense-total-budget-ignored dense-total-budget-equality dense-total-budget-charge-failed'
+          - 'directory-refresh-full-rescan'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
     steps:
       - uses: actions/checkout@v4
