@@ -5,7 +5,7 @@ import {RingBuffer,snapshotOverlap} from '../dist/ring-buffer.js';
 import {StackTotals} from '../dist/stack-totals.js';
 import {orderedStack,INDEPENDENT_X,writeIndependent} from '../dist/ordered-stack.js';
 import {DIRECTORY_BLOCK,buildBucketDirectory,refreshBucketDirectory,visitExpiredBuckets} from '../dist/hit-directory.js';
-let seed=0x5ca153;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed;};
+const seeded=initial=>{let seed=initial;return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed;};};
 function data(n,x,y){return new ColumnarData({x:Float64Array.from({length:n},(_,i)=>x(i)),y:Float64Array.from({length:n},(_,i)=>y(i)??NaN)});}
 const group=(...sources)=>sources.map((data,i)=>({id:String(i),data}));
 function legacy(totals,x,value){
@@ -33,6 +33,7 @@ function compare(input){
  return {p,endpoints,ordinals};
 }
 test('independent exact Kahan endpoints and category IDs across mixed directions, shared sources and gaps',()=>{
+ const rand=seeded(0x5ca153);
  let endpoints=0,ordinals=0;
  for(let t=0;t<40;t++){
   const n=12000+(rand()%3000),k=3+rand()%3,input=[];
@@ -88,6 +89,7 @@ test('actual ring overlap summaries preserve unique order through wraps and reje
 const expected=(bins,base)=>Array.from({length:bins.length},(_,i)=>i).filter(i=>bins[i]?.length&&bins[i][0]<base);
 const found=(bins,directory,base)=>{const ids=[];visitExpiredBuckets(bins,directory,base,id=>ids.push(id));return ids;};
 test('directory exact expiry through 1000 randomized changes, empty and uint32 boundary blocks',()=>{
+ const rand=seeded(0x726f48);
  let bins=new Array(1657),directory=buildBucketDirectory(bins);
  for(let t=0;t<1000;t++){
   const next=bins.slice(),dirty=new Set();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ColumnarData,RingBuffer,sampleIndices,buildScene,createHitIndex,createRegistry,SeriesRegistry} from '../dist/index.js';
+import {ColumnarData,RingBuffer,sampleIndices,buildScene,createHitIndex,createChartEngine,createRegistry,SeriesRegistry} from '../dist/index.js';
 import {createExactTriangleRank} from '../dist/affine-fallback.js';
 import {cachedColumnarRuns,columnarSummary} from '../dist/data.js';
 const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
@@ -38,7 +38,11 @@ test('line and area preserve domains, source indices, gaps and unsampled validat
  const d=make([1,3,10,2,1,null,4,8,-9,6,2]);
  for(const algorithm of ['min-max','lttb'])for(const kind of ['line','area'])for(const orientation of ['vertical','horizontal']){
   const o=opts(algorithm,4),full=buildScene(spec(d,kind,undefined,{orientation})),sampled=buildScene(spec(d,kind,o,{orientation}));
-  const expected=[...sampleIndices(d,o)].filter(i=>d[i].y!==null);
+  // Independently worked bucket extrema/triangle winners for each
+  // five-row segment, excluding the gap. A shared selector defect must
+  // not be accepted by both the public selector and scene assembly.
+  const expected=algorithm==='min-max'?[0,2,3,4,6,7,8,10]:[0,1,2,4,6,7,8,10];
+  assert.deepEqual([...sampleIndices(d,o)].filter(i=>d[i].y!==null),expected);
   assert.deepEqual(sampled.xTicks,full.xTicks);assert.deepEqual(sampled.yTicks,full.yTicks);assert.deepEqual(sampled.navigation,full.navigation);
   assert.deepEqual(sampled.hitTargets.map(t=>t.source.pointIndex),expected);assert.deepEqual(sampled.hitTargets.map(t=>t.source.point),expected.map(i=>d[i]));
   assert.equal(sampled.marks.filter(m=>m.type==='polyline').length,2);
@@ -160,7 +164,29 @@ test('LTTB retains the same exact picks for row and column scenes, gaps and deta
   const rows=buildScene(spec(data,kind,options)),owned=buildScene(spec(columns,kind,options));
   assert.deepEqual(rows.marks,owned.marks);
   assert.deepEqual(rows.hitTargets,owned.hitTargets);
-  assert.deepEqual(rows.hitTargets.map(t=>t.source.pointIndex),expected.filter(i=>data[i].y!==null));
+  const visible=expected.filter(i=>data[i].y!==null);
+  assert.deepEqual(rows.hitTargets.map(t=>t.source.pointIndex),visible);
+  // The collinear second segment selects its earliest interior point.
+  // Changing the peak at row 10 changes that winner, independently of
+  // the sampler implementation. Fixed domains keep query locations stable.
+  const extra={xAxis:{domain:[0,13]},yAxis:{domain:[0,100]}};
+  const chart=createChartEngine(spec(columns,kind,options,extra),{render(){},destroy(){}});
+  try{
+   const previous=chart.getScene(),previousMarks=previous.marks.map(m=>m.coordinates.slice());
+   const x=previous.xScale.map(9),y=previous.yScale.map(3);
+   const before=chart.hitTest(x,y,0);
+   assert.equal(before.source.pointIndex,9);assert.deepEqual(before.source.point,{x:9,y:3});
+   const changed=data.map((p,i)=>i===10?{x:10,y:100}:{...p});
+   const next=spec(new ColumnarData({x:Float64Array.from(changed,p=>p.x),y:Float64Array.from(changed,p=>p.y??NaN)}),kind,options,extra);
+   chart.update(next);
+   assert.deepEqual(chart.getScene().hitTargets.map(t=>t.source.pointIndex),[0,1,5,8,10,13]);
+   assert.equal(chart.hitTest(x,y,0),undefined);
+   const current=chart.getScene(),newHit=chart.hitTest(current.xScale.map(10),current.yScale.map(100),0);
+   assert.equal(newHit.source.pointIndex,10);assert.deepEqual(newHit.source.point,{x:10,y:100});
+   assert.deepEqual(previous.hitTargets.map(t=>t.source.pointIndex),visible);
+   assert.deepEqual(previous.marks.map(m=>m.coordinates),previousMarks);
+   assert.deepEqual(createHitIndex(previous).hitTest(x,y,0),before);
+  }finally{chart.destroy();}
  }
 });
 

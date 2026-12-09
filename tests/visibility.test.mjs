@@ -47,6 +47,24 @@ test('radial hidden slices retain original values, color and index but not area 
  const empty=buildRadialScene({...radial,hiddenIds:['a','b','c']});assert.equal(empty.marks.length,0);assert.ok(empty.slices.every(s=>s.sweep===0));
 });
 test('incompatible viewport rejects visibility update without committing or replacing cached hits',()=>{
- const config={...base,yAxis:{viewport:[-20,-10]}},c=createChartEngine(config,noop),frame=c.getFrame();
- assert.throws(()=>c.update({...config,hiddenIds:['b']}),/Viewport/);assert.equal(c.getFrame(),frame);c.destroy();
+ const config={...base,yAxis:{viewport:[-20,-10]}};
+ let renders=0;
+ const c=createChartEngine(config,{render(){renders++;},destroy(){}});
+ try{
+  const frame=c.getFrame(),scene=c.getScene(),x=scene.xScale.map(1),y=scene.yScale.map(-15);
+  // Warm the actual chart-owned index, not a separately built index.
+  const before=c.hitTest(x,y,0);
+  assert.equal(before.source.seriesId,'b');
+  assert.equal(before.source.pointIndex,1);
+  assert.deepEqual(before.source.point,{x:1,y:-20});
+  assert.equal(before.distance,0);
+  assert.throws(()=>c.update({...config,hiddenIds:['b']}),/Viewport/);
+  assert.equal(renders,1);assert.equal(c.getFrame(),frame);
+  assert.deepEqual(c.getScene(),scene);assert.deepEqual(c.hitTest(x,y,0),before);
+  // An admissible visibility update still commits after the rejection.
+  c.update({...config,hiddenIds:['a']});
+  assert.equal(renders,2);assert.notEqual(c.getFrame(),frame);
+  assert.deepEqual(c.getFrame().legend.map(d=>d.visible),[false,true]);
+  assert.deepEqual(c.hitTest(x,y,0).source,before.source);
+ }finally{c.destroy();}
 });
