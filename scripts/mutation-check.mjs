@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"scale-affine-tie-rounds-up","path":"src/affine-fallback.ts","before":"if(twiceRemainder>d||(twiceRemainder===d&&(rounded&1n)!==0n))rounded++;","after":"if(twiceRemainder>=d)rounded++;","tests":["scale-binade-witness.test.mjs"]},
+  {"id":"scale-affine-loses-binade-precision","path":"src/affine-fallback.ts","before":"const unit=Math.max(-1074,exponent-52),shift=e-unit;","after":"const unit=Math.max(-1074,exponent-51),shift=e-unit;","tests":["scale-binade-witness.test.mjs"]},
   {"id":"viewport-time-round-virtual-zoom-anchor","path":"src/viewport.ts","before":"const scoringKind=axis.kind==='time'?'linear':axis.kind;","after":"const scoringKind=axis.kind;","tests":["viewport-transformed-witness.test.mjs"]},
   {"id":"viewport-category-round-endpoints","path":"src/viewport.ts","before":"const a=full.invert(lo),b=full.invert(hi);","after":"const a=axis.kind==='category'?Math.round(full.invert(lo)):full.invert(lo),b=axis.kind==='category'?Math.round(full.invert(hi)):full.invert(hi);","tests":["viewport-transformed-witness.test.mjs"]},
   {"id":"viewport-log-pan-affine-residual","path":"src/viewport.ts","before":"if(axis.kind==='log')return logAnchorError(axis,viewport,range,sourcePosition,target);","after":"if(axis.kind==='log'&&Boolean(0))return logAnchorError(axis,viewport,range,sourcePosition,target);","tests":["viewport-transformed-witness.test.mjs"]},

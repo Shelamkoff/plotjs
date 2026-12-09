@@ -7,6 +7,7 @@ on:
       - '.github/workflows/test-quality-audit.yml'
       - 'scripts/test-audit-inventory.mjs'
       - 'tests/viewport-transformed-witness.test.mjs'
+      - 'tests/scale-binade-witness.test.mjs'
       - 'scripts/test-run-reporter.mjs'
       - 'scripts/test-run-evidence.mjs'
       - 'scripts/lttb-oracle.py'
@@ -117,6 +118,7 @@ jobs:
           - 'navigation-capture-drop-rollback-error navigation-capture-release-first-only navigation-transition-drop-survivor-error'
           - 'pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline'
           - 'viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target'
+          - 'scale-affine-tie-rounds-up scale-affine-loses-binade-precision'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

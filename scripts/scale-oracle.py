@@ -75,6 +75,22 @@ for k in [1,2,3,4,5,7,9,16,31,64]:
             for i in range(1,64):
                 add("map",[0,64],bounds[::-1] if reverse else bounds,i,"signed-subnormal-map")
                 add("invert",bounds,[64,0] if reverse else [0,64],i,"signed-subnormal-inverse")
+# Cross every selected binade from a subnormal source interval.
+# The exceptional arithmetic contract requires exact rounding here,
+# including the unequal spacing on either side of ordinary powers of two.
+# Each map/inverse case is explicitly counted; no random exclusions.
+for exponent in [-1022,-1021,-1000,-500,-1,0,1,500,1023]:
+    boundary=math.ldexp(1.0,exponent)
+    lo=hi=boundary
+    for _ in range(4):
+        lo=math.nextafter(lo,-math.inf)
+        hi=math.nextafter(hi,math.inf)
+    for bounds in [[lo,hi],[-hi,-lo]]:
+        for reverse in [False,True]:
+            for i in range(1,64):
+                source=[0.0,64*MIN]
+                add("map",source,bounds[::-1] if reverse else bounds,i*MIN,"binade-transition-map")
+                add("invert",bounds,source[::-1] if reverse else source,i*MIN,"binade-transition-inverse")
 ticks=[]
 for _ in range(1500):
     a=rng.randrange(-LIMIT,LIMIT);b=min(LIMIT,a+rng.randrange(1,10000))
@@ -100,6 +116,8 @@ for(const c of cases){
  groups[c.group]=(groups[c.group]??0)+1;
 }
 assert.ok(negativeZeros>0&&positiveZeros>0,"Both zero signs must be exercised");
+assert.equal(groups['binade-transition-map'],2268);
+assert.equal(groups['binade-transition-inverse'],2268);
 let tickValues=0;
 for(const c of ticks){
  const scale=new TimeScale(c.domain,[100,0]);
