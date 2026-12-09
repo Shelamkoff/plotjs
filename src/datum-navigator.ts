@@ -192,6 +192,12 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     const next=action==='first'?0:action==='last'?count-1:action==='next'?Math.min(count-1,index+1):Math.max(0,index-1);
     if(next!==index)show(next,true);
   }
+  function editDraft():void {
+    const nodes=owner?.nodes;
+    if(nodes&&nodes.input.getAttribute('aria-invalid')==='true'){
+      set(nodes.input,'aria-invalid','false');text(nodes.status,'');
+    }
+  }
   function keydown(event:Event):void {
     const owned=owner;if(!owned||notifying)return;
     const e=event as KeyboardEvent;
@@ -231,11 +237,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     subscribe('update',refresh);subscribe('destroy',destroy);
     for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',actionListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
-    listen(nodes.input,'input',()=>{
-      if(owner===owned&&nodes.input.getAttribute('aria-invalid')==='true'){
-        set(nodes.input,'aria-invalid','false');text(nodes.status,'');
-      }
-    });
+    listen(nodes.input,'input',editDraft);
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum navigator initialization and cleanup failed');}throw error;}

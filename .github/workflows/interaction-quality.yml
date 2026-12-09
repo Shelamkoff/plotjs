@@ -62,4 +62,4 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation -- dom-install-rollback dom-install-destroyed dom-subscribe-destroyed
+      - run: npm run test:mutation -- dom-install-rollback dom-install-destroyed dom-subscribe-destroyed datum-jump-invalid source-jump-invalid datum-jump-preserve-error source-jump-preserve-error

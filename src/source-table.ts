@@ -137,6 +137,12 @@ function bind(owner:Owner|undefined):SourceTable {
     }
     if(target!==page||action==='go')show(()=>owned.reader,target,true,true);
   }
+  function editDraft():void {
+    const nodes=owner?.nodes;
+    if(nodes&&nodes.input.getAttribute('aria-invalid')==='true'){
+      nodes.input.setAttribute('aria-invalid','false');nodes.status.textContent='';
+    }
+  }
   function keydown(event:Event):void {
     const owned=owner;if(!owned||busy)return;
     const e=event as KeyboardEvent;
@@ -160,11 +166,7 @@ function bind(owner:Owner|undefined):SourceTable {
     show(()=>owned.reader,0,false,false);
     for(const action of actions)listen(nodes.buttons[action],'click',clickListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
-    listen(nodes.input,'input',()=>{
-      if(owner===owned&&nodes.input.getAttribute('aria-invalid')==='true'){
-        nodes.input.setAttribute('aria-invalid','false');nodes.status.textContent='';
-      }
-    });
+    listen(nodes.input,'input',editDraft);
     try{root.append(nodes.section);}finally{if(owner!==owned)nodes.section.remove();}
     active();
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Source table initialization and cleanup failed');}throw error;}

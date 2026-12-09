@@ -7,6 +7,10 @@ import {fileURLToPath} from 'node:url';
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"datum-jump-invalid","path":"src/datum-navigator.ts","before":"set(owner.nodes.input,'aria-invalid','true');text(owner.nodes.status,owner.labels.invalid);","after":"set(owner.nodes.input,'aria-invalid','false');text(owner.nodes.status,owner.labels.invalid);","tests":["datum-navigator.test.mjs"]},
+  {"id":"source-jump-invalid","path":"src/source-table.ts","before":"owned.nodes.input.setAttribute('aria-invalid','true');","after":"owned.nodes.input.setAttribute('aria-invalid','false');","tests":["source-table.test.mjs"]},
+  {"id":"datum-jump-preserve-error","path":"src/datum-navigator.ts","before":"const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&","after":"const draft=nodes.input.valueAsNumber,invalid=Boolean(0)&&preserveDraft&&","tests":["datum-navigator.test.mjs"]},
+  {"id":"source-jump-preserve-error","path":"src/source-table.ts","before":"const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&","after":"const draft=nodes.input.valueAsNumber,invalid=Boolean(0)&&preserveDraft&&","tests":["source-table.test.mjs"]},
   {"id":"dom-install-rollback","path":"src/dom-lifecycle.ts","before":"cleanups.push(off);\n  try{install();}","after":"try{install();cleanups.push(off);}","tests":["interaction.test.mjs","navigation.test.mjs"]},
   {"id":"dom-install-destroyed","path":"src/dom-lifecycle.ts","before":"if(!current()){off();throw new Error(message);}\n}\n/** A synchronous subscription","after":"if(!current())throw new Error(message);\n}\n/** A synchronous subscription","tests":["interaction.test.mjs","navigation.test.mjs"]},
   {"id":"dom-subscribe-destroyed","path":"src/dom-lifecycle.ts","before":"const off=subscribe();\n  if(!current()){off();throw new Error(message);}","after":"const off=subscribe();\n  if(!current())throw new Error(message);","tests":["interaction.test.mjs","navigation.test.mjs"]},

@@ -146,5 +146,8 @@ test('invalid source page exposes accessible error state until the draft changes
  input.value='0';action(panel,'go').fire('click');assert.equal(input.getAttribute('aria-invalid'),'true');
  input.value='2';input.fire('input');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
  panel.fire('keydown',{target:input,key:'Enter'});assert.equal(table.getPage(),1);
- table.update(source(0));assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(input.value,'');table.destroy();
+ table.update(source(0));assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(input.value,'');
+ const stale=input.listeners.get('input');table.destroy();
+ input.setAttribute('aria-invalid','true');stale({});
+ assert.equal(input.getAttribute('aria-invalid'),'true','removed input callback must be inert');
 });

@@ -224,5 +224,7 @@ test('invalid datum jump exposes its accessible error state and preserves only a
  input.value='11';action(panel,'go').fire('click');assert.equal(input.getAttribute('aria-invalid'),'true');
  f.chart.update(cfg(rows));assert.equal(input.value,'11');assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(status.textContent,'');
  input.value='0';action(panel,'go').fire('click');f.chart.update(cfg([]));assert.equal(input.getAttribute('aria-invalid'),'false');assert.equal(input.value,'');
- f.chart.destroy();
+ const stale=input.listeners.get('input');
+ f.chart.destroy();input.setAttribute('aria-invalid','true');stale({});
+ assert.equal(input.getAttribute('aria-invalid'),'true','removed input callback must be inert');
 });

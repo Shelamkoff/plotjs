@@ -81,5 +81,6 @@
   "ring-hit-index-gap ring-hit-index-wrap ring-hit-index-stop ring-hit-mask-admission ring-hit-run-admission",
   "ring-dense-prefix-count ring-dense-overlap-count ring-dense-project-block",
   "ring-segment-run-wrap ring-segment-run-admission ring-segment-run-order ring-segment-run-terminal ring-segment-sampling-runs",
-  "dom-install-rollback dom-install-destroyed dom-subscribe-destroyed"
+  "dom-install-rollback dom-install-destroyed dom-subscribe-destroyed",
+  "datum-jump-invalid source-jump-invalid datum-jump-preserve-error source-jump-preserve-error"
 ]
