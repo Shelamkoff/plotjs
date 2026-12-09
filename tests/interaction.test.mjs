@@ -47,10 +47,104 @@ test('mapper reentry cannot publish an event from an obsolete frame',()=>{
  const c=chart(),target=new Target();let count=0;
  const binding=attachInteractions(c,target,{mapPointer:p=>{c.update({...spec,width:450});return p;}});binding.on('move',()=>count++);target.fire('pointermove',{clientX:100,clientY:100});assert.equal(count,0);c.destroy();
 });
-test('tooltip formatter that dispatches leave cannot resurrect tooltip',()=>{
- const c=chart(),target=new Target(),root=rootFixture();
- mountChartOverlay(c,target,root,{mapPointer:p=>p,formatTooltip:()=>{target.fire('pointerleave');return 'stale';}});
- const s=c.getScene();target.fire('pointermove',{clientX:s.xScale.map(1),clientY:s.yScale.map(2)});assert.ok(root.children[0].children.every(n=>n.hidden));c.destroy();assert.equal(root.children.length,0);
+test('tooltip formatter that dispatches leave cannot resurrect tooltip and later moves recover',()=>{
+ let renders=0,calls=0;
+ const c=createChartEngine(spec,{render(){renders++;},destroy(){}}),target=new Target(),root=rootFixture();
+ const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p,formatTooltip:hit=>{
+  assert.equal(hit.source.seriesId,'a');assert.deepEqual(hit.source.point,{x:1,y:2});
+  if(++calls===1){target.fire('pointerleave');return 'stale';}
+  return 'fresh';
+ }});
+ const s=c.getScene(),event={clientX:s.xScale.map(1),clientY:s.yScale.map(2)},nodes=root.children[0].children;
+ try{
+  target.fire('pointermove',event);
+  assert.equal(calls,1);assert.ok(nodes.every(n=>n.hidden));assert.equal(nodes[2].textContent,'');
+  target.fire('pointermove',event);
+  assert.equal(calls,2);assert.ok(nodes.every(n=>!n.hidden));assert.equal(nodes[2].textContent,'fresh');
+  assert.equal(renders,1);target.fire('pointerleave');assert.ok(nodes.every(n=>n.hidden));assert.equal(nodes[2].textContent,'');
+ }finally{binding.destroy();c.destroy();}
+ assert.equal(root.children.length,0);
+});
+test('interaction discards superseded move and select observations at each external read boundary',()=>{
+ const config={...spec,insets:{left:20,right:20,top:20,bottom:20},xAxis:{domain:[0,2]},yAxis:{domain:[0,4]},
+  series:[{...spec.series[0],style:{radius:4}}]};
+ let checked=0;
+ for(const type of ['move','select'])for(const stage of ['mapper','position','hit'])for(const action of ['update','destroy','nested']){
+  let renders=0,disposed=0,frameReads=0,outerReads=0,armed=true;
+  const c=createChartEngine(config,{render(){renders++;},destroy(){disposed++;}});
+  // The host is the synchronous listener-registration boundary. The actual
+  // engine, projection and hit lookup remain real, not mocked.
+  const listeners=new Map(),target={
+   addEventListener(name,fn){assert.equal(listeners.has(name),false);listeners.set(name,fn);},
+   removeEventListener(name,fn){if(listeners.get(name)===fn)listeners.delete(name);}
+  };
+  const hostType=type==='move'?'pointermove':'click';
+  const eventAt=x=>({clientX:x,clientY:150,button:0,isPrimary:true});
+  const queries=[],mapped=[],seen=[];
+  function invalidate(){
+   armed=false;
+   if(action==='update')c.update({...config,width:450});
+   else if(action==='destroy')c.destroy();
+   else listeners.get(hostType)(eventAt(200));
+  }
+  const port={
+   getFrame(){frameReads++;return c.getFrame();},
+   on(name,listener){return c.on(name,listener);},
+   hitTest(x,y,tolerance){
+    queries.push([x,y,tolerance]);
+    const result=c.hitTest(x,y,tolerance);
+    if(x===180&&stage==='hit'&&armed)invalidate();
+    return result;
+   }
+  };
+  const binding=attachInteractions(port,target,{tolerance:0,mapPointer(p,frame,element){
+   mapped.push([p.x,p.y]);
+   assert.equal(element,target);assert.equal(frame,c.getFrame());
+   if(p.x!==180)return p;
+   if(stage==='mapper'&&armed)invalidate();
+   return {
+    get x(){outerReads++;if(stage==='position'&&armed)invalidate();return p.x;},
+    get y(){outerReads++;return p.y;}
+   };
+  }});
+  binding.on(type,event=>seen.push(event));
+  function verify(event,x,frame){
+   assert.equal(event.type,type);assert.equal(event.frame,frame);
+   assert.deepEqual(event.position,{x,y:150});
+   assert.ok(Object.isFrozen(event));assert.ok(Object.isFrozen(event.position));
+   assert.equal(event.hit?.source.seriesId,'a');assert.equal(event.hit.source.pointIndex,0);
+   assert.deepEqual(event.hit.source.point,{x:1,y:2});assert.equal(event.hit.distance,0);
+  }
+  try{
+   const firstFrame=c.getFrame(),retained=listeners.get(hostType);
+   assert.equal(typeof retained,'function');
+   retained(eventAt(180));
+   assert.equal(armed,false);
+   assert.equal(outerReads,stage==='mapper'?0:2,stage+' coordinate reads');
+   assert.deepEqual(mapped,action==='nested'?[[180,150],[200,150]]:[[180,150]]);
+   const expectedQueries=stage==='hit'?[[180,150,0]]:[];
+   if(action==='nested')expectedQueries.push([200,150,0]);
+   assert.deepEqual(queries,expectedQueries);
+   assert.equal(seen.length,action==='nested'?1:0,'superseded event must not publish');
+   if(action==='destroy'){
+    assert.equal(disposed,1);assert.equal(listeners.size,0);
+    const before=[frameReads,mapped.length,queries.length];
+    retained(eventAt(200));
+    assert.deepEqual([frameReads,mapped.length,queries.length],before);
+    assert.deepEqual(seen,[]);assert.equal(renders,1);
+   }else{
+    if(action==='nested'){assert.equal(c.getFrame(),firstFrame);verify(seen[0],200,firstFrame);}
+    else{assert.notEqual(c.getFrame(),firstFrame);assert.equal(c.getFrame().width,450);}
+    const x=action==='update'?225:200,prior=seen.length;
+    retained(eventAt(x));assert.equal(seen.length,prior+1);
+    verify(seen.at(-1),x,c.getFrame());
+    assert.equal(renders,action==='update'?2:1);
+   }
+   checked++;
+  }finally{binding.destroy();c.destroy();}
+  assert.equal(disposed,1);
+ }
+ assert.equal(checked,18);
 });
 test('singular SVG, invalid options and disabled attachment',()=>{
  const c=chart(),target=new Target();target.localName='svg';target.getScreenCTM=()=>({is2D:true,inverse(){throw Error('singular')}});

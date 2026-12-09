@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"interaction-read-superseded-mapped-position","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;","after":"const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;","tests":["interaction.test.mjs"]},
+  {"id":"interaction-query-superseded-position","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    if(!position||position.x<p.x","after":"if(!position||position.x<p.x","tests":["interaction.test.mjs"]},
+  {"id":"interaction-publish-superseded-hit","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    if(type==='move'){","after":"if(type==='move'){","tests":["interaction.test.mjs"]},
+  {"id":"overlay-publish-superseded-tooltip","path":"src/interaction.ts","before":"if(token!==revision)return;","after":"void token;","tests":["interaction.test.mjs"]},
   {"id":"datum-observer-drop-later-error","path":"src/datum-navigator.ts","before":"if(errors.length)throw new AggregateError(errors,'Datum selection committed; observers failed');","after":"if(errors.length)throw new AggregateError(errors.slice(0,1),'Datum selection committed; observers failed');","tests":["datum-navigator.test.mjs"]},
   {"id":"datum-nested-delivery-clears-outer-guard","path":"src/datum-navigator.ts","before":"finally{notifying=prior;}","after":"finally{notifying=false;}","tests":["datum-navigator.test.mjs"]},
   {"id":"datum-refresh-invalidates-committed-selection","path":"src/datum-navigator.ts","before":"if(owner===owned&&selection&&selection.frame!==owned.chart.getFrame()){","after":"if(owner===owned&&selection){","tests":["datum-navigator.test.mjs"]},

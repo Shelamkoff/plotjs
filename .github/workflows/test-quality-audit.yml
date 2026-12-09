@@ -112,6 +112,7 @@ jobs:
           - 'source-table-publish-reader-before-complete-page'
           - 'datum-highlight-retain-owner-after-destroy datum-highlight-stop-cleanup-after-error datum-highlight-drop-initialization-cause'
           - 'datum-observer-drop-later-error datum-nested-delivery-clears-outer-guard datum-refresh-invalidates-committed-selection datum-invalidation-loses-observer-error'
+          - 'interaction-read-superseded-mapped-position interaction-query-superseded-position interaction-publish-superseded-hit overlay-publish-superseded-tooltip'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
