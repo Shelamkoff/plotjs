@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-resize-observed-target","path":"src/navigation.ts","before":"entries.find(e=>e.target===owned.element)","after":"entries[0]","tests":["resize-contract-witness.test.mjs"]},
+  {"id":"public-resize-report-before-callback","path":"src/navigation.ts","before":"last=Object.freeze({width,height});owned.onResize(last);","after":"const next=Object.freeze({width,height});owned.onResize(next);last=next;","tests":["resize-contract-witness.test.mjs"]},
   {"id":"public-observer-all-errors","path":"src/events.ts","before":"catch(error){errors.push(error);}","after":"catch(error){if(!errors.length)errors.push(error);}","tests":["event-contract-witness.test.mjs"]},
   {"id":"public-interaction-detach-before-host-cleanup","path":"src/interaction.ts","before":"    if(!owner)return;owner=undefined;\n    const errors:unknown[]=[];\n    try{\n      for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}\n      errors.push(...leave('destroy'),","after":"    if(!owner)return;\n    const errors:unknown[]=[];\n    try{\n      for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}\n      owner=undefined;\n      errors.push(...leave('destroy'),","tests":["event-contract-witness.test.mjs"]},
   {"id":"public-mixed-append-old-offset","path":"src/data-update.ts","before":"const j=from+i,p=","after":"const j=old instanceof ColumnarData?from+i:i,p=","tests":["mixed-append-witness.test.mjs"]},
