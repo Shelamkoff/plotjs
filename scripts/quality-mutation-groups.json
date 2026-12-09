@@ -109,5 +109,6 @@
   "public-affine-underflow-zero-sign public-affine-tie-zero-sign",
   "public-sector-signed-cardinal-projection",
   "public-hit-closed-rectangle-far-boundary public-hit-partition-nearest",
-  "duplicate-rect-height duplicate-sector-start duplicate-sector-inner duplicate-sector-outer duplicate-resume-omit-interval"
+  "duplicate-rect-height duplicate-sector-start duplicate-sector-inner duplicate-sector-outer duplicate-resume-omit-interval",
+  "dense-total-budget-ignored dense-total-budget-equality dense-total-budget-charge-failed"
 ]

@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"dense-total-budget-ignored","path":"src/hit-dense.ts","before":"this.#points+count<=DENSE_CELL_MAX","after":"count<=DENSE_CELL_MAX","tests":["dense-cell-budget.test.mjs"]},
+  {"id":"dense-total-budget-equality","path":"src/hit-dense.ts","before":"this.#points+count<=DENSE_CELL_MAX","after":"this.#points+count<DENSE_CELL_MAX","tests":["dense-cell-budget.test.mjs"]},
+  {"id":"dense-total-budget-charge-failed","path":"src/hit-dense.ts","before":"if(cell)this.#points+=count;","after":"this.#points+=count;","tests":["dense-cell-budget.test.mjs"]},
   {"id":"duplicate-rect-height","path":"src/hit-runs.ts","before":"&&Object.is(a.height,b.height)","after":"","tests":["hit-run-contract-witness.test.mjs"]},
   {"id":"duplicate-sector-start","path":"src/hit-runs.ts","before":"&&Object.is(a.startAngle,b.startAngle)","after":"","tests":["hit-run-contract-witness.test.mjs"]},
   {"id":"duplicate-sector-inner","path":"src/hit-runs.ts","before":"b.kind==='sector'&&Object.is(a.innerRadius,b.innerRadius)","after":"b.kind==='sector'","tests":["hit-run-contract-witness.test.mjs"]},
