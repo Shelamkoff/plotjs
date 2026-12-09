@@ -71,6 +71,7 @@ jobs:
           - 'public-radial-invalid-render public-radial-value-error-kind'
           - 'public-unqueried-frame-stale'
           - 'public-extension-rectangle-tail public-extension-y-padding'
+          - 'public-named-log-missing-ticks public-named-axis-offset-error-kind'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

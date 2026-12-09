@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-named-log-missing-ticks","path":"src/scene.ts","before":"ticks:positionedAxisTicks(draft,side,position,theme,labelLayout,metrics,cornerFilter)","after":"ticks:!primary&&draft.view.kind==='log'?Object.freeze([]):positionedAxisTicks(draft,side,position,theme,labelLayout,metrics,cornerFilter)","tests":["named-axis-witness.test.mjs"]},
+  {"id":"public-named-axis-offset-error-kind","path":"src/scene.ts","before":"throw new RangeError('Invalid or duplicate value axis offset');","after":"throw new TypeError('Invalid or duplicate value axis offset');","tests":["named-axis-witness.test.mjs"]},
   {"id":"public-extension-rectangle-tail","path":"src/series.ts","before":"for(let i=0;i<mark.coordinates.length;i+=4) {","after":"for(let i=0;i<4;i+=4) {","tests":["extension-contract-witness.test.mjs"]},
   {"id":"public-extension-y-padding","path":"src/scene.ts","before":"plan.padding=Math.max(plan.padding,yp);","after":"plan.padding=Math.max(plan.padding,isBuiltInSeries(definition)?yp:0);","tests":["extension-contract-witness.test.mjs"]},
   {"id":"public-unqueried-frame-stale","path":"src/engine.ts","before":"current=candidate;frame=frameOf(candidate.scene);index=undefined;","after":"current=candidate;frame=index!==undefined?frameOf(candidate.scene):frame!;index=undefined;","tests":["stream-hit.test.mjs","stream-scatter-grid.test.mjs"]},

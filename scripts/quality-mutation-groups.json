@@ -98,5 +98,6 @@
   "stack-fifo-retained-y-scan",
   "public-radial-invalid-render public-radial-value-error-kind",
   "public-unqueried-frame-stale",
-  "public-extension-rectangle-tail public-extension-y-padding"
+  "public-extension-rectangle-tail public-extension-y-padding",
+  "public-named-log-missing-ticks public-named-axis-offset-error-kind"
 ]
