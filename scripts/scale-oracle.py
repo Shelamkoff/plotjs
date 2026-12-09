@@ -19,7 +19,7 @@ def number():
         if math.isfinite(v):
             return v
 def bits(x):
-    return struct.pack(">d",0.0 if x==0 else x).hex()
+    return struct.pack(">d",x).hex()
 def reference(v,a,b,c,d):
     v,a,b,c,d=map(Fraction.from_float,map(float,[v,a,b,c,d]))
     return c+(d-c)*(v-a)/(b-a)
@@ -66,6 +66,15 @@ for _ in range(10000):
     if not c<v<d:continue
     if rng.random()<.5:c,d=d,c
     add("epoch",[a,b],[c,d],v,"epoch-inverse")
+# Explicit subnormal destination lattices cover both zero signs, ties
+# and nonzero results below the half-minimum rounding threshold. Inputs
+# are strictly interior, so endpoint signed-zero preservation is separate.
+for k in [1,2,3,4,5,7,9,16,31,64]:
+    for bounds in [[-k*MIN,0.0],[0.0,k*MIN],[-k*MIN,k*MIN]]:
+        for reverse in [False,True]:
+            for i in range(1,64):
+                add("map",[0,64],bounds[::-1] if reverse else bounds,i,"signed-subnormal-map")
+                add("invert",bounds,[64,0] if reverse else [0,64],i,"signed-subnormal-inverse")
 ticks=[]
 for _ in range(1500):
     a=rng.randrange(-LIMIT,LIMIT);b=min(LIMIT,a+rng.randrange(1,10000))
@@ -81,18 +90,21 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {LinearScale,TimeScale} from './dist/index.js';
 const {cases,ticks}=JSON.parse(readFileSync(0,'utf8')),buffer=Buffer.alloc(8),groups={};
-const bits=x=>{buffer.writeDoubleBE(x===0?0:x);return buffer.toString('hex');};
+let negativeZeros=0,positiveZeros=0;
+const bits=x=>{buffer.writeDoubleBE(x);return buffer.toString('hex');};
 for(const c of cases){
  const scale=c.kind==='epoch'?new TimeScale(c.domain,c.range):new LinearScale(c.domain,c.range);
  const value=c.kind==='map'?scale.map(c.value):scale.invert(c.value);
  assert.equal(bits(value),c.expected,JSON.stringify({...c,actual:value}));
+ if(Object.is(value,-0))negativeZeros++;else if(value===0)positiveZeros++;
  groups[c.group]=(groups[c.group]??0)+1;
 }
+assert.ok(negativeZeros>0&&positiveZeros>0,"Both zero signs must be exercised");
 let tickValues=0;
 for(const c of ticks){
  const scale=new TimeScale(c.domain,[100,0]);
  assert.deepEqual(scale.ticks(c.count),c.expected,JSON.stringify(c));tickValues+=c.expected.length;
 }
-console.log('PLOTJS_SCALE_ORACLE '+JSON.stringify({projections:cases.length,groups,tickSets:ticks.length,tickValues,bitwiseExact:true}));
+console.log('PLOTJS_SCALE_ORACLE '+JSON.stringify({projections:cases.length,groups,tickSets:ticks.length,tickValues,negativeZeros,positiveZeros,bitwiseExact:true}));
 """
 subprocess.run(["node","--input-type=module","-e",program],input=json.dumps({"cases":cases,"ticks":ticks},allow_nan=False),text=True,cwd=root,check=True)

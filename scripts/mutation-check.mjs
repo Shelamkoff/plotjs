@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-affine-underflow-zero-sign","path":"src/affine-fallback.ts","before":"if(exponent< -1075)return negative?-0:0;","after":"if(exponent< -1075)return 0;","tests":["signed-zero-projection.test.mjs"]},
+  {"id":"public-affine-tie-zero-sign","path":"src/affine-fallback.ts","before":"return negative?-value:value;","after":"return negative&&value!==0?-value:value;","tests":["signed-zero-projection.test.mjs"]},
   {"id":"public-viewport-pair-error-kind","path":"src/viewport.ts","before":"if(!Array.isArray(viewport)||viewport.length!==2)throw new TypeError('Viewport must be a pair');","after":"if(!Array.isArray(viewport)||viewport.length!==2)throw new RangeError('Viewport must be a pair');","tests":["viewport-update-witness.test.mjs"]},
   {"id":"public-viewport-invalid-render","path":"src/engine.ts","before":"        const candidate=owned.build(next,current);","after":"        let candidate:B;try{candidate=owned.build(next,current);}catch(error){if(error instanceof RangeError&&error.message==='Viewport must ascend within the full domain')owned.renderer.render(current!.scene);throw error;}","tests":["viewport-update-witness.test.mjs"]},
   {"id":"public-viewport-best-tie","path":"src/viewport.ts","before":"if(best===undefined||error<bestError){best=viewport;bestError=error;}","after":"if(best===undefined||error<=bestError){best=viewport;bestError=error;}","tests":["viewport-solver-witness.test.mjs"]},
