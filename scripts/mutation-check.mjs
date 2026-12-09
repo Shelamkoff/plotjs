@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-scatter-radius","path":"src/hit.ts","before":"case 'circle':return circleDistance(x,y,g.x,g.y,g.radius);","after":"case 'circle':return circleDistance(x,y,g.x,g.y,g.radius+1);","tests":["stream-contract-witness.test.mjs"]},
   {"id":"public-destroyed-frame","path":"src/engine.ts","before":"getFrame(){active();return frame!;}","after":"getFrame(){return frame!;}","tests":["lifecycle.test.mjs"]},
   {"id":"public-observer-error","path":"src/engine.ts","before":"if(errors.length)throw new ChartEventError('update',errors);","after":"if(errors.length&&Boolean(0))throw new ChartEventError('update',errors);","tests":["lifecycle.test.mjs"]},
   {"id":"public-render-before-commit","path":"src/engine.ts","before":"owned.renderer.render(candidate.scene);","after":"current=candidate;frame=frameOf(candidate.scene);index=undefined;owned.renderer.render(candidate.scene);","tests":["lifecycle.test.mjs"]},
