@@ -30,6 +30,8 @@ on:
       - 'tests/grid-overlap-scan.test.mjs'
       - 'scripts/dense-grid-release-probe.mjs'
       - 'scripts/segmented-grid-release-probe.mjs'
+      - 'scripts/heap-retention-report.mjs'
+      - 'tests/heap-retention-report.test.mjs'
       - 'src/hit-dense.ts'
 permissions:
   contents: read
@@ -85,6 +87,8 @@ jobs:
       - name: Complete same-process ownership sequence
         if: always()
         run: node --expose-gc scripts/segmented-grid-release-probe.mjs
+        env:
+          PLOTJS_RETENTION_PATHS: '1'
       - name: Non-optimizing runtime diagnostic on ownership failure
         if: failure()
         run: node --expose-gc --no-opt scripts/segmented-grid-release-probe.mjs line-fragmented-large

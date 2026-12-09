@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import {RingBuffer,createChartEngine} from '../dist/index.js';
 import {snapshotPosition} from '../dist/ring-buffer.js';
+import {writeHeapSnapshot} from 'node:v8';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const nativeSet=WeakMap.prototype.set;
@@ -34,7 +40,17 @@ function tracker(){
   assert.equal(actual.length,wanted.size,label+' '+name+' count');
   for(const value of actual)assert.ok(wanted.has(value),label+' unexpected '+name);
  }
- return {add,live,assertOnly,has:(name,value)=>sets[name].seen.has(value),counts:()=>Object.fromEntries(groups.map(name=>[name,live(name).length])),
+ function labelRetention(){
+  for(const name of ['sources','frames','ranges','entries','streams','indices','caches']){
+   for(const [i,ref] of sets[name].refs.entries()){
+    const target=ref.deref();
+    if(target===undefined)continue;
+    const position=name==='sources'?snapshotPosition(target):undefined;
+    ref.plotjsRetentionLabel=name+':'+i+(position?':end='+position.end:'');
+   }
+  }
+ }
+ return {add,live,assertOnly,labelRetention,has:(name,value)=>sets[name].seen.has(value),counts:()=>Object.fromEntries(groups.map(name=>[name,live(name).length])),
   tracked:()=>Object.fromEntries(groups.map(name=>[name,sets[name].refs.length]))};
 }
 function gridObjects(value){
@@ -152,7 +168,23 @@ function start(config){
   for(const name of groups)track.assertOnly(name,[],'destroyed '+config.name);
   return {counts:track.counts(),memory:memory(),tracked:track.tracked()};
  }
- return {chart,ring,warm,advance,check,release,checkReleased};
+ return {chart,ring,warm,advance,check,release,checkReleased,labelRetention:track.labelRetention};
+}
+async function diagnoseRetention(state){
+ // Label weak handles only after the original assertion has failed.
+ // Unwind that check and leave the deref job before taking a snapshot.
+ // Snapshot generation may itself collect the object; report that fact.
+ state.labelRetention();
+ await new Promise(resolve=>setImmediate(resolve));
+ const dir=mkdtempSync(join(tmpdir(),'plotjs-retention-'));
+ try{
+  const path=writeHeapSnapshot(join(dir,'retained.heapsnapshot'));
+  const child=spawnSync(process.execPath,[fileURLToPath(new URL('./heap-retention-report.mjs',import.meta.url)),path],
+   {encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024});
+  if(child.stdout)process.stdout.write(child.stdout);
+  if(child.stderr)process.stderr.write(child.stderr);
+  if(child.error||child.status!==0)console.error('PLOTJS_RETENTION_DIAGNOSTIC_FAILED '+String(child.error??child.status));
+ }finally{rmSync(dir,{recursive:true,force:true});}
 }
 async function phase(config){
  const state=start(config);
@@ -166,7 +198,14 @@ async function phase(config){
   if(step===6)state.warm();
   state.advance([1,17,257,1031][(step-1)%4],step===6);
   if(step===1||step===4||step===7||step===10){
-   await collect();unqueried=state.check('unqueried '+step,true);
+   await collect();
+   try{unqueried=state.check('unqueried '+step,true);}
+   catch(error){
+    if(process.env.PLOTJS_RETENTION_PATHS==='1'){
+     try{await diagnoseRetention(state);}catch(diagnostic){console.error('PLOTJS_RETENTION_DIAGNOSTIC_FAILED '+String(diagnostic));}
+    }
+    throw error;
+   }
   }
   if(step%3===0)state.warm();
  }
