@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-geometry-sampling-algorithm","path":"src/geometry-cache.ts","before":"series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,","after":"undefined,series.sampling?.maxPointsPerSegment,","tests":["geometry-cache-witness.test.mjs"]},
+  {"id":"public-geometry-value-scale-kind","path":"src/geometry-cache.ts","before":"y.kind,...y.fullDomain,...y.domain,...y.range,","after":"undefined,...y.fullDomain,...y.domain,...y.range,","tests":["geometry-cache-witness.test.mjs"]},
   {"id":"summary-first-zero-sign","path":"src/data.ts","before":"if(v<min)min=v;if(v>max)max=v;","after":"if(v<min)min=v===0?0:v;if(v>max)max=v===0?0:v;","tests":["ring-summary.test.mjs"]},
   {"id":"summary-negative-zero-flag","path":"src/data.ts","before":"if(Object.is(v,-0))negativeZero=true;","after":"if(Object.is(v,-0))negativeZero=false;","tests":["ring-summary.test.mjs"]},
   {"id":"public-culling-infinite-guard","path":"src/culling.ts","before":"&&Number.isFinite(leftGuard)&&Number.isFinite(rightGuard)","after":"","tests":["culling-exception-witness.test.mjs"]},
