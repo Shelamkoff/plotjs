@@ -136,7 +136,7 @@ try{
   }
   const sourceExpected={line:12,area:7,bar:7,horizontal:7,grouped:14,stacked:21,multi:14,log:4,time:7,step:7,bubble:5,'large-minmax':100000,'large-lttb':100000,pie:4,donut:4};
   await page.locator('#source-details summary').click();
-  const sourcePanel=page.getByRole('region',{name:'Source data'}),sourceRows=sourcePanel.locator('tbody tr'),sourcePosition=sourcePanel.locator('[data-plotjs-role="source-position"]');
+  const sourcePanel=page.getByRole('region',{name:'Source data',exact:true}),sourceRows=sourcePanel.locator('tbody tr'),sourcePosition=sourcePanel.locator('[data-plotjs-role="source-position"]');
   await sourcePanel.waitFor({state:'visible'});
   for(const kind of options){
    await page.selectOption('#kind',kind);await settled();
