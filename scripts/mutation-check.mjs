@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-bubble-visibility-domain","path":"src/bubble-size.ts","before":"if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached;","after":"if(cached!==undefined&&cached.radius===radius)return cached;","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"public-bubble-effective-domain","path":"src/geometry-cache.ts","before":",hitTesting,bubbleDomain,composedOffset,","after":",hitTesting,undefined,composedOffset,","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"public-geometry-bar-width","path":"src/geometry-cache.ts","before":"style.barWidth,","after":"undefined,","tests":["bar-cache-witness.test.mjs"]},
   {"id":"public-geometry-composed-offset","path":"src/geometry-cache.ts","before":",composedOffset,","after":",undefined,","tests":["bar-cache-witness.test.mjs"]},
   {"id":"public-geometry-sampling-algorithm","path":"src/geometry-cache.ts","before":"series.sampling?.algorithm,series.sampling?.maxPointsPerSegment,","after":"undefined,series.sampling?.maxPointsPerSegment,","tests":["geometry-cache-witness.test.mjs"]},
