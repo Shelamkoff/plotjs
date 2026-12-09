@@ -95,19 +95,32 @@ for i in range(2000):
     r0,r1=sorted([rng.randrange(0,2**52)*MIN,rng.randrange(0,2**52)*MIN])
     if r0==r1:continue
     add([*(rng.randrange(-2**52,2**52)*MIN for _ in range(4)),math.cos(a),math.sin(a),r0,r1],"subnormal")
-# Include every cardinal orientation and exact interior/endpoint
-# choice; the candidate's new cardinal interior path must be checked
-# independently rather than rely on general noncardinal directions.
+# Sample the cardinal interior fast path at varied exponent scales.
+# These samples do not exercise projection beyond either endpoint.
 for i in range(4000):
     u,v=[(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)][i%4]
     r=math.ldexp(rng.uniform(.25,.5),rng.randrange(-1022,1023))
     orthogonal=math.ldexp(rng.uniform(-1.,1.),rng.randrange(-1074,1023))
     add([r*u-orthogonal*v,r*v+orthogonal*u,0.,0.,u,v,r/2,2*r],"cardinal")
+# Cross the signed longitudinal parameter with both perpendicular sides,
+# translated centers, all cardinal directions and the subnormal/normal
+# exponent range. Every coordinate is an exact small integer times a
+# power of two. Negative parameters must clamp to the inner endpoint,
+# not to an absolute distance along the supporting line.
+for exponent in [-1074,-1060,-1022,-500,0,500,1016]:
+    unit=2.**exponent
+    for u,v in [(1,0),(-1,0),(0,1),(0,-1)]:
+        for cx,cy in [(0,0),(17,-23),(-19,27)]:
+            for longitudinal in [-12,-4,0,1,3,4,5,8,11,12,16,20]:
+                for perpendicular in [-5,-1,0,1,5]:
+                    x=(cx+u*longitudinal-v*perpendicular)*unit
+                    y=(cy+v*longitudinal+u*perpendicular)*unit
+                    add([x,y,cx*unit,cy*unit,u,v,4*unit,12*unit],"cardinal-lattice")
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {exactRaySide,exactSectorEdgeGap} from './dist/affine-fallback.js';
-const cases=JSON.parse(readFileSync(0,'utf8')),buffer=Buffer.alloc(8),groups={},locations={};
+const cases=JSON.parse(readFileSync(0,'utf8')),buffer=Buffer.alloc(8),groups={},locations={},cardinalLocations={},cardinalSides={};
 const bits=x=>{buffer.writeDoubleBE(x===0?0:x);return buffer.toString('hex');};
 let minimum=0,overflow=0,zero=0;
 for(const c of cases){
@@ -115,8 +128,15 @@ for(const c of cases){
  const d=exactSectorEdgeGap(...c.args);
  assert.equal(bits(d),c.distance,JSON.stringify({...c,actual:d}));
  groups[c.group]=(groups[c.group]??0)+1;locations[c.location]=(locations[c.location]??0)+1;
+ if(c.group==='cardinal-lattice'){
+  cardinalLocations[c.location]=(cardinalLocations[c.location]??0)+1;
+  cardinalSides[c.side]=(cardinalSides[c.side]??0)+1;
+ }
  if(d===Number.MIN_VALUE)minimum++;if(d===Infinity)overflow++;if(d===0)zero++;
 }
-console.log('PLOTJS_SECTOR_HIT_ORACLE '+JSON.stringify({cases:cases.length,groups,locations,minimum,overflow,zero,exactSide:true,bitwiseExact:true}));
+assert.equal(groups['cardinal-lattice'],5040);
+assert.deepEqual(cardinalLocations,{inner:2520,interior:1260,outer:1260});
+assert.deepEqual(cardinalSides,{'-1':2016,'0':1008,'1':2016});
+console.log('PLOTJS_SECTOR_HIT_ORACLE '+JSON.stringify({cases:cases.length,groups,locations,cardinalLocations,cardinalSides,minimum,overflow,zero,exactSide:true,bitwiseExact:true}));
 """
 subprocess.run(["node","--input-type=module","-e",program],input=json.dumps(cases,allow_nan=False),text=True,cwd=root,check=True)

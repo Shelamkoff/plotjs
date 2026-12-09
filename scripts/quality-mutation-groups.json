@@ -106,5 +106,6 @@
   "public-wheel-line-units public-wheel-page-height public-wheel-clamp public-wheel-consumer-recovery",
   "public-viewport-best-tie public-viewport-best-last public-viewport-tolerance-equality",
   "public-viewport-pair-error-kind public-viewport-invalid-render",
-  "public-affine-underflow-zero-sign public-affine-tie-zero-sign"
+  "public-affine-underflow-zero-sign public-affine-tie-zero-sign",
+  "public-sector-signed-cardinal-projection"
 ]

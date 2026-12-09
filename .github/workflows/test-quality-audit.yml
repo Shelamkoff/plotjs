@@ -10,6 +10,7 @@ on:
       - 'scripts/test-run-evidence.mjs'
       - 'scripts/lttb-oracle.py'
       - 'scripts/scale-oracle.py'
+      - 'scripts/sector-hit-oracle.py'
       - 'scripts/mutation-check.mjs'
       - 'scripts/quality-mutation-groups.json'
 permissions:
@@ -50,6 +51,7 @@ jobs:
       - run: npm run build
       - run: python3 scripts/lttb-oracle.py
       - run: python3 scripts/scale-oracle.py
+      - run: python3 scripts/sector-hit-oracle.py
   public-contract-mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -81,6 +83,7 @@ jobs:
           - 'public-viewport-best-tie public-viewport-best-last public-viewport-tolerance-equality'
           - 'public-viewport-pair-error-kind public-viewport-invalid-render'
           - 'public-affine-underflow-zero-sign public-affine-tie-zero-sign'
+          - 'public-sector-signed-cardinal-projection'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
