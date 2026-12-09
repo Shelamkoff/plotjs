@@ -93,9 +93,25 @@ test('invalid bar layout combinations fail; empty layouts have no padding or art
   assert.equal(buildScene(spec([a]),custom).marks.length,0);
 });
 test('failed composition update does not commit or render',()=>{
-  let renders=0;const good=spec([bar('a',[pt(0,2)])]);const chart=createChartEngine(good,{render(){renders++;},destroy(){}});
-  assert.throws(()=>chart.update(spec([bar('a',[pt(0,1),pt(0,2)])],{barLayout:'stacked'})));
-  assert.equal(renders,1);assert.equal(chart.getScene().orientation,'vertical');chart.destroy();
+  let renders=0,updates=0;
+  const good=spec([bar('a',[pt(0,2)])],{hitTesting:true});
+  const chart=createChartEngine(good,{render(){renders++;},destroy(){}});
+  try{
+    chart.on('update',()=>updates++);
+    const frame=chart.getFrame(),scene=chart.getScene();
+    const [x,y,w,h]=rect(scene,0),px=x+w/2,py=y+h/2;
+    const hit=chart.hitTest(px,py,0);
+    assert.deepEqual(hit.source.point,pt(0,2));
+    const invalid=spec([bar('a',[pt(0,1),pt(0,2)])],{width:800,orientation:'horizontal',barLayout:'stacked',hitTesting:true});
+    assert.throws(()=>chart.update(invalid),{name:'RangeError',message:/Duplicate X/});
+    assert.equal(renders,1);assert.equal(updates,0);
+    assert.equal(chart.getFrame(),frame);assert.deepEqual(chart.getScene(),scene);
+    assert.deepEqual(chart.hitTest(px,py,0),hit);
+    chart.update({...good,series:[bar('a',[pt(0,5)])]});
+    assert.equal(renders,2);assert.equal(updates,1);
+    assert.notEqual(chart.getFrame(),frame);
+    assert.deepEqual(chart.hitTest(px,py,0).source.point,pt(0,5));
+  }finally{chart.destroy();}
 });
 
 test('seeded signed stacking preserves exact small integer endpoints in both orientations',()=>{
