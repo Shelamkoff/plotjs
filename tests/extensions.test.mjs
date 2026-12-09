@@ -48,8 +48,11 @@ test('generic engine owns renderer, snapshots scene and rejects reentry',()=>{
   chart.update({...sample,width:800});fail=true;assert.throws(()=>chart.update(sample),/device/);assert.equal(chart.getScene().width,800);
   chart.destroy();chart.destroy();assert.equal(disposed,1);assert.throws(()=>chart.getScene(),/destroyed/i);
 });
-test('failed engine construction releases renderer',()=>{
-  let disposed=0;assert.throws(()=>createChartEngine({...sample,width:1},{render(){assert.fail();},destroy(){disposed++;}}));assert.equal(disposed,1);
+test('invalid initial chart fails before rendering and releases its renderer once',()=>{
+  let rendered=0,disposed=0;
+  assert.throws(()=>createChartEngine({...sample,width:1},{render(){rendered++;},destroy(){disposed++;}}),RangeError);
+  assert.equal(rendered,0,'invalid initial scene reached renderer');
+  assert.equal(disposed,1);
 });
 test('canvas ownership and invalid paint failure are recoverable',()=>{
   const canvas=canvasFixture();assert.throws(()=>createChart(canvas,{...sample,theme:{background:'invalid-paint'}}),/paint/i);assert.equal(canvas.width,300);
