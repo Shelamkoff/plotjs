@@ -129,5 +129,6 @@
   "public-ring-append-busy public-ring-cold-snapshot-during-validation",
   "ring-position-count-kept ring-position-same-publication ring-position-empty-overlap",
   "public-scheduler-early-handle-cancel public-scheduler-reentrant-cancel-handle public-scheduler-failure-discards-next",
-  "public-scheduler-retain-superseded-factory public-scheduler-retain-failed-request"
+  "public-scheduler-retain-superseded-factory public-scheduler-retain-failed-request",
+  "event-clear-first-bucket event-clear-retains-remove"
 ]

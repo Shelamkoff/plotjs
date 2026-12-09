@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"event-clear-first-bucket","path":"src/events.ts","before":"for(const bucket of this.#listeners.values()){","after":"for(const bucket of [...this.#listeners.values()].slice(0,1)){","tests":["event-release-witness.test.mjs"]},
+  {"id":"event-clear-retains-remove","path":"src/events.ts","before":"for(const record of bucket){record.invoke=undefined;record.remove=undefined;}","after":"for(const record of bucket){record.invoke=undefined;}","tests":["event-release-witness.test.mjs"]},
   {"id":"public-scheduler-retain-superseded-factory","path":"src/frame-updater.ts","before":"ticket.invoke=()=>{\n      if(!owner||pending!==ticket)return;","after":"ticket.invoke=()=>{\n      if(payload.kind==='factory'&&typeof payload.factory!=='function')return;\n      if(!owner||pending!==ticket)return;","tests":["frame-release-witness.test.mjs"]},
   {"id":"public-scheduler-retain-failed-request","path":"src/frame-updater.ts","before":"}catch(error){detach(ticket);throw error;}","after":"}catch(error){if(pending===ticket)pending=undefined;throw error;}","tests":["frame-release-witness.test.mjs"]},
   {"id":"public-scheduler-early-handle-cancel","path":"src/frame-updater.ts","before":"detach(ticket);owned.cancel(ticket.handle);","after":"detach(ticket);","tests":["frame-updater-witness.test.mjs"]},
