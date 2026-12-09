@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-composed-empty-column-slot","path":"src/bar-layout.ts","before":"axisSlots.set(key, slot); slots.push(slot);","after":"axisSlots.set(key, slot); if(!(series.data instanceof ColumnarData&&columnarSummary(series.data).visibleCount===0))slots.push(slot);","tests":["empty-composed-slot-witness.test.mjs"]},
   {"id":"public-bubble-visibility-domain","path":"src/bubble-size.ts","before":"if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached;","after":"if(cached!==undefined&&cached.radius===radius)return cached;","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"public-bubble-effective-domain","path":"src/geometry-cache.ts","before":",hitTesting,bubbleDomain,composedOffset,","after":",hitTesting,undefined,composedOffset,","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"public-geometry-bar-width","path":"src/geometry-cache.ts","before":"style.barWidth,","after":"undefined,","tests":["bar-cache-witness.test.mjs"]},

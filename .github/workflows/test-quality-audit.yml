@@ -98,6 +98,7 @@ jobs:
           - 'public-geometry-bar-width public-geometry-composed-offset'
           - 'public-bubble-visibility-domain public-bubble-effective-domain'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
+          - 'public-composed-empty-column-slot'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
