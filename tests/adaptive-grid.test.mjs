@@ -141,3 +141,69 @@ test('invalid density options reject atomically; numeric ticks retain their lega
  assert.equal(fixed.xTicks.length,10);
  chart.destroy();
 });
+
+// Independent exact-pixel witnesses: a 640px chart with 64px floors
+// starts with a 512px reference span. At 64px spacing there are nine
+// candidate values 0..8. Reservations reduce one span to 256px;
+// the final 32px candidate separation retains values 0,2,4,6,8.
+// Distinct label metrics catch any misalignment after tick thinning.
+const retainedValues=[0,2,4,6,8];
+const measuredAxis=(prefix)=>({domain:[0,8],ticks:'auto',tickSpacing:64,labelRotation:-90,format:v=>prefix+v});
+function assertMeasuredTicks(ticks,prefix,positions,placement){
+ assert.deepEqual(ticks.map(t=>t.value),retainedValues);
+ assert.deepEqual(ticks.map(t=>t.position),positions);
+ assert.deepEqual(ticks.map(t=>t.label),retainedValues.map(v=>prefix+v));
+ assert.ok(ticks.every(t=>t.labelVisible!==false&&t.displayLabel===undefined));
+ assert.deepEqual(ticks.map(t=>t.labelPlacement),retainedValues.map((v,i)=>placement(v,positions[i])));
+ assert.ok(Object.isFrozen(ticks)&&ticks.every(t=>Object.isFrozen(t)&&Object.isFrozen(t.labelPlacement)));
+}
+function exactDensitySpec(orientation){
+ return {width:640,height:640,orientation,series:[],
+  insets:{left:64,right:64,top:64,bottom:64},theme:{tickGap:6}};
+}
+for(const orientation of ['vertical','horizontal']){
+ test('adaptive logical X preserves the original rotated metrics after final density thinning ('+orientation+')',()=>{
+  const horizontal=orientation==='horizontal',calls=[];
+  const measured=label=>{
+   calls.push(label);
+   if(label[0]!=='X')return horizontal?{width:16,height:186}:{width:186,height:16};
+   const v=Number(label.slice(1));
+   // The largest outward extent belongs to a dropped candidate X7.
+   // In the vertical orientation it must still reserve bottom space.
+   return {width:v===7?74:10+5*v,height:12+2*v};
+  };
+  const scene=buildScene({...exactDensitySpec(orientation),xAxis:measuredAxis('X'),
+   yAxis:{domain:[0,8],ticks:2,format:v=>'P'+v},
+   yAxes:[{id:'alt',offset:0,domain:[0,8],ticks:2,format:v=>'A'+v}],
+   axisLabelLayout:{measure:measured,minGap:6,autoInsets:true}});
+  assert.deepEqual(scene.plot,horizontal?{x:64,y:192,width:512,height:256}:{x:192,y:64,width:256,height:496});
+  assert.deepEqual(scene.navigation.x.range,[192,448]);
+  assert.deepEqual(calls.filter(s=>s[0]==='X'),Array.from({length:9},(_,i)=>'X'+i));
+  assert.equal(calls.length,13);
+  assertMeasuredTicks(logicalX(scene),'X',[192,256,320,384,448],(v,p)=>horizontal
+   ?{x:52-v,y:p,rotation:-90}:{x:p,y:571+2.5*v,rotation:-90});
+ });
+ test('adaptive primary and named value axes preserve metric identities in logical order ('+orientation+')',()=>{
+  const horizontal=orientation==='horizontal',calls=[];
+  const measured=label=>{
+   calls.push(label);
+   if(label[0]==='X')return horizontal?{width:314,height:16}:{width:16,height:314};
+   const v=Number(label.slice(1)),alt=label[0]==='A';
+   return alt?{width:18+4*v,height:14+3*v}:{width:10+5*v,height:12+2*v};
+  };
+  const scene=buildScene({...exactDensitySpec(orientation),
+   xAxis:{domain:[0,8],ticks:2,format:v=>'X'+v},yAxis:measuredAxis('P'),
+   yAxes:[{id:'alt',offset:0,...measuredAxis('A')}],
+   axisLabelLayout:{measure:measured,minGap:6,autoInsets:true}});
+  const positions=horizontal?[320,384,448,512,576]:[320,256,192,128,64];
+  assert.deepEqual(scene.plot,horizontal?{x:320,y:64,width:256,height:512}:{x:64,y:64,width:512,height:256});
+  assert.deepEqual(scene.navigation.yAxes.map(axis=>axis.range),horizontal?[[320,576],[320,576]]:[[320,64],[320,64]]);
+  for(const prefix of ['P','A'])assert.deepEqual(calls.filter(s=>s[0]===prefix),Array.from({length:9},(_,i)=>prefix+i));
+  assert.equal(calls.length,20);
+  assert.equal(scene.valueAxes[0].ticks,horizontal?scene.xTicks:scene.yTicks);
+  assertMeasuredTicks(scene.valueAxes[0].ticks,'P',positions,(v,p)=>horizontal
+   ?{x:p,y:587+2.5*v,rotation:-90}:{x:52-v,y:p,rotation:-90});
+  assertMeasuredTicks(scene.valueAxes[1].ticks,'A',positions,(v,p)=>horizontal
+   ?{x:p,y:49-2*v,rotation:-90}:{x:589+1.5*v,y:p,rotation:-90});
+ });
+}

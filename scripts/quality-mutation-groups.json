@@ -101,6 +101,7 @@
   "nice-decimal-retain-negative-zero nice-decimal-pre-round-step",
   "public-calendar-grid-20ms public-calendar-biweekly-origin public-calendar-month-midnight",
   "calendar-month-truncate-first calendar-month-truncate-last",
+  "adaptive-grid-metrics-prefix adaptive-grid-spacing-exclusive adaptive-grid-rejected-baseline",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
