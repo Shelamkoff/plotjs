@@ -110,6 +110,7 @@ jobs:
           - 'dom-late-install-rollback-cause dom-late-subscription-cause resize-late-observe-rollback-cause'
           - 'legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup'
           - 'source-table-publish-reader-before-complete-page'
+          - 'datum-highlight-retain-owner-after-destroy datum-highlight-stop-cleanup-after-error datum-highlight-drop-initialization-cause'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

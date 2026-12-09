@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"datum-highlight-retain-owner-after-destroy","path":"src/datum-highlight.ts","before":"const owned=owner;if(!owned)return;owner=undefined;revision++;","after":"const owned=owner;if(!owned)return;revision++;","tests":["datum-navigator.test.mjs"]},
+  {"id":"datum-highlight-stop-cleanup-after-error","path":"src/datum-highlight.ts","before":"for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);}","after":"for(const cleanup of cleanups.splice(0))try{cleanup();}catch(error){errors.push(error);break;}","tests":["datum-navigator.test.mjs"]},
+  {"id":"datum-highlight-drop-initialization-cause","path":"src/datum-highlight.ts","before":"throw new AggregateError([error,cleanup],'Datum highlight initialization and cleanup failed');","after":"throw cleanup;","tests":["datum-navigator.test.mjs"]},
   {"id":"source-table-publish-reader-before-complete-page","path":"src/source-table.ts","before":"fragment.append(rowOf(doc,source,labels));","after":"fragment.append(rowOf(doc,source,labels));owned.reader=reader;","tests":["source-table.test.mjs"]},
   {"id":"legend-unpublished-handlers","path":"src/interaction.ts","before":"try{clearLegendButtons(nextButtons);}catch(cleanup){throw new AggregateError([error,cleanup],'Legend render and cleanup failed');}","after":"void nextButtons;","tests":["legend-ownership-witness.test.mjs"]},
   {"id":"legend-cleanup-stops-first","path":"src/interaction.ts","before":"for(const {node} of buttons.values())try{node.onclick=null;}catch(error){errors.push(error);}","after":"for(const {node} of buttons.values())try{node.onclick=null;}catch(error){errors.push(error);break;}","tests":["legend-ownership-witness.test.mjs"]},

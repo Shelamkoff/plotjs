@@ -194,20 +194,70 @@ test('failed automatic DOM refresh invalidates prior-frame selection and hides h
  f.chart.update(cfg(rows));assert.equal(nav.getIndex(),0);assert.equal(marker.style.display,'');
  f.chart.destroy();
 });
-test('highlight setup and terminal cleanup detach subscriptions even after host failures',()=>{
- const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture();
- const append=root.append;root.append=function(...nodes){append.call(this,...nodes);throw Error('append failed');};
- assert.throws(()=>mountDatumHighlight(nav,root),/append failed/);assert.equal(root.children.length,0);
- root.append=append;
- let removed=0;const callbacks=[];
- const source={getSelection:()=>nav.getSelection(),on(type,listener){
+test('highlight failed initialization preserves the host error and attempts every subscription rollback',()=>{
+ const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture(),foreign=root.ownerDocument.createElement('span');
+ root.append(foreign);
+ const setup=new Error('append failed'),offFailure=new Error('first rollback failed'),attempts=[],callbacks=[];
+ let reads=0;
+ const source={getSelection(){reads++;return nav.getSelection();},on(type,listener){
   callbacks.push(listener);
-  const off=nav.on(type,listener);return ()=>{removed++;off();if(type==='change')throw Error('off failed');};
+  const off=nav.on(type,listener);
+  return ()=>{attempts.push(type);off();if(type==='change')throw offFailure;};
  }};
- const binding=mountDatumHighlight(source,root);
- assert.throws(()=>binding.destroy(),/highlight cleanup failed/);assert.equal(removed,2);assert.equal(root.children.length,0);
- for(const callback of callbacks)callback({});
- binding.destroy();nav.destroy();f.chart.destroy();
+ const append=root.append;let unpublished;
+ root.append=function(...nodes){unpublished=nodes[0];append.call(this,...nodes);throw setup;};
+ try{
+  assert.throws(()=>mountDatumHighlight(source,root),error=>{
+   assert.ok(error instanceof AggregateError);
+   assert.equal(error.errors.length,2);assert.equal(error.errors[0],setup);
+   assert.ok(error.errors[1] instanceof AggregateError);
+   assert.deepEqual(error.errors[1].errors,[offFailure]);return true;
+  });
+  assert.deepEqual(attempts,['change','destroy']);assert.deepEqual(root.children,[foreign]);
+  assert.equal(unpublished.style.display,'none');assert.equal(reads,1);
+  const before=reads;
+  for(const callback of callbacks)callback({});
+  nav.goTo(5);assert.equal(reads,before);
+  assert.equal(unpublished.style.display,'none');assert.deepEqual(root.children,[foreign]);
+  root.append=append;
+  const recovered=mountDatumHighlight(nav,root);
+  assert.equal(role(root,'datum-highlight').style.display,'');
+  recovered.destroy();assert.deepEqual(root.children,[foreign]);
+ }finally{root.append=append;nav.destroy();f.chart.destroy();}
+});
+test('highlight cleanup failures leave retained callbacks inert without reading selection or rewriting detached geometry',()=>{
+ const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture(),foreign=root.ownerDocument.createElement('span');
+ root.append(foreign);
+ const first=new Error('change unsubscribe failed'),second=new Error('destroy unsubscribe failed'),attempts=[],callbacks=[];
+ let reads=0;
+ const source={getSelection(){reads++;return nav.getSelection();},on(type,listener){
+  callbacks.push(listener);
+  const off=nav.on(type,listener);
+  // A host can fail before actually removing its registered callback.
+  // Leave the change subscription live until the real navigator dies.
+  return ()=>{attempts.push(type);if(type==='change')throw first;off();throw second;};
+ }};
+ const binding=mountDatumHighlight(source,root),marker=role(root,'datum-highlight'),ring=role(marker,'datum-highlight-inner');
+ const original=[ring.getAttribute('cx'),ring.getAttribute('cy'),ring.getAttribute('r')];
+ try{
+  assert.equal(marker.style.display,'');assert.equal(reads,1);
+  nav.goTo(1);assert.equal(reads,2);
+  assert.notDeepEqual([ring.getAttribute('cx'),ring.getAttribute('cy'),ring.getAttribute('r')],original);
+  const detached=[ring.getAttribute('cx'),ring.getAttribute('cy'),ring.getAttribute('r')];
+  assert.throws(()=>binding.destroy(),error=>{
+   assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);
+   assert.equal(error.errors[0],first);assert.equal(error.errors[1],second);return true;
+  });
+  assert.deepEqual(attempts,['change','destroy']);assert.deepEqual(root.children,[foreign]);
+  assert.equal(marker.style.display,'none');
+  const before=reads;
+  for(const callback of callbacks)callback({});
+  nav.goTo(7);f.chart.update(cfg(rows,{width:800}));
+  assert.equal(nav.getIndex(),7);assert.equal(reads,before);
+  assert.deepEqual([ring.getAttribute('cx'),ring.getAttribute('cy'),ring.getAttribute('r')],detached);
+  assert.equal(marker.style.display,'none');assert.deepEqual(root.children,[foreign]);
+  binding.destroy();assert.deepEqual(attempts,['change','destroy']);
+ }finally{binding.destroy();nav.destroy();f.chart.destroy();}
 });
 
 
