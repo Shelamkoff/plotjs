@@ -88,6 +88,7 @@
   "interaction-read-superseded-mapped-position interaction-query-superseded-position interaction-publish-superseded-hit overlay-publish-superseded-tooltip",
   "navigation-capture-drop-rollback-error navigation-capture-release-first-only navigation-transition-drop-survivor-error",
   "pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline",
+  "viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target",
   "public-destroyed-frame public-observer-error public-render-before-commit public-stale-index",
   "public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver",
   "public-append-retained-offset public-replace-input-array",

@@ -115,6 +115,7 @@ jobs:
           - 'interaction-read-superseded-mapped-position interaction-query-superseded-position interaction-publish-superseded-hit overlay-publish-superseded-tooltip'
           - 'navigation-capture-drop-rollback-error navigation-capture-release-first-only navigation-transition-drop-survivor-error'
           - 'pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline'
+          - 'viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
