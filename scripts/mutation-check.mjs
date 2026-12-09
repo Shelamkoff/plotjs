@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"navigation-capture-drop-rollback-error","path":"src/navigation.ts","before":"throw new AggregateError([error,cleanup],'Pointer capture and cleanup failed');","after":"throw error;","tests":["pinch-navigation.test.mjs"]},
+  {"id":"navigation-capture-release-first-only","path":"src/navigation.ts","before":"cleanupAll(items.map(({id})=>()=>{if(target.hasPointerCapture(id))target.releasePointerCapture(id);}),","after":"cleanupAll(items.slice(0,1).map(({id})=>()=>{if(target.hasPointerCapture(id))target.releasePointerCapture(id);}),","tests":["pinch-navigation.test.mjs"]},
+  {"id":"navigation-transition-drop-survivor-error","path":"src/navigation.ts","before":"throw new AggregateError([error,cleanup],'Pointer transition cleanup failed');","after":"throw error;","tests":["pinch-navigation.test.mjs"]},
   {"id":"interaction-read-superseded-mapped-position","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;","after":"const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;","tests":["interaction.test.mjs"]},
   {"id":"interaction-query-superseded-position","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    if(!position||position.x<p.x","after":"if(!position||position.x<p.x","tests":["interaction.test.mjs"]},
   {"id":"interaction-publish-superseded-hit","path":"src/interaction.ts","before":"if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;\n    if(type==='move'){","after":"if(type==='move'){","tests":["interaction.test.mjs"]},

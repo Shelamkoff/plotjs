@@ -86,6 +86,7 @@
   "datum-highlight-retain-owner-after-destroy datum-highlight-stop-cleanup-after-error datum-highlight-drop-initialization-cause",
   "datum-observer-drop-later-error datum-nested-delivery-clears-outer-guard datum-refresh-invalidates-committed-selection datum-invalidation-loses-observer-error",
   "interaction-read-superseded-mapped-position interaction-query-superseded-position interaction-publish-superseded-hit overlay-publish-superseded-tooltip",
+  "navigation-capture-drop-rollback-error navigation-capture-release-first-only navigation-transition-drop-survivor-error",
   "public-destroyed-frame public-observer-error public-render-before-commit public-stale-index",
   "public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver",
   "public-append-retained-offset public-replace-input-array",

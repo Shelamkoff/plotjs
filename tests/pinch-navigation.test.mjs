@@ -169,6 +169,91 @@ test('all capture releases and listener removals are attempted even when the hos
  assert.throws(()=>u.fire('pointerup',2),/cleanup failed/);
  assert.deepEqual(attempts,[2,1]);assert.equal(u.captured.size,0);q.destroy();
 });
+// A controlled linear window with a fixed 640-pixel logical range.
+// Moving a single contact left by 160 pixels shifts its 32-unit
+// viewport right by exactly 8 units. Recovery is observed through
+// the public request and committed frame, not internal gesture fields.
+const captureSpec={...base,width:720,height:400,insets:{left:40,right:40,top:40,bottom:40},
+ xAxis:{domain:[0,64],viewport:[16,48]}};
+function exactCaptureErrors(error,causes){
+ assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,causes.length);
+ for(const [i,cause] of causes.entries())assert.equal(error.errors[i],cause);
+}
+function verifyCaptureRecovery(p,frame){
+ const {target:t,chart,requests}=p;
+ assert.equal(chart.getFrame(),frame);assert.deepEqual(frame.navigation.x.range,[40,680]);
+ assert.deepEqual(frame.navigation.x.domain,[16,48]);assert.equal(requests.length,0);
+ for(const id of [1,2]){
+  assert.equal(t.fire('pointermove',id,200,200).defaultPrevented,false);
+  t.fire('pointerup',id,200,200);
+ }
+ assert.equal(requests.length,0);assert.equal(t.captured.size,0);
+ assert.equal(t.fire('pointerdown',1,360,200).defaultPrevented,true);
+ assert.deepEqual([...t.captured],[1]);
+ assert.equal(t.fire('pointermove',1,200,200).defaultPrevented,true);
+ assert.equal(requests.length,1);const request=requests[0];
+ assert.equal(request.reason,'pan');assert.equal(request.frame,frame);
+ assert.deepEqual(request.viewport,[24,56]);assert.deepEqual(chart.getFrame().navigation.x.domain,[24,56]);
+ assert.equal(request.pinch,undefined);assert.equal(request.zoom,undefined);
+ t.fire('pointerup',1,200,200);assert.equal(t.captured.size,0);
+}
+test('capture failure preserves the acquisition error and all rollback errors, then permits a fresh gesture',()=>{
+ let checked=0;
+ for(const failedId of [1,2])for(const timing of ['before','after']){
+  const p=setup(captureSpec),{target:t,chart}=p,frame=chart.getFrame();
+  const acquisition=new Error('capture failed'),releaseErrors=[new Error('first release failed'),new Error('second release failed')],attempts=[];
+  const acquire=t.setPointerCapture,release=t.releasePointerCapture;
+  let prevented=0;
+  try{
+   if(failedId===2){
+    assert.equal(t.fire('pointerdown',1,360,200).defaultPrevented,true);
+    assert.deepEqual([...t.captured],[1]);
+   }
+   t.setPointerCapture=function(id){
+    assert.equal(id,failedId);
+    if(timing==='after')acquire.call(this,id);
+    throw acquisition;
+   };
+   t.releasePointerCapture=function(id){
+    attempts.push(id);release.call(this,id);throw releaseErrors[id-1];
+   };
+   const expected=failedId===1?(timing==='after'?[1]:[]):(timing==='after'?[1,2]:[1]);
+   assert.throws(()=>t.fire('pointerdown',failedId,failedId===1?360:440,200,{preventDefault(){prevented++;}}),error=>{
+    if(expected.length===0)assert.equal(error,acquisition);
+    else{
+     assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);
+     assert.equal(error.errors[0],acquisition);
+     exactCaptureErrors(error.errors[1],expected.map(id=>releaseErrors[id-1]));
+    }
+    return true;
+   });
+   assert.equal(prevented,0);assert.deepEqual(attempts,expected);assert.equal(t.captured.size,0);
+   t.setPointerCapture=acquire;t.releasePointerCapture=release;
+   verifyCaptureRecovery(p,frame);checked++;
+  }finally{t.setPointerCapture=acquire;t.releasePointerCapture=release;p.destroy();}
+ }
+ assert.equal(checked,4);
+});
+test('failed pinch-to-pan transition reports both release failures and resets the entire gesture',()=>{
+ for(const ended of [1,2]){
+  const p=setup(captureSpec),{target:t,chart}=p,frame=chart.getFrame(),release=t.releasePointerCapture;
+  const survivor=ended===1?2:1,failures=[new Error('first release failed'),new Error('second release failed')],attempts=[];
+  try{
+   assert.equal(t.fire('pointerdown',1,360,200).defaultPrevented,true);
+   assert.equal(t.fire('pointerdown',2,440,200).defaultPrevented,true);
+   assert.deepEqual([...t.captured],[1,2]);
+   t.releasePointerCapture=function(id){attempts.push(id);release.call(this,id);throw failures[id-1];};
+   assert.throws(()=>t.fire('pointerup',ended,ended===1?360:440,200),error=>{
+    assert.ok(error instanceof AggregateError);assert.equal(error.errors.length,2);
+    exactCaptureErrors(error.errors[0],[failures[ended-1]]);
+    exactCaptureErrors(error.errors[1],[failures[survivor-1]]);return true;
+   });
+   assert.deepEqual(attempts,[ended,survivor]);assert.equal(t.captured.size,0);
+   t.releasePointerCapture=release;
+   verifyCaptureRecovery(p,frame);
+  }finally{t.releasePointerCapture=release;p.destroy();}
+ }
+});
 test('strict pinch options reject before attaching event listeners',()=>{
  const chart=createChartEngine(base,renderer),target=new Target();
  for(const options of [{pinch:null},{pinch:'true'},{previewPinchRange:null},{preparePinchRange:123},{preparePinchRange(){},previewPinchRange(){}}])assert.throws(()=>attachViewportNavigation(chart,target,{...options,onChange(){}}),TypeError);
