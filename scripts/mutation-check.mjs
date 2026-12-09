@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-culling-infinite-guard","path":"src/culling.ts","before":"&&Number.isFinite(leftGuard)&&Number.isFinite(rightGuard)","after":"","tests":["culling-exception-witness.test.mjs"]},
+  {"id":"public-culling-equal-guard-span","path":"src/culling.ts","before":"margin<=right-left","after":"margin<right-left","tests":["culling-exception-witness.test.mjs"]},
+  {"id":"public-culling-cached-nonmonotone","path":"src/culling.ts","before":"if(ascending===false)return [start,end];","after":"if(ascending===false&&Boolean(0))return [start,end];","tests":["culling-exception-witness.test.mjs"]},
   {"id":"public-culling-left-guard-open","path":"src/culling.ts","before":"return x>=lo||probe(x)>=leftGuard;","after":"return x>=lo||probe(x)>leftGuard;","tests":["culling-sampling-witness.test.mjs"]},
   {"id":"public-culling-right-guard-open","path":"src/culling.ts","before":"return x>hi&&probe(x)>rightGuard;","after":"return x>hi&&probe(x)>=rightGuard;","tests":["culling-sampling-witness.test.mjs"]},
   {"id":"public-area-fill-unsampled","path":"src/series.ts","before":"const polygon=areaPolygon(coordinates,base);","after":"const polygon=areaPolygon(project(series.data,from,end,context),base);","tests":["culling-sampling-witness.test.mjs"]},
