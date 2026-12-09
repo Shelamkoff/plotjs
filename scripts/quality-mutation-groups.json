@@ -117,5 +117,6 @@
   "fragmented-contour-mark-kind-validation",
   "minmax-segmented-last-equal-extrema minmax-segmented-last-row sampling-fragmented-gap-order sampling-fragmented-tail",
   "public-culling-left-guard-open public-culling-right-guard-open public-area-fill-unsampled",
-  "public-culling-infinite-guard public-culling-equal-guard-span public-culling-cached-nonmonotone"
+  "public-culling-infinite-guard public-culling-equal-guard-span public-culling-cached-nonmonotone",
+  "summary-first-zero-sign summary-negative-zero-flag"
 ]

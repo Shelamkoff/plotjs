@@ -4,17 +4,42 @@ import {RingBuffer,ColumnarData,buildScene} from '../dist/index.js';
 import {columnarSummary,visitRuns} from '../dist/data.js';
 
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
-function compare(snapshot,rows){
-  const expected=columnarSummary(columns(rows)),actual=columnarSummary(snapshot);
-  assert.deepEqual(actual.x,expected.x);assert.deepEqual(actual.y,expected.y);
-  if(actual.runs!==undefined)assert.deepEqual(actual.runs,expected.runs);
-  else {
-    const runs=[];visitRuns(snapshot,false,(start,end)=>runs.push([start,end]));
-    const oracle=[];let start=0;
-    for(let i=0;i<=rows.length;i++)if(i===rows.length||rows[i].y===null){if(i>start)oracle.push([start,i]);start=i+1;}
-    assert.deepEqual(runs,oracle);
+// Independent reference over the actual logical rows. Math.min/max
+// choose the numeric extrema; find the first equal source value to
+// recover the documented linear-domain sign of zero independently of
+// the shared production accumulator used by both scan and merge.
+function axisReference(values){
+  if(!values.length)return undefined;
+  const lo=values.reduce((a,b)=>Math.min(a,b),Infinity),hi=values.reduce((a,b)=>Math.max(a,b),-Infinity);
+  return {bounds:[values.find(v=>v===lo),values.find(v=>v===hi)],integral:values.every(Number.isInteger),negativeZero:values.some(v=>Object.is(v,-0)),positiveZero:values.some(v=>Object.is(v,0))};
+}
+function referenceRuns(rows){
+  const groups=[];
+  for(const [i,p] of rows.entries())if(p.y!==null){
+    const last=groups.at(-1);
+    if(last&&last.at(-1)===i-1)last.push(i);else groups.push([i]);
   }
+  return groups.map(ids=>({start:ids[0],end:ids.at(-1)+1,ascending:ids.every((id,i)=>i===0||rows[id].x>=rows[ids[i-1]].x)}));
+}
+function compare(snapshot,rows){
+  const actual=columnarSummary(snapshot),runs=referenceRuns(rows);
+  assert.deepEqual(actual.x,axisReference(rows.map(p=>p.x)));
+  assert.deepEqual(actual.y,axisReference(rows.flatMap(p=>p.y===null?[]:[p.y])));
+  assert.equal(actual.visibleCount,rows.filter(p=>p.y!==null).length);
   assert.ok(Object.isFrozen(actual));
+  for(const axis of [actual.x,actual.y])if(axis){assert.ok(Object.isFrozen(axis));assert.ok(Object.isFrozen(axis.bounds));}
+  // Ring-local run limits may intentionally discard the metadata. Check
+  // the complete traversal and rejection order in either representation.
+  if(actual.runs!==undefined){
+    assert.deepEqual(actual.runs,runs);
+    assert.ok(Object.isFrozen(actual.runs));assert.ok(actual.runs.every(Object.isFrozen));
+  }
+  const visited=[];visitRuns(snapshot,false,(start,end)=>visited.push([start,end]));
+  assert.deepEqual(visited,runs.map(({start,end})=>[start,end]));
+  const checked=[],bad=runs.findIndex(run=>!run.ascending);
+  const walk=()=>visitRuns(snapshot,true,(start,end,ascending)=>checked.push([start,end,ascending]));
+  if(bad<0)walk();else assert.throws(walk,{name:'RangeError',message:'Area requires nondecreasing X order within a segment'});
+  assert.deepEqual(checked,(bad<0?runs:runs.slice(0,bad)).map(({start,end})=>[start,end,true]));
 }
 const row=i=>({x:i,y:i%997===0?null:i%47-23});
 test('ring publishes a ready summary, without rereading the whole snapshot',()=>{
@@ -30,8 +55,8 @@ test('ring publishes a ready summary, without rereading the whole snapshot',()=>
   }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
 });
 test('physical block boundaries, wrap, partial blocks, clear and oversized writes preserve summaries',()=>{
-  for(const cap of [1,17,1024,1025,2049,4099]){
-    const b=new RingBuffer(cap);let rows=[];
+  for(const snapshotStorage of ['contiguous','segmented'])for(const cap of [1,17,1024,1025,2049,4099]){
+    const b=new RingBuffer(cap,{snapshotStorage});let rows=[];
     for(const n of [0,Math.floor(cap/2),cap,31,1024,cap+1,0,3]){
       const batch=Array.from({length:n},(_,i)=>({x:i%19===0?-0:i%23===0?0:i%100===0?-100:i,y:i%997===0?null:i%53===0?-0:i%31===0?0:i-50}));
       b.appendMany(batch);rows=rows.concat(batch).slice(-cap);compare(b.snapshot(),rows);
@@ -52,8 +77,8 @@ test('fallback on highly fragmented blocks preserves axes, missing runs and Area
 });
 test('seeded mutations preserve cached metadata, signed zeros, validity, and immutable old snapshots',()=>{
   let seed=1059;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
-  for(const cap of [7,1027,3127]){
-    const b=new RingBuffer(cap);let rows=[];const saved=[];
+  for(const snapshotStorage of ['contiguous','segmented'])for(const cap of [7,1027,3127]){
+    const b=new RingBuffer(cap,{snapshotStorage});let rows=[];const saved=[];
     for(let i=0;i<200;i++){
       if(rand()<.025){b.clear();rows=[];}
       else{
@@ -80,4 +105,33 @@ test('zero signs and interior invalid axis values are removed precisely on evict
   ring.append({x:0,y:0});assert.ok(Object.is(columnarSummary(ring.snapshot()).x.bounds[0],0));
   ring.appendMany([{x:0,y:0},{x:0,y:0}]);const after=ring.snapshot(),metadata=columnarSummary(after);
   assert.deepEqual(metadata.x,{bounds:[0,0],integral:true,negativeZero:false,positiveZero:true});assert.deepEqual(metadata.y,metadata.x);assert.doesNotThrow(()=>buildScene(spec(after)));assert.throws(()=>buildScene(spec(before)),RangeError);
+});
+
+// Distinguish the strict first-zero linear extent from the signed-zero
+// extrema of integral time axes, even when the summary was warmed by
+// a different scale or a missing-Y row supplies the X endpoint.
+test('warm summaries preserve the first zero sign for linear domains and both signs for time domains',()=>{
+  const cases=[
+    [[{x:0,y:0},{x:-0,y:-0},{x:8,y:4}], [0,8],[0,4],[-0,8],[-0,4]],
+    [[{x:-0,y:-0},{x:0,y:0},{x:8,y:4}], [-0,8],[-0,4],[-0,8],[-0,4]],
+    [[{x:-8,y:-4},{x:-0,y:-0},{x:0,y:0}], [-8,-0],[-4,-0],[-8,0],[-4,0]],
+    [[{x:-8,y:-4},{x:0,y:0},{x:-0,y:-0}], [-8,0],[-4,0],[-8,0],[-4,0]],
+    [[{x:-0,y:null},{x:0,y:1},{x:8,y:4}], [-0,8],[1,4],[-0,8],[1,4]]
+  ];
+  let checked=0;
+  for(const [rows,lx,ly,tx,ty] of cases){
+    const cold=columns(rows),warm=columns(rows);compare(warm,rows);
+    const sources=[rows,cold,warm];
+    for(const snapshotStorage of ['contiguous','segmented']){
+      const ring=new RingBuffer(rows.length,{snapshotStorage});ring.append({x:99,y:99});ring.appendMany(rows);
+      const snapshot=ring.snapshot();compare(snapshot,rows);sources.push(snapshot);
+    }
+    for(const data of sources)for(const orientation of ['vertical','horizontal']){
+      for(const [scale,x,y] of [['linear',lx,ly],['time',tx,ty],['linear',lx,ly]]){
+        const scene=buildScene({width:400,height:300,orientation,xAxis:{scale},yAxis:{scale},series:[{id:'a',kind:'line',data}]});
+        assert.deepEqual(scene.navigation.x.fullDomain,x);assert.deepEqual(scene.navigation.yAxes[0].fullDomain,y);checked++;
+      }
+    }
+  }
+  assert.equal(checked,150);
 });
