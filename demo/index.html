@@ -10,8 +10,12 @@ p { color: #b5c1ca; line-height: 1.5; }  .chart-frame > canvas, .chart-frame > s
 #source-panel { overflow-x: auto; } #source-panel table { border-collapse: collapse; } #source-panel th, #source-panel td { text-align: left; padding: 5px 8px; overflow-wrap: anywhere; } #source-panel input { width: 7em; }
 #chart-controls, #viewport-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #viewport-controls { margin-top: 8px; } #viewport-controls button, #chart-controls button { margin: 0; }
-button, select, input { min-height: 28px; max-width: 100%; box-sizing: border-box; }
-button { min-width: 28px; } button[aria-disabled="true"] { cursor: default; }
+button, select, input { min-height: 28px; max-width: 100%; box-sizing: border-box; color: #f3f6fa; background-color: #253340; border: 1px solid #8195a8; border-radius: 4px; font: inherit; }
+button { appearance: none; min-width: 28px; }
+button[aria-disabled="true"] { cursor: default; }
+input[aria-invalid="true"] { border-color: #ff9a9a; }
+.legend { --plotjs-legend-hidden-opacity: 1; }
+.legend button[aria-pressed="false"] { text-decoration: line-through; }
 :focus-visible { outline: 2px solid #9ed5ff; outline-offset: 3px; }
 #viewport-range { overflow-wrap: anywhere; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

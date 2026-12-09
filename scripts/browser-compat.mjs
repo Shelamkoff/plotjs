@@ -188,18 +188,42 @@ try{
   if(accessibility){
    const require=createRequire(import.meta.url);
    await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
-   const scans=[];
-   for(const [width,kind] of [[1280,'line'],[1280,'multi'],[1280,'large-lttb'],[540,'pie'],[320,'line'],[320,'multi'],[320,'donut']]){
+   const scans=[],theme=page.locator('#theme');
+   const fixtures=[
+    [1280,'line',false,false],[1280,'multi',false,false],[1280,'large-lttb',false,false],
+    [540,'pie',false,false],[320,'line',false,false],[320,'multi',false,false],[320,'donut',false,false],
+    [1280,'line',true,false],[320,'multi',true,false],[320,'donut',true,false],
+    [1280,'line',true,true],[320,'line',false,true],[320,'donut',true,true]
+   ];
+   for(const [width,kind,dark,hidden] of fixtures){
     await page.setViewportSize({width,height:900});
     await page.selectOption('#kind',kind);await settled();
+    // selectOption may keep an already selected chart; normalize the
+    // controlled theme and visibility explicitly before measuring.
+    if((await theme.getAttribute('aria-pressed'))!==String(dark))await theme.click();
+    const firstLegend=page.locator('#canvas-legend button').first();
+    if((await firstLegend.getAttribute('aria-pressed'))!==String(!hidden))await firstLegend.click();
     if(!(await page.locator('#source-details').evaluate(n=>n.open)))await page.locator('#source-details summary').click();
     await sourcePanel.waitFor({state:'visible'});await settled();
     const result=await page.evaluate(async()=>{
      const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
-     return {violations:r.violations.map(v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)})),
-      incomplete:r.incomplete.map(v=>v.id),horizontalOverflow:document.documentElement.scrollWidth>innerWidth};
+     const details=v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)});
+     const controls=[...document.querySelectorAll('button:not(.legend button),select,input')].filter(n=>n.getClientRects().length!==0);
+     function rgb(value){
+      const m=value.match(/^rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)$/);
+      if(!m)throw Error('Expected explicit opaque control color: '+value);
+      return m.slice(1).map(Number);
+     }
+     function luminance(value){
+      const c=rgb(value).map(v=>{const x=v/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});
+      return .2126*c[0]+.7152*c[1]+.0722*c[2];
+     }
+     const contrast=controls.map(n=>{const style=getComputedStyle(n),a=luminance(style.color),b=luminance(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);});
+     return {violations:r.violations.map(details),incomplete:r.incomplete.map(details),
+      controlCount:controls.length,minControlContrast:Math.min(...contrast),horizontalOverflow:document.documentElement.scrollWidth>innerWidth};
     });
-    scans.push({width,kind,...result});console.log('PLOTJS_A11Y '+JSON.stringify(scans.at(-1)));
+    assert.ok(result.controlCount>0&&result.minControlContrast>=4.5,'Control text contrast '+JSON.stringify({width,kind,dark,hidden,ratio:result.minControlContrast}));
+    scans.push({width,kind,dark,hidden,...result});console.log('PLOTJS_A11Y '+JSON.stringify(scans.at(-1)));
    }
    assert.deepEqual(scans.flatMap(x=>x.violations),[],'Automated accessibility violations');
    assert.ok(scans.every(x=>!x.horizontalOverflow),'Unexpected page horizontal overflow');
