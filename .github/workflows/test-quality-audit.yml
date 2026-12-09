@@ -88,6 +88,7 @@ jobs:
           - 'dense-total-budget-ignored dense-total-budget-equality dense-total-budget-charge-failed'
           - 'directory-refresh-full-rescan'
           - 'mapped-primitive-packed-ordinal mapped-invalid-later-row mapped-borrowed-view'
+          - 'row-selection-bitmap-capacity row-selection-bitmap-compaction row-selection-sink-open'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
     steps:
       - uses: actions/checkout@v4
