@@ -73,6 +73,7 @@ jobs:
           - 'public-extension-rectangle-tail public-extension-y-padding'
           - 'public-named-log-missing-ticks public-named-axis-offset-error-kind'
           - 'public-mixed-append-old-offset public-mixed-append-discarded-old-read'
+          - 'public-observer-all-errors public-interaction-detach-before-host-cleanup'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

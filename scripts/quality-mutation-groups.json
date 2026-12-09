@@ -100,5 +100,6 @@
   "public-unqueried-frame-stale",
   "public-extension-rectangle-tail public-extension-y-padding",
   "public-named-log-missing-ticks public-named-axis-offset-error-kind",
-  "public-mixed-append-old-offset public-mixed-append-discarded-old-read"
+  "public-mixed-append-old-offset public-mixed-append-discarded-old-read",
+  "public-observer-all-errors public-interaction-detach-before-host-cleanup"
 ]
