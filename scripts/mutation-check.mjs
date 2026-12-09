@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-viewport-best-tie","path":"src/viewport.ts","before":"if(best===undefined||error<bestError){best=viewport;bestError=error;}","after":"if(best===undefined||error<=bestError){best=viewport;bestError=error;}","tests":["viewport-solver-witness.test.mjs"]},
+  {"id":"public-viewport-best-last","path":"src/viewport.ts","before":"if(best===undefined||error<bestError){best=viewport;bestError=error;}","after":"if(best===undefined||Number.isFinite(error)){best=viewport;bestError=error;}","tests":["viewport-solver-witness.test.mjs"]},
+  {"id":"public-viewport-tolerance-equality","path":"src/viewport.ts","before":"if(bestError<=tolerance)break;","after":"if(bestError<tolerance)break;","tests":["viewport-solver-witness.test.mjs"]},
   {"id":"public-wheel-line-units","path":"src/navigation.ts","before":"event.deltaMode===1?16:","after":"event.deltaMode===1?1:","tests":["wheel-contract-witness.test.mjs"]},
   {"id":"public-wheel-page-height","path":"src/navigation.ts","before":"event.deltaMode===2?frame.height:1","after":"event.deltaMode===2?frame.width:1","tests":["wheel-contract-witness.test.mjs"]},
   {"id":"public-wheel-clamp","path":"src/navigation.ts","before":"Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)))","after":"Math.exp(Math.max(-8,Math.min(8,-delta*owned.sensitivity)))","tests":["wheel-contract-witness.test.mjs"]},
