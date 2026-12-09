@@ -136,3 +136,41 @@ test('prefix reuse invalidates for physical axis, geometry and backing changes e
   assert.equal(f.counts.puts,4);
  }finally{chart.destroy();}
 });
+
+
+test('invalidation during prefix readback discards the captured image before it can be restored',()=>{
+ for(const event of ['loadingdone','contextrestored']){
+  const f=fixture(),read=f.ctx.getImageData,put=f.ctx.putImageData,images=[],restored=[];
+  let invalidate=true,updates=0;
+  f.ctx.getImageData=function(...args){
+   const image=read.apply(this,args);images.push(image);
+   if(invalidate){
+    invalidate=false;
+    (event==='loadingdone'?f.fonts:f.canvas).dispatchEvent(new Event(event));
+   }
+   return image;
+  };
+  f.ctx.putImageData=function(image,...args){
+   restored.push(image);return put.call(this,image,...args);
+  };
+  const chart=createChart(f.canvas,cfg(),{rasterRevision:()=>1,cacheRasterPrefix:true});
+  chart.on('update',()=>updates++);
+  try{
+   assert.equal(images.length,0);
+   chart.update(cfg(1));
+   assert.equal(images.length,1);assert.equal(restored.length,0);
+   const rejected=images[0];
+   // Invalidation after readback cannot leave a probation certificate.
+   chart.update(cfg(2));assert.equal(images.length,1);assert.equal(restored.length,0);
+   chart.update(cfg(3));assert.equal(images.length,2);assert.equal(restored.length,0);
+   const accepted=images[1];
+   assert.notEqual(accepted,rejected);assert.notEqual(accepted.data,rejected.data);
+   chart.update(cfg(4));
+   assert.equal(images.length,2);assert.deepEqual(restored.length,1);assert.equal(restored[0],accepted);
+   assert.notEqual(restored[0],rejected);
+   assert.equal(f.counts.background,4);assert.equal(f.counts.arcs,4*4097+1);
+   assert.equal(chart.getHitTargetAt(4096).source.point.x,204);
+   assert.equal(updates,4);assert.equal(invalidate,false);
+  }finally{chart.destroy();}
+ }
+});

@@ -200,3 +200,91 @@ test('standalone empty scenes never acquire cached-builder raster admission',()=
  assert.equal(hasRasterSceneReuse(cached),true);
  assert.ok(rasterFrameKey(cached,1));
 });
+
+
+test('raster invalidation during environment inspection never reuses or certifies a stale frame',()=>{
+ // Exercise a notification during the admission check and during the
+ // post-draw certificate capture. Use the actual public chart factory.
+ for(const phase of ['before-reuse','after-draw'])for(const event of ['loadingdone','contextrestored']){
+  const f=fixture(),view=f.canvas.ownerDocument.defaultView,read=view.getComputedStyle;
+  let fire=phase==='after-draw',notifications=0,updates=0,tokenCalls=0;
+  view.getComputedStyle=function(target){
+   assert.equal(target,f.canvas);
+   if(fire){
+    fire=false;notifications++;
+    (event==='loadingdone'?f.fonts:f.canvas).dispatchEvent(new Event(event));
+   }
+   return read.call(this,target);
+  };
+  const chart=createChart(f.canvas,spec,{rasterRevision:()=>{tokenCalls++;return 1;}});
+  chart.on('update',()=>updates++);
+  const geometry=chart.getHitTargetAt(0).geometry;
+  function update(expectedDraws){
+   const before=chart.getFrame(),prior=updates,priorCalls=tokenCalls;
+   chart.update(spec);
+   assert.notEqual(chart.getFrame(),before);
+   assert.equal(f.frames,expectedDraws);assert.equal(updates,prior+1);assert.equal(tokenCalls,priorCalls+1);
+   assert.equal(chart.getHitTargetCount(),200);
+   assert.deepEqual(chart.hitTest(geometry.x,geometry.y,0).source,chart.getHitTargetAt(0).source);
+  }
+  try{
+   assert.equal(f.frames,1);assert.equal(notifications,phase==='after-draw'?1:0);
+   if(phase==='before-reuse'){
+    update(1);fire=true;update(2);
+    // The interrupted admission cannot publish a certificate even
+    // though the fallback full render succeeded.
+    update(3);update(3);
+   }else{update(2);update(2);}
+   assert.equal(notifications,1);assert.equal(fire,false);
+  }finally{chart.destroy();view.getComputedStyle=read;}
+ }
+});
+
+test('font set replacement detaches the old event source and observes only the current one',()=>{
+ const f=fixture(),doc=f.canvas.ownerDocument;
+ const chart=createChart(f.canvas,spec,{rasterRevision:()=>1});
+ const nextFonts=new EventTarget(),registered=new Map(),removed=[];
+ nextFonts.status='loaded';nextFonts.size=0;nextFonts.forEach=()=>{};
+ const add=nextFonts.addEventListener,remove=nextFonts.removeEventListener;
+ nextFonts.addEventListener=function(type,listener,...args){
+  assert.ok(!registered.has(type));registered.set(type,listener);
+  return add.call(this,type,listener,...args);
+ };
+ nextFonts.removeEventListener=function(type,listener,...args){
+  assert.equal(registered.get(type),listener);registered.delete(type);removed.push(type);
+  return remove.call(this,type,listener,...args);
+ };
+ try{
+  chart.update(spec);assert.equal(f.frames,1);assert.equal(f.subscriptions,5);
+  doc.fonts=nextFonts;
+  chart.update(spec);assert.equal(f.frames,2);
+  assert.deepEqual([...registered.keys()],['loading','loadingdone','loadingerror']);
+  assert.equal(f.removals,3);
+  chart.update(spec);assert.equal(f.frames,2);
+  for(const type of ['loading','loadingdone','loadingerror']){
+   f.fonts.dispatchEvent(new Event(type));chart.update(spec);assert.equal(f.frames,2);
+  }
+  nextFonts.dispatchEvent(new Event('loadingerror'));
+  chart.update(spec);assert.equal(f.frames,3);chart.update(spec);assert.equal(f.frames,3);
+  chart.destroy();chart.destroy();
+  assert.deepEqual(removed,['loading','loadingdone','loadingerror']);assert.equal(registered.size,0);
+  assert.equal(f.removals,5);
+ }finally{chart.destroy();}
+});
+
+test('failed optional raster environment inspection forces complete draws until a new certificate exists',()=>{
+ const f=fixture(),view=f.canvas.ownerDocument.defaultView,read=view.getComputedStyle;
+ const error=new Error('computed style unavailable');let failing=false,failures=0,updates=0;
+ view.getComputedStyle=function(target){
+  if(failing){failures++;throw error;}
+  return read.call(this,target);
+ };
+ const chart=createChart(f.canvas,spec,{rasterRevision:()=>1});chart.on('update',()=>updates++);
+ try{
+  chart.update(spec);assert.equal(f.frames,1);
+  failing=true;chart.update(spec);assert.equal(f.frames,2);assert.equal(failures,2);
+  chart.update(spec);assert.equal(f.frames,3);assert.equal(failures,3);
+  failing=false;chart.update(spec);assert.equal(f.frames,4);chart.update(spec);assert.equal(f.frames,4);
+  assert.equal(updates,5);
+ }finally{chart.destroy();view.getComputedStyle=read;}
+});
