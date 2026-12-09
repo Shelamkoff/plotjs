@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"log-ticks-lower-ordinal","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);","after":"const v=i<=last-i?this.#at(i/count,false):this.#at((last-i)/last,true);","tests":["log-scale-precision.test.mjs"]},
+  {"id":"log-ticks-upper-ordinal","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);","after":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/count,true);","tests":["log-scale-precision.test.mjs"]},
+  {"id":"log-ticks-retain-duplicate","path":"src/scales.ts","before":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);\n      if(!result.length||v>result[result.length-1]!)result.push(v);","after":"const v=i<=last-i?this.#at(i/last,false):this.#at((last-i)/last,true);\n      result.push(v);","tests":["log-scale-precision.test.mjs"]},
   {"id":"scale-affine-tie-rounds-up","path":"src/affine-fallback.ts","before":"if(twiceRemainder>d||(twiceRemainder===d&&(rounded&1n)!==0n))rounded++;","after":"if(twiceRemainder>=d)rounded++;","tests":["scale-binade-witness.test.mjs"]},
   {"id":"scale-affine-loses-binade-precision","path":"src/affine-fallback.ts","before":"const unit=Math.max(-1074,exponent-52),shift=e-unit;","after":"const unit=Math.max(-1074,exponent-51),shift=e-unit;","tests":["scale-binade-witness.test.mjs"]},
   {"id":"viewport-time-round-virtual-zoom-anchor","path":"src/viewport.ts","before":"const scoringKind=axis.kind==='time'?'linear':axis.kind;","after":"const scoringKind=axis.kind;","tests":["viewport-transformed-witness.test.mjs"]},

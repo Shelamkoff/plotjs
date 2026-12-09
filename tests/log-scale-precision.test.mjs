@@ -64,6 +64,55 @@ test('large exponential reconstruction is finite without materializing an overfl
  assert.equal(ticks.length,1000);assert.equal(ticks[0],min);assert.equal(ticks.at(-1),max);
  for(let i=1;i<ticks.length;i++)assert.ok(ticks[i]>ticks[i-1]);
 });
+test('geometric ticks and inverse agree with independent power-of-two ordinates in both physical orientations',()=>{
+ // These domains span an integer number of powers of two. Expected
+ // values are exact powers, not the result of LogScale.invert/map.
+ const vectors=[
+  {domain:[1,256],expected:[1,2,4,8,16,32,64,128,256]},
+  {domain:[2**-12,2**12],expected:[2**-12,2**-8,2**-4,1,16,256,4096]},
+  {domain:[2**-400,2**400],expected:[2**-400,2**-300,2**-200,2**-100,1,2**100,2**200,2**300,2**400]}
+ ];
+ for(const {domain,expected} of vectors){
+  const n=expected.length,last=n-1;
+  for(const range of [[0,128],[128,0],[-max,max],[max,-max],[min,2*min]]){
+   const s=new LogScale(domain,range),ticks=s.ticks(n);
+   assert.equal(ticks.length,n);assert.equal(ticks[0],domain[0]);assert.equal(ticks.at(-1),domain[1]);
+   for(let i=0;i<n;i++)relative(ticks[i],expected[i],3e-13);
+   // Only the ordinary physical ranges have all these positions
+   // representable without quantization. Tick values themselves must
+   // be independent of the range, including the subnormal range.
+   if(range[0]===0||range[0]===128){
+    for(let i=0;i<n;i++){
+     const pixel=range[0]+(range[1]-range[0])*i/last;
+     assert.ok(Math.abs(s.map(expected[i])-pixel)<=1e-10,JSON.stringify({domain,range,i,pixel}));
+     relative(s.invert(pixel),expected[i],3e-13);
+    }
+   }
+   assert.deepEqual(s.ticks(2),domain);
+  }
+ }
+ for(const count of [1,0,1001,NaN,Infinity,2.5,null,'3'])assert.throws(()=>new LogScale([1,256],[0,128]).ticks(count),RangeError);
+});
+
+test('subnormal geometric ticks retain every distinct rounded lattice point and no duplicates',()=>{
+ // Rounded geometric subdivisions calculated independently with
+ // high-precision Decimal. These selected ordinates are away from
+ // half-ULP ambiguities; no correctly rounded transcendental claim
+ // is made for all binary64 inputs.
+ const vectors=[
+  [1,16,9,[1,2,3,4,6,8,11,16]],
+  [1,64,17,[1,2,3,4,5,6,8,10,13,17,23,29,38,49,64]],
+  [3,20,17,[3,4,5,6,7,8,9,10,11,12,14,16,18,20]],
+  [7,8,1000,[7,8]],
+  [7,11,33,[7,8,9,10,11]],
+  [15,17,1000,[15,16,17]]
+ ];
+ for(const [a,b,count,expected] of vectors)for(const range of [[0,1],[1,0],[-max,max],[max,-max],[min,2*min]]){
+  const scale=new LogScale([a*min,b*min],range);
+  assert.deepEqual(scale.ticks(count),expected.map(x=>x*min),JSON.stringify({a,b,count,range}));
+ }
+});
+
 test('log scale stays monotone across the midpoint and exponential reconstruction transitions',()=>{
  const domains=[[min,max],[1e-300,1e300],[1e-100,1e100],[1,100],[1e300,max],[1e-308,1e-300],[1,1+64*eps],[min,64*min]];
  for(const domain of domains)for(const range of [[0,1],[1,0]]){

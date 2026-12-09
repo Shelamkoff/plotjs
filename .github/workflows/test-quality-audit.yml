@@ -12,6 +12,8 @@ on:
       - 'scripts/test-run-evidence.mjs'
       - 'scripts/lttb-oracle.py'
       - 'scripts/scale-oracle.py'
+      - 'scripts/log-scale-oracle.py'
+      - 'tests/log-scale-precision.test.mjs'
       - 'scripts/sector-hit-oracle.py'
       - 'scripts/mutation-check.mjs'
       - 'scripts/quality-mutation-groups.json'
@@ -53,6 +55,7 @@ jobs:
       - run: npm run build
       - run: python3 scripts/lttb-oracle.py
       - run: python3 scripts/scale-oracle.py
+      - run: python3 scripts/log-scale-oracle.py
       - run: python3 scripts/sector-hit-oracle.py
   public-contract-mutation:
     runs-on: ubuntu-latest
@@ -119,6 +122,7 @@ jobs:
           - 'pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline'
           - 'viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target'
           - 'scale-affine-tie-rounds-up scale-affine-loses-binade-precision'
+          - 'log-ticks-lower-ordinal log-ticks-upper-ordinal log-ticks-retain-duplicate'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -74,6 +74,20 @@ with localcontext() as ctx:
             v=float(inverse(da,db,t,u))
             if not values or v>values[-1]:values.append(v)
         ticks.append(dict(domain=[a,b],count=n,expected=values))
+# Explicit subnormal geometric lattices, including dense subdivisions
+# that collapse to the same representable value. The selected fixtures
+# are separated from half-ULP ties; require the entire rounded sequence.
+with localcontext() as ctx:
+    ctx.prec=112
+    for ai,bi,n in [(1,16,9),(1,64,17),(3,20,17),(7,8,1000),(7,11,33),(15,17,1000)]:
+        a,b=from_bits(ai),from_bits(bi)
+        da,db=map(D.from_float,[a,b])
+        values=[]
+        for i in range(n):
+            t=D(i)/D(n-1);u=D(n-1-i)/D(n-1)
+            v=float(inverse(da,db,t,u))
+            if not values or v>values[-1]:values.append(v)
+        ticks.append(dict(domain=[a,b],count=n,expected=values,budget=0,lattice=True))
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -99,15 +113,19 @@ for(const c of cases){
  if(err<oldErr)group.improved++;if(err>oldErr)group.worsened++;
  if(old===0&&c.expected>0)group.priorZero++;if(actual===0&&c.expected>0)group.currentZero++;
 }
-let tickValues=0,tickMaxUlps=0;
-for(const c of ticks){
- const actual=new LogScale(c.domain,[100,0]).ticks(c.count);
- assert.equal(actual.length,c.expected.length,JSON.stringify(c));
+let tickValues=0,tickMaxUlps=0,tickRuns=0,latticeRuns=0;
+for(const c of ticks)for(const range of c.lattice?[[0,100],[100,0],[-Number.MAX_VALUE,Number.MAX_VALUE],[Number.MIN_VALUE,2*Number.MIN_VALUE]]:[[100,0]]){
+ const actual=new LogScale(c.domain,range).ticks(c.count);
+ assert.equal(actual.length,c.expected.length,JSON.stringify({c,range}));
+ assert.equal(actual[0],c.domain[0]);assert.equal(actual.at(-1),c.domain[1]);
  for(let i=0;i<actual.length;i++){
-  const err=ulps(actual[i],c.expected[i]);assert.ok(err<=2048,JSON.stringify({c,i,actual:actual[i],err}));
+  const err=ulps(actual[i],c.expected[i]);assert.ok(err<=(c.budget??2048),JSON.stringify({c,range,i,actual:actual[i],err}));
+  assert.ok(i===0||actual[i]>actual[i-1]);
   tickMaxUlps=Math.max(tickMaxUlps,err);tickValues++;
  }
+ tickRuns++;if(c.lattice)latticeRuns++;
 }
-console.log('PLOTJS_LOG_SCALE_ORACLE '+JSON.stringify({cases:cases.length,groups,tickSets:ticks.length,tickValues,tickMaxUlps}));
+assert.equal(latticeRuns,24);
+console.log('PLOTJS_LOG_SCALE_ORACLE '+JSON.stringify({cases:cases.length,groups,tickSets:ticks.length,tickRuns,latticeRuns,tickValues,tickMaxUlps}));
 """
 subprocess.run(["node","--input-type=module","-e",program],input=json.dumps({"cases":cases,"ticks":ticks},allow_nan=False),text=True,cwd=root,check=True)

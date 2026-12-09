@@ -90,6 +90,7 @@
   "pan-preview-consume-rejected-movement pan-bound-noop-retains-old-baseline pan-preview-consumer-before-baseline pan-plain-consumer-before-baseline",
   "viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target",
   "scale-affine-tie-rounds-up scale-affine-loses-binade-precision",
+  "log-ticks-lower-ordinal log-ticks-upper-ordinal log-ticks-retain-duplicate",
   "public-destroyed-frame public-observer-error public-render-before-commit public-stale-index",
   "public-scheduler-latest public-scheduler-cancel-order public-scheduler-cancel-commits public-scheduler-host-receiver",
   "public-append-retained-offset public-replace-input-array",
