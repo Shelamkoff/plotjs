@@ -210,7 +210,7 @@ try{
      const details=v=>({id:v.id,impact:v.impact,targets:v.nodes.map(n=>n.target)});
      const controls=[...document.querySelectorAll('button:not(.legend button),select,input')].filter(n=>n.getClientRects().length!==0);
      function rgb(value){
-      const m=value.match(/^rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)$/);
+      const m=value.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
       if(!m)throw Error('Expected explicit opaque control color: '+value);
       return m.slice(1).map(Number);
      }
