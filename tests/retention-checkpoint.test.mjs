@@ -29,3 +29,19 @@ test('functional and collection failures never retry or become successful observ
  await assert.rejects(collectCheckpoint(async()=>{throw original;},()=>{checks++;},()=>{retries++;}),error=>error===original);
  assert.equal(checks,1);assert.equal(retries,0);
 });
+
+test('equal counts with duplicated or substituted live identities cannot satisfy an ownership checkpoint',()=>{
+ const a={},b={},foreign={};
+ const mismatch=error=>error instanceof RetentionMismatch&&error.expected===2&&error.actual===2&&error.identityMismatch;
+ for(const actual of [[a,a],[b,b],[a,foreign],[a,,]])assert.throws(()=>assertRetention('frame','sources',actual,[a,b]),mismatch);
+ assert.doesNotThrow(()=>assertRetention('frame','sources',[b,a],[a,b,undefined,a]));
+ assert.doesNotThrow(()=>assertRetention('frame','sources',[],[undefined]));
+});
+test('an equal-count identity mismatch cannot be retried beyond three collections',async()=>{
+ const a={},b={};let collections=0,checks=0;const retries=[];
+ await assert.rejects(collectCheckpoint(async()=>{collections++;},()=>{
+  checks++;assertRetention('frame','sources',[a,a],[a,b]);
+ },(error,attempt)=>retries.push([error.identityMismatch,attempt])),
+ error=>error instanceof RetentionMismatch&&error.identityMismatch);
+ assert.equal(collections,3);assert.equal(checks,3);assert.deepEqual(retries,[[true,1],[true,2]]);
+});

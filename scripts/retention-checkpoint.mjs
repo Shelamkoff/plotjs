@@ -9,7 +9,8 @@ export class RetentionMismatch extends Error {
 /** Exact set membership remains mandatory, not merely a count ceiling. */
 export function assertRetention(label,group,actual,expected){
  const wanted=new Set(expected.filter(value=>value!==undefined));
- const identityMismatch=actual.some(value=>!wanted.has(value));
+ const observed=new Set(actual);
+ const identityMismatch=observed.size!==actual.length||[...observed].some(value=>!wanted.has(value));
  if(actual.length!==wanted.size||identityMismatch)
   throw new RetentionMismatch(label,group,wanted.size,actual.length,identityMismatch);
 }
