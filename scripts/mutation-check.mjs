@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-scheduler-early-handle-cancel","path":"src/frame-updater.ts","before":"detach(ticket);owned.cancel(ticket.handle);","after":"detach(ticket);","tests":["frame-updater-witness.test.mjs"]},
+  {"id":"public-scheduler-reentrant-cancel-handle","path":"src/frame-updater.ts","before":"if(!owner||pending!==ticket)owned.cancel(ticket.handle);","after":"if(!owner)owned.cancel(ticket.handle);","tests":["frame-updater-witness.test.mjs"]},
+  {"id":"public-scheduler-failure-discards-next","path":"src/frame-updater.ts","before":"}finally{committing=false;}","after":"}catch(error){take(owner?.cancel);throw error;}finally{committing=false;}","tests":["frame-updater-witness.test.mjs"]},
   {"id":"ring-position-count-kept","path":"src/ring-buffer.ts","before":"this.#advance(count);","after":"this.#advance(kept);","tests":["ring-provenance-witness.test.mjs"]},
   {"id":"ring-position-same-publication","path":"src/ring-buffer.ts","before":"b.end<=a.end","after":"b.end<a.end","tests":["ring-provenance-witness.test.mjs"]},
   {"id":"ring-position-empty-overlap","path":"src/ring-buffer.ts","before":"start>=a.end","after":"start>a.end","tests":["ring-provenance-witness.test.mjs"]},
