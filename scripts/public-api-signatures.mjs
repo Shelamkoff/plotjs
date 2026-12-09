@@ -14,6 +14,7 @@ function tokens(text){
  return out.join(' ');
 }
 function topLevel(node){
+ if(!node.parent)return false;
  if(ts.isSourceFile(node.parent))return true;
  return ts.isVariableDeclaration(node)&&ts.isVariableDeclarationList(node.parent)&&
   ts.isVariableStatement(node.parent.parent)&&ts.isSourceFile(node.parent.parent.parent);
@@ -46,6 +47,10 @@ export function collectPublicSignatures(root,manifest){
  }));
  const checker=program.getTypeChecker(),declarations=new Map(),roots=new Map(),visited=new Map();
  function localPath(source){
+  // The working checkout contains the compiler's node_modules, while
+  // the archived baseline does not. Compiler and external package
+  // declarations are terminal in either location.
+  if(program.isSourceFileDefaultLibrary(source)||program.isSourceFileFromExternalLibrary(source))return undefined;
   const path=relative(root,source.fileName);
   return path&&path!=='..'&&!path.startsWith('..'+sep)&&!isAbsolute(path)?path.split(sep).join('/'):undefined;
  }

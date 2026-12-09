@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {collectPublicSignatures,declarationChanges} from '../scripts/public-api-signatures.mjs';
 
 const manifest={type:'module',exports:{'.':{types:'./dist/index.d.ts',import:'./dist/index.js'}}};
@@ -16,7 +16,10 @@ function build(changes={}){
  try{
   mkdirSync(join(root,'dist'));
   writeFileSync(join(root,'package.json'),JSON.stringify(manifest));
-  for(const [name,source] of Object.entries({...declarations,...changes}))writeFileSync(join(root,'dist',name),source);
+  for(const [name,source] of Object.entries({...declarations,...changes})){
+   const path=join(root,'dist',name);
+   mkdirSync(dirname(path),{recursive:true});writeFileSync(path,source);
+  }
   return collectPublicSignatures(root,manifest);
  }finally{rmSync(root,{recursive:true,force:true});}
 }
@@ -50,4 +53,16 @@ test('public declaration graph detects export removals and resolves recursive re
  assert.ok(declarationChanges(before,removed).some(c=>c.category==='roots'&&c.key==='.:make'&&c.kind==='removed'));
  const recursive=build({'options.d.ts':"interface Detail { next?: Detail; readonly id: string; } export interface Options { readonly detail: Detail; flag?: boolean; }"});
  assert.ok(declarationChanges(before,recursive).some(c=>c.key==='dist/options.d.ts#Detail'&&c.kind==='changed'));
+});
+
+test('external declaration dependencies are terminal even inside the checkout',()=>{
+ const fixture={
+  'index.d.ts':"import type { Remote } from 'remote-types'; export interface ExternalOptions { remote: Remote; element: HTMLElement; }",
+  '../node_modules/remote-types/package.json':JSON.stringify({name:'remote-types',type:'module',types:'index.d.ts'}),
+  '../node_modules/remote-types/index.d.ts':"export interface Remote { value: number; }"
+ };
+ const before=build(fixture);
+ assert.deepEqual(Object.keys(before.declarations),['dist/index.d.ts#ExternalOptions']);
+ const after=build({...fixture,'../node_modules/remote-types/index.d.ts':"export interface Remote { value: string; }"});
+ assert.deepEqual(declarationChanges(before,after),[]);
 });
