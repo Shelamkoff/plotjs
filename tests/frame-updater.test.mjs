@@ -84,7 +84,7 @@ test('native default scheduler binds request/cancel to the host receiver',()=>{
   if(originalCancel)Object.defineProperty(globalThis,'cancelAnimationFrame',originalCancel);else delete globalThis.cancelAnimationFrame;
  }
 });
-test('core package import neither accesses the DOM nor schedules work',()=>{
+test('core entry import neither accesses the DOM nor schedules work',()=>{
  // Static imports in this file run before its tests; they cannot test
  // import-time host access. Use a fresh process with hostile host getters.
  const cwd=fileURLToPath(new URL('../',import.meta.url));
@@ -93,8 +93,8 @@ test('core package import neither accesses the DOM nor schedules work',()=>{
   for(const name of ['window','document','requestAnimationFrame','cancelAnimationFrame']){
    Object.defineProperty(globalThis,name,{configurable:true,get(){reads.push(name);throw Error('Unexpected host access: '+name);}});
   }
-  const api=await import('plotjs');
-  if(typeof api.createFrameUpdater!=='function')throw Error('Package import did not expose createFrameUpdater');
+  const api=await import('./dist/index.js');
+  if(typeof api.createFrameUpdater!=='function')throw Error('Core entry did not expose createFrameUpdater');
   if(reads.length)throw Error('Swallowed import-time host access: '+reads.join(','));
   process.stdout.write('import-complete');
  `;

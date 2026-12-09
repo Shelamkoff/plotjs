@@ -32,7 +32,7 @@ test('bounded append reads only retained old and incoming suffixes',()=>{
  const guarded=(label,last)=>{
   const raw=new Array(1_000_000);raw[raw.length-1]=last;
   return new Proxy(raw,{get(target,key,receiver){
-   if(typeof key==='string'&&/^\\d+$/.test(key)){
+   if(typeof key==='string'&&/^[0-9]+$/.test(key)){
     reads.push([label,Number(key)]);
     assert.equal(Number(key),target.length-1,'discarded '+label+' prefix read');
    }

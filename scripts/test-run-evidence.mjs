@@ -48,10 +48,17 @@ export function inspectTestEvidence(result){
  if(r.cases.some(c=>c.status==='fail'&&!['testCodeFailure','subtestsFailed'].includes(c.failureType)))return 'test hook, cancellation or other runner failure';
  return undefined;
 }
+function failureEvidence(result){
+ const r=result.report;
+ return JSON.stringify({status:result.status,signal:result.signal,error:result.error?.message,summary:r?.summary,
+  incompleteFiles:result.expected.filter(p=>!r?.files.some(f=>f.file===p&&f.success)),
+  failures:r?.cases.filter(c=>c.status==='fail'||c.skip||c.todo),
+  diagnostics:r?.diagnostics,stderr:result.stderr},null,2);
+}
 export function requirePassingEvidence(result){
  const problem=inspectTestEvidence(result);
- assert.equal(problem,undefined,problem+'\n'+JSON.stringify(result.report??{})+'\n'+result.stderr);
- assert.equal(result.status,0,'Test baseline failed: '+JSON.stringify(result.report));
+ if(problem)assert.fail(problem+'\n'+failureEvidence(result));
+ if(result.status!==0)assert.fail('Test baseline failed:\n'+failureEvidence(result));
  return result.report;
 }
 export function mutationOutcome(result,baseline){
