@@ -131,5 +131,6 @@
   "public-scheduler-early-handle-cancel public-scheduler-reentrant-cancel-handle public-scheduler-failure-discards-next",
   "public-scheduler-retain-superseded-factory public-scheduler-retain-failed-request",
   "event-clear-first-bucket event-clear-retains-remove",
-  "dom-late-install-rollback-cause dom-late-subscription-cause resize-late-observe-rollback-cause"
+  "dom-late-install-rollback-cause dom-late-subscription-cause resize-late-observe-rollback-cause",
+  "legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup"
 ]
