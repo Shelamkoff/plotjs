@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-calendar-grid-20ms","path":"src/scales.ts","before":"  1,2,5,10,20,50,100,200,500,","after":"  1,2,5,10,50,100,200,500,","tests":["calendar-grid-witness.test.mjs"]},
+  {"id":"public-calendar-biweekly-origin","path":"src/scales.ts","before":"anchor=duration>=7*DAY_MS?BigInt(4*DAY_MS):0n","after":"anchor=duration===7*DAY_MS?BigInt(4*DAY_MS):0n","tests":["calendar-grid-witness.test.mjs"]},
+  {"id":"public-calendar-month-midnight","path":"src/scales.ts","before":"start.getUTCDate()===1&&a%DAY_MS===0?0:1","after":"start.getUTCDate()===1?0:1","tests":["calendar-grid-witness.test.mjs"]},
   {"id":"public-nice-fallback-interior","path":"src/scales.ts","before":"return result.length>=2?result:scale.ticks(count);","after":"return result.length>=2?result:[a,b];","tests":["nice-ticks.test.mjs"]},
   {"id":"public-svg-rect-y","path":"src/svg.ts","before":"{x:c[i]!,y:c[i+1]!,width:c[i+2]!,height:c[i+3]!}","after":"{x:c[i]!,y:c[i+1]!+1,width:c[i+2]!,height:c[i+3]!}","tests":["svg-contract-witness.test.mjs"]},
   {"id":"public-svg-bubble-center","path":"src/svg-path.ts","before":"const x=c[i]!,y=String(c[i+1]!),r=c[i+2]!,a=x-r,b=x+r;","after":"const x=c[i]!,y=String(c[i+1]!+1),r=c[i+2]!,a=x-r,b=x+r;","tests":["svg-contract-witness.test.mjs"]},

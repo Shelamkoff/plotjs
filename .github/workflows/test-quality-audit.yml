@@ -62,6 +62,7 @@ jobs:
           - 'public-canvas-rounded-dpr public-canvas-failed-clip-restore'
           - 'public-svg-rect-y public-svg-bubble-center public-svg-early-size public-svg-retained-early-size'
           - 'public-nice-fallback-interior'
+          - 'public-calendar-grid-20ms public-calendar-biweekly-origin public-calendar-month-midnight'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
