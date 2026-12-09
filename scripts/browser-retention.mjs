@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assertBrowserRetention} from './browser-retention-evidence.mjs';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {dirname,resolve,relative,sep} from 'node:path';
@@ -79,14 +80,7 @@ try{
   await page.evaluate(n=>window.probe.churn(n),8);
   checkpoints.push(await checkpoint('churn-'+(i+8)));
  }
- const last=checkpoints.at(-1),active=checkpoints.filter(c=>c.stage.startsWith('frame-'));
  assert.deepEqual(errors,[]);
- assert.equal(last.completed,frames);assert.equal(last.oracleChecks,1+frames/interval);
- assert.equal(last.ownershipChecks,churn+1);
- assert.ok(active.every(c=>c.oldSourcesAlive===0),'Previous immutable sources retained');
- assert.ok(active.every(c=>c.liveDomNodes===active[0].liveDomNodes),'Live DOM count changed');
- assert.equal(last.liveDomNodes,0);
- assert.equal(last.destroyedSourcesAlive,0);assert.equal(last.destroyedTargetsAlive,0);
- assert.equal(last.oldSourcesAlive,0);assert.equal(last.oldNodesAlive,0);
+ assertBrowserRetention(checkpoints,{backend:workload.backend,frames,interval,churn});
  console.log('PLOTJS_RETENTION_RESULT '+JSON.stringify({name,browser:browser.version(),workload,frames,churn,checkpoints,exact:true}));
 }finally{try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
