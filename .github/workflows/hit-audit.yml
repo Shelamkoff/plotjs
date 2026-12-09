@@ -31,6 +31,8 @@ on:
       - 'scripts/dense-grid-release-probe.mjs'
       - 'scripts/segmented-grid-release-probe.mjs'
       - 'scripts/heap-retention-report.mjs'
+      - 'scripts/retention-checkpoint.mjs'
+      - 'tests/retention-checkpoint.test.mjs'
       - 'tests/heap-retention-report.test.mjs'
       - 'src/hit-dense.ts'
 permissions:
@@ -91,7 +93,7 @@ jobs:
           PLOTJS_RETENTION_PATHS: '1'
       - name: Non-optimizing runtime diagnostic on ownership failure
         if: failure()
-        run: node --expose-gc --no-opt scripts/segmented-grid-release-probe.mjs line-fragmented-large
+        run: node --expose-gc --no-opt scripts/segmented-grid-release-probe.mjs
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 15

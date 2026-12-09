@@ -7,6 +7,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {assertRetention,collectCheckpoint,RetentionMismatch} from './retention-checkpoint.mjs';
 
 if(typeof globalThis.gc!=='function')throw Error('Run with --expose-gc');
 const nativeSet=WeakMap.prototype.set;
@@ -36,9 +37,7 @@ function tracker(){
  }
  function live(name){return sets[name].refs.flatMap(ref=>{const value=ref.deref();return value===undefined?[]:[value];});}
  function assertOnly(name,expected,label){
-  const wanted=new Set(expected.filter(v=>v!==undefined)),actual=live(name);
-  assert.equal(actual.length,wanted.size,label+' '+name+' count');
-  for(const value of actual)assert.ok(wanted.has(value),label+' unexpected '+name);
+  assertRetention(label,name,live(name),expected);
  }
  function labelRetention(){
   for(const name of ['sources','frames','ranges','entries','streams','indices','caches']){
@@ -46,7 +45,9 @@ function tracker(){
     const target=ref.deref();
     if(target===undefined)continue;
     const position=name==='sources'?snapshotPosition(target):undefined;
-    ref.plotjsRetentionLabel=name+':'+i+(position?':end='+position.end:'');
+    // Flatten the label; V8 otherwise exposes long concatenated strings
+    // under the generic "(concatenated string)" heap node name.
+    ref.plotjsRetentionLabel=Buffer.from(name+':'+i+(position?':end='+position.end:''),'utf8').toString('utf8');
    }
   }
  }
@@ -186,10 +187,24 @@ async function diagnoseRetention(state){
   if(child.error||child.status!==0)console.error('PLOTJS_RETENTION_DIAGNOSTIC_FAILED '+String(child.error??child.status));
  }finally{rmSync(dir,{recursive:true,force:true});}
 }
+async function checkpoint(state,label,unqueried=false,released=false){
+ try{
+  const {value,attempts}=await collectCheckpoint(collect,
+   ()=>released?state.checkReleased():state.check(label,unqueried),
+   (error,attempt)=>console.log('PLOTJS_RETENTION_RETRY '+JSON.stringify({label,error:error.message,group:error.group,expected:error.expected,actual:error.actual,attempt})));
+  if(attempts>1)console.log('PLOTJS_RETENTION_RECOVERED '+JSON.stringify({label,attempts}));
+  return value;
+ }catch(error){
+  if(error instanceof RetentionMismatch&&process.env.PLOTJS_RETENTION_PATHS==='1'){
+   try{await diagnoseRetention(state);}catch(diagnostic){console.error('PLOTJS_RETENTION_DIAGNOSTIC_FAILED '+String(diagnostic));}
+  }
+  throw error;
+ }
+}
 async function phase(config){
  const state=start(config);
  state.warm();
- await collect();const initial=state.check('initial');
+ const initial=await checkpoint(state,'initial');
  let unqueried;
  for(let step=1;step<=12;step++){
   // The rejected candidate must not replace the last committed index.
@@ -198,20 +213,13 @@ async function phase(config){
   if(step===6)state.warm();
   state.advance([1,17,257,1031][(step-1)%4],step===6);
   if(step===1||step===4||step===7||step===10){
-   await collect();
-   try{unqueried=state.check('unqueried '+step,true);}
-   catch(error){
-    if(process.env.PLOTJS_RETENTION_PATHS==='1'){
-     try{await diagnoseRetention(state);}catch(diagnostic){console.error('PLOTJS_RETENTION_DIAGNOSTIC_FAILED '+String(diagnostic));}
-    }
-    throw error;
-   }
+   unqueried=await checkpoint(state,'unqueried '+step,true);
   }
   if(step%3===0)state.warm();
  }
- await collect();const active=state.check('final warm');
+ const active=await checkpoint(state,'final warm');
  state.release();
- await collect();const released=state.checkReleased();
+ const released=await checkpoint(state,'destroyed',false,true);
  console.log('PLOTJS_SEGMENT_GRID_RELEASE '+JSON.stringify({node:process.version,...config,steps:12,initial,unqueried,active,released,allCollected:true}));
 }
 const requested=process.argv.slice(2);
