@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-culling-left-guard-open","path":"src/culling.ts","before":"return x>=lo||probe(x)>=leftGuard;","after":"return x>=lo||probe(x)>leftGuard;","tests":["culling-sampling-witness.test.mjs"]},
+  {"id":"public-culling-right-guard-open","path":"src/culling.ts","before":"return x>hi&&probe(x)>rightGuard;","after":"return x>hi&&probe(x)>=rightGuard;","tests":["culling-sampling-witness.test.mjs"]},
+  {"id":"public-area-fill-unsampled","path":"src/series.ts","before":"const polygon=areaPolygon(coordinates,base);","after":"const polygon=areaPolygon(project(series.data,from,end,context),base);","tests":["culling-sampling-witness.test.mjs"]},
   {"id":"minmax-segmented-last-equal-extrema","path":"src/sampling.ts","before":"    if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}\n  });\n  return {min,max};","after":"    if(v<=lo){min=i;lo=v;}if(v>=hi){max=i;hi=v;}\n  });\n  return {min,max};","tests":["minmax-segment-witness.test.mjs"]},
   {"id":"minmax-segmented-last-row","path":"src/sampling.ts","before":"visitSegmentedRows(data,from+1,to,(i,_x,v)=>{","after":"visitSegmentedRows(data,from+1,to-1,(i,_x,v)=>{","tests":["minmax-segment-witness.test.mjs"]},
   {"id":"sampling-fragmented-gap-order","path":"src/sampling.ts","before":"if(start>previous)selected.push(previous);","after":"if(start>previous)selected.push(start-1);","tests":["minmax-segment-witness.test.mjs"]},
