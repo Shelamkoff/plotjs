@@ -4,7 +4,7 @@ const fileOf=file=>typeof file==='string'?relative(process.cwd(),file).split(sep
 // are never parsed as evidence of a test failure or successful execution.
 export default async function* reporter(source){
  const cases=[],files=[],diagnostics=[];
- let summary,globalSummaries=0;
+ let summary,coverage,globalSummaries=0,coverageEvents=0;
  for await(const event of source){
   const d=event.data;
   if(event.type==='test:pass'||event.type==='test:fail'){
@@ -16,9 +16,11 @@ export default async function* reporter(source){
   }else if(event.type==='test:summary'){
    const value={counts:d.counts,success:d.success};
    if(d.file===undefined){summary=value;globalSummaries++;}else files.push({file:fileOf(d.file),...value});
+  }else if(event.type==='test:coverage'){
+   coverage=d.summary;coverageEvents++;
   }else if(event.type==='test:stderr'||event.type==='test:stdout'||event.type==='test:diagnostic'){
    if(diagnostics.length<40)diagnostics.push({type:event.type,file:fileOf(d.file),message:String(d.message??'').slice(0,1200)});
   }
  }
- yield JSON.stringify({summary,globalSummaries,files,cases,diagnostics})+'\n';
+ yield JSON.stringify({summary,globalSummaries,files,cases,diagnostics,coverage,coverageEvents})+'\n';
 }
