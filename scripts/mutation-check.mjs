@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-log-inverse-lower-overflow","path":"src/scales.ts","before":"const t=strictAffine(position,c,d,0,1,this.#invertMode);","after":"const t=(position-c)/(d-c);","tests":["log-projection-witness.test.mjs"]},
+  {"id":"public-log-inverse-upper-overflow","path":"src/scales.ts","before":"this.#at(strictAffine(position,d,c,0,1,this.#reverseInvertMode),true);","after":"this.#at((position-d)/(c-d),true);","tests":["log-projection-witness.test.mjs"]},
   {"id":"public-calendar-grid-20ms","path":"src/scales.ts","before":"  1,2,5,10,20,50,100,200,500,","after":"  1,2,5,10,50,100,200,500,","tests":["calendar-grid-witness.test.mjs"]},
   {"id":"public-calendar-biweekly-origin","path":"src/scales.ts","before":"anchor=duration>=7*DAY_MS?BigInt(4*DAY_MS):0n","after":"anchor=duration===7*DAY_MS?BigInt(4*DAY_MS):0n","tests":["calendar-grid-witness.test.mjs"]},
   {"id":"public-calendar-month-midnight","path":"src/scales.ts","before":"start.getUTCDate()===1&&a%DAY_MS===0?0:1","after":"start.getUTCDate()===1?0:1","tests":["calendar-grid-witness.test.mjs"]},
