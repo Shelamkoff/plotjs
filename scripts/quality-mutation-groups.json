@@ -91,5 +91,6 @@
   "public-svg-rect-y public-svg-bubble-center public-svg-early-size public-svg-retained-early-size",
   "public-nice-fallback-interior",
   "public-calendar-grid-20ms public-calendar-biweekly-origin public-calendar-month-midnight",
-  "public-log-inverse-lower-overflow public-log-inverse-upper-overflow"
+  "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
+  "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal"
 ]

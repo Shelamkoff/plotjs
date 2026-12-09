@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-stack-axis-slots","path":"src/bar-layout.ts","before":"let axisSlots = stacksByAxis.get(axis);\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(axis, axisSlots); }","after":"let axisSlots = stacksByAxis.get(\"primary\");\n    if (!axisSlots) { axisSlots = new Map(); stacksByAxis.set(\"primary\", axisSlots); }","tests":["stack-contract-witness.test.mjs"]},
+  {"id":"public-stack-cache-axis","path":"src/bar-layout.ts","before":"const axis=series.yAxis===undefined?'primary':series.yAxis;","after":"const axis=\"primary\";","tests":["stack-contract-witness.test.mjs"]},
+  {"id":"public-stack-tail-gap-ordinal","path":"src/stack-fifo.ts","before":"totals.append(undefined,y,endpoints,out,i-overlap.count);","after":"totals.append(undefined,y,endpoints,out,out/2-retained);","tests":["stack-contract-witness.test.mjs"]},
   {"id":"public-log-inverse-lower-overflow","path":"src/scales.ts","before":"const t=strictAffine(position,c,d,0,1,this.#invertMode);","after":"const t=(position-c)/(d-c);","tests":["log-projection-witness.test.mjs"]},
   {"id":"public-log-inverse-upper-overflow","path":"src/scales.ts","before":"this.#at(strictAffine(position,d,c,0,1,this.#reverseInvertMode),true);","after":"this.#at((position-d)/(c-d),true);","tests":["log-projection-witness.test.mjs"]},
   {"id":"public-calendar-grid-20ms","path":"src/scales.ts","before":"  1,2,5,10,20,50,100,200,500,","after":"  1,2,5,10,50,100,200,500,","tests":["calendar-grid-witness.test.mjs"]},
@@ -144,7 +147,8 @@ const mutants=[
     "before": "if(expired===0&&old.extent){",
     "after": "if(old.extent){",
     "tests": [
-      "stack-fifo.test.mjs"
+      "stack-fifo.test.mjs",
+      "stack-contract-witness.test.mjs"
     ]
   },
   {

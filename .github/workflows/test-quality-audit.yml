@@ -64,6 +64,7 @@ jobs:
           - 'public-nice-fallback-interior'
           - 'public-calendar-grid-20ms public-calendar-biweekly-origin public-calendar-month-midnight'
           - 'public-log-inverse-lower-overflow public-log-inverse-upper-overflow'
+          - 'public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal fifo-extent'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
