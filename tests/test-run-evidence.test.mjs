@@ -50,3 +50,23 @@ test('runner evidence does not trust test stdout and permits a genuinely failing
  write(nested(7));const baseline=requirePassingEvidence(run());
  write(nested(8));assert.equal(mutationOutcome(run(),baseline).outcome,'killed');
 }));
+
+test('a failing contract cannot mask an independent hook failure in the same mutation run',()=>fixture(({write,run})=>{
+ const source=(value,failHook)=>pre+`import {beforeEach} from 'node:test';
+const operation=()=>${value},other=()=>11;
+beforeEach(t=>{if(${failHook}&&t.name==='second contract')throw Error('fixture setup failed');});
+`+body+"test('second contract',()=>assert.equal(other(),11));\n";
+ write(source(7,false));
+ const baseline=requirePassingEvidence(run());
+ assert.equal(baseline.summary.counts.tests,2);
+ write(source(8,false));
+ assert.equal(mutationOutcome(run(),baseline).outcome,'killed');
+ write(source(8,true));
+ const mixed=run();
+ assert.equal(mixed.status,1);
+ assert.deepEqual(mixed.report.cases.map(c=>[c.name,c.failureType]),[
+  ['valid operation returns the expected value','testCodeFailure'],
+  ['second contract','hookFailed']
+ ]);
+ assert.equal(mutationOutcome(mixed,baseline).outcome,'infrastructure');
+}));
