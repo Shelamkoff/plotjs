@@ -8,6 +8,8 @@ on:
       - 'src/ring-buffer.ts'
       - 'tests/ring-buffer.test.mjs'
       - 'benchmarks/ring-columnar-ingest.mjs'
+      - 'scripts/ring-ingest-evidence.mjs'
+      - 'tests/ring-ingest-evidence.test.mjs'
       - 'scripts/mutation-check.mjs'
 permissions:
   contents: read
@@ -28,7 +30,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --test tests/ring-buffer.test.mjs
+      - run: node --test tests/ring-buffer.test.mjs tests/ring-ingest-evidence.test.mjs
       - run: node benchmarks/ring-columnar-ingest.mjs
   mutation:
     runs-on: ubuntu-latest

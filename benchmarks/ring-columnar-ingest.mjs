@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assertRepeatedIngestion} from '../scripts/ring-ingest-evidence.mjs';
 import {performance} from 'node:perf_hooks';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
@@ -41,13 +42,14 @@ try{
     if(i%2){q=run(b,inputB);p=run(a,inputA);}else{p=run(a,inputA);q=run(b,inputB);}
     if(i>=3){before.push(p);after.push(q);ratios.push(q/p);}
    }
-   const snapA=a.snapshot(),snapB=b.snapshot();
-   assert.equal(snapA.length,snapB.length);
-   for(let i=0;i<snapA.length;i++){
-    assert.ok(Object.is(snapA.xAt(i),snapB.xAt(i)));
-    assert.ok(Object.is(snapA.yAt(i),snapB.yAt(i)));
-    assert.ok(Object.is(snapA.sizeAt(i),snapB.sizeAt(i)));
-   }
+   // Validate each implementation against the generated virtual FIFO,
+   // not merely against the other implementation's final snapshot.
+   // Keep all verification outside the timed ingestion loop.
+   const expectedAt=i=>({x:i===0?-0:i,y:i%17===0?null:i%101-50,
+    ...(storage==='no-size'||i%13===0?{}:{size:i%31})});
+   const evidence={capacity,initial:{x:-1,y:-1,size:123},batchLength:batch,repetitions:9*repeat,expectedAt};
+   assertRepeatedIngestion(a,evidence);
+   assertRepeatedIngestion(b,evidence);
    console.log('PLOTJS_RING_INGEST '+JSON.stringify({node:process.version,baseline:base,capacity,batch,storage,repeat,samples:before.length,beforeMs:median(before),afterMs:median(after),pairedRatio:median(ratios),exact:true}));
   }
  }
