@@ -90,6 +90,7 @@ jobs:
           - 'mapped-primitive-packed-ordinal mapped-invalid-later-row mapped-borrowed-view'
           - 'row-selection-bitmap-capacity row-selection-bitmap-compaction row-selection-sink-open'
           - 'fragmented-contour-mark-kind-validation'
+          - 'minmax-segmented-last-equal-extrema minmax-segmented-last-row sampling-fragmented-gap-order sampling-fragmented-tail'
           - 'public-hit-closed-rectangle-far-boundary public-hit-partition-nearest'
     steps:
       - uses: actions/checkout@v4

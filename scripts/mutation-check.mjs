@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"minmax-segmented-last-equal-extrema","path":"src/sampling.ts","before":"    if(v<lo){min=i;lo=v;}if(v>hi){max=i;hi=v;}\n  });\n  return {min,max};","after":"    if(v<=lo){min=i;lo=v;}if(v>=hi){max=i;hi=v;}\n  });\n  return {min,max};","tests":["minmax-segment-witness.test.mjs"]},
+  {"id":"minmax-segmented-last-row","path":"src/sampling.ts","before":"visitSegmentedRows(data,from+1,to,(i,_x,v)=>{","after":"visitSegmentedRows(data,from+1,to-1,(i,_x,v)=>{","tests":["minmax-segment-witness.test.mjs"]},
+  {"id":"sampling-fragmented-gap-order","path":"src/sampling.ts","before":"if(start>previous)selected.push(previous);","after":"if(start>previous)selected.push(start-1);","tests":["minmax-segment-witness.test.mjs"]},
+  {"id":"sampling-fragmented-tail","path":"src/sampling.ts","before":"if(previous<data.length)selected.push(previous);","after":"if(previous<data.length&&Boolean(0))selected.push(previous);","tests":["minmax-segment-witness.test.mjs"]},
   {"id":"fragmented-contour-mark-kind-validation","path":"src/hit-storage.ts","before":"((count===1)!==(mark.type==='dots'))||runIndex>=starts.length","after":"runIndex>=starts.length","tests":["fragmented-contour-witness.test.mjs"]},
   {"id":"row-selection-bitmap-capacity","path":"src/row-mask.ts","before":"if(mask.count>upper)throw new RangeError('Invalid row selection capacity');","after":"if(mask.count>upper&&Boolean(0))throw new RangeError('Invalid row selection capacity');","tests":["row-selection-witness.test.mjs"]},
   {"id":"row-selection-bitmap-compaction","path":"src/row-mask.ts","before":"return compactRowSelection(mask);","after":"return mask;","tests":["row-selection-witness.test.mjs"]},
