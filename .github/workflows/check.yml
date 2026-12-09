@@ -10,6 +10,8 @@ jobs:
         node: [22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -17,6 +19,7 @@ jobs:
       - run: node scripts/quality-mutation-plan.mjs
       - run: npm run check
       - run: npm run test:package
+      - run: node scripts/public-api-compat.mjs
       - name: Chromium browser smoke
         if: matrix.node == 22
         shell: bash
