@@ -95,5 +95,6 @@
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
   "ordered-warm-ordinal-alias",
-  "stack-fifo-retained-y-scan"
+  "stack-fifo-retained-y-scan",
+  "public-radial-invalid-render public-radial-value-error-kind"
 ]

@@ -43,17 +43,43 @@ test('radial overflow and tiny contributions remain explicit; full circle exact'
  close(s.slices[1].sweep,Math.PI);close(s.slices[2].sweep,Math.PI);
  const full=buildRadialScene(radial({data:[{id:'a',value:Number.MAX_VALUE}]}));assert.equal(full.marks[0].coordinates[5],tau);
 });
-test('radial validation and immutable metadata',()=>{
- for(const value of [-1,NaN,Infinity])assert.throws(()=>buildRadialScene(radial({data:[{id:'a',value}]})));
- for(const innerRadiusRatio of [0,1,-1,NaN])assert.throws(()=>buildRadialScene(radial({innerRadiusRatio})));
- assert.throws(()=>buildRadialScene(radial({kind:'pie',innerRadiusRatio:.2})));assert.throws(()=>buildRadialScene(radial({kind:'other'})));
- assert.throws(()=>buildRadialScene(radial({data:[{id:'a',value:1},{id:'a',value:2}]})));
- assert.throws(()=>buildRadialScene(radial({startAngle:Infinity})));
- const data=[{id:'a',label:'A',value:1}];const scene=buildRadialScene(radial({data}));data[0].value=3;assert.equal(scene.slices[0].value,1);assert.throws(()=>{scene.slices[0].value=3;});
+test('radial validation rejects the invalid field and immutable metadata stays detached',()=>{
+ for(const value of [-1,NaN,Infinity])assert.throws(()=>buildRadialScene(radial({data:[{id:'a',value}]})),{name:'RangeError',message:/Radial value/});
+ for(const innerRadiusRatio of [0,1,-1,NaN])assert.throws(()=>buildRadialScene(radial({innerRadiusRatio})),{name:'RangeError',message:/inner radius ratio/});
+ assert.throws(()=>buildRadialScene(radial({kind:'pie',innerRadiusRatio:.2})),{name:'TypeError',message:/Pie does not accept an inner radius/});
+ assert.throws(()=>buildRadialScene(radial({kind:'other'})),{name:'TypeError',message:/Unknown radial kind/});
+ assert.throws(()=>buildRadialScene(radial({data:[{id:'a',value:1},{id:'a',value:2}]})),{name:'TypeError',message:/Duplicate radial datum ID/});
+ assert.throws(()=>buildRadialScene(radial({startAngle:Infinity})),{name:'RangeError',message:/Start angle/});
+ const data=[{id:'a',label:'A',value:1}];const scene=buildRadialScene(radial({data}));data[0].value=3;
+ assert.equal(scene.slices[0].value,1);assert.throws(()=>{scene.slices[0].value=3;},TypeError);assert.equal(scene.slices[0].value,1);
 });
-test('radial lifecycle preserves state and detaches buffers',()=>{
- let disposed=0;const c=createRadialChartEngine(radial(),{render(){},destroy(){disposed++;}});const s=c.getScene();s.marks[0].coordinates[0]=0;assert.equal(c.getScene().marks[0].coordinates[0],200);
- assert.throws(()=>c.update(radial({data:[{id:'a',value:-1}]})));assert.equal(c.getScene().slices.length,2);c.update(radial({data:[]}));assert.equal(c.getScene().marks.length,0);c.destroy();c.destroy();assert.equal(disposed,1);assert.throws(()=>c.getScene());
+test('radial validation failures leave frame, geometry, hits and renderer untouched and allow recovery',()=>{
+ const initial=radial({startAngle:0,hitTesting:true});let renders=0,disposed=0;
+ const c=createRadialChartEngine(initial,{render(){renders++;},destroy(){disposed++;}});
+ const updates=[];c.on('update',e=>updates.push(e.frame));
+ try{
+  const frame=c.getFrame(),scene=c.getScene(),detached=c.getScene(),query=[270,220,0];
+  detached.marks[0].coordinates[0]=0;assert.equal(c.getScene().marks[0].coordinates[0],200);
+  const hit=c.hitTest(...query),target=c.getHitTargetAt(0);
+  assert.equal(hit.source.datum.id,'a');assert.equal(hit.distance,0);assert.equal(c.getHitTargetCount(),2);
+  for(const [patch,matcher] of [
+   [{data:[{id:'a',value:1},{id:'b',value:-1}]},{name:'RangeError',message:/Radial value/}],
+   [{data:[{id:'a',value:1},{id:'a',value:2}]},{name:'TypeError',message:/Duplicate radial datum ID/}],
+   [{innerRadiusRatio:1},{name:'RangeError',message:/inner radius ratio/}],
+   [{startAngle:Infinity},{name:'RangeError',message:/Start angle/}],
+   [{kind:'pie',innerRadiusRatio:.2},{name:'TypeError',message:/Pie does not accept an inner radius/}]
+  ]){
+   assert.throws(()=>c.update({...initial,width:600,...patch}),matcher);
+   assert.equal(renders,1,'invalid candidate must not render');assert.equal(disposed,0);assert.deepEqual(updates,[]);
+   assert.equal(c.getFrame(),frame);assert.deepEqual(c.getScene(),scene);
+   assert.equal(c.getHitTargetCount(),2);assert.deepEqual(c.getHitTargetAt(0),target);assert.deepEqual(c.hitTest(...query),hit);
+  }
+  c.update({...initial,data:[{id:'c',value:2},{id:'d',value:2}]});
+  assert.equal(renders,2);assert.deepEqual(updates,[c.getFrame()]);assert.notEqual(c.getFrame(),frame);
+  assert.equal(c.hitTest(...query).source.datum.id,'c');assert.equal(c.getHitTargetAt(0).source.datum.value,2);
+  c.update({...initial,data:[]});assert.equal(renders,3);assert.equal(c.getScene().marks.length,0);assert.equal(c.getHitTargetCount(),0);assert.equal(c.hitTest(...query),undefined);
+ }finally{c.destroy();}
+ c.destroy();assert.equal(disposed,1);assert.throws(()=>c.getScene(),/destroyed/);
 });
 test('seeded extreme radial proportions never overflow and remain monotone',()=>{
  let seed=9421;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};

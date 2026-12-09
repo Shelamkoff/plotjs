@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"public-radial-invalid-render","path":"src/engine.ts","before":"        const candidate=owned.build(next,current);","after":"        let candidate:B;try{candidate=owned.build(next,current);}catch(error){if(current?.scene.coordinateSystem==='radial')owned.renderer.render(current.scene);throw error;}","tests":["radial.test.mjs"]},
+  {"id":"public-radial-value-error-kind","path":"src/radial.ts","before":"throw new RangeError('Radial value must be finite and nonnegative');","after":"throw new TypeError('Radial value must be finite and nonnegative');","tests":["radial.test.mjs"]},
   {"id":"stack-fifo-retained-y-scan","path":"src/stack-fifo.ts","before":"  let expired=0;","after":"  for(let i=0;i<overlap.count;i++)void data.yAt(i);\n  let expired=0;","tests":["stack-fifo.test.mjs"]},
   {"id":"ordered-warm-ordinal-alias","path":"src/ordered-stack.ts","before":"c.ids[c.row]=ordinal;c.row+=c.step;","after":"c.ids[c.row]=previousSources&&ordinal!==INDEPENDENT_X?0:ordinal;c.row+=c.step;","tests":["algorithm-oracles.test.mjs"]},
   {"id":"public-label-collision-ordinal","path":"src/scene.ts","before":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map(String);","after":"if(!spec.format && new Set(labels).size!==labels.length) labels=values.map((_,i)=>String(i));","tests":["core.test.mjs"]},
