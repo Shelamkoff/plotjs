@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"canvas-disk-reverse-block-order","path":"src/canvas-disk-path.ts","before":"for(const chunk of blocks.chunks)path.addPath(chunk.path);","after":"for(const chunk of [...blocks.chunks].reverse())path.addPath(chunk.path);","tests":["canvas-disk-path.test.mjs","retained-renderers.test.mjs"]},
+  {"id":"canvas-disk-drop-retained-boundary","path":"src/canvas-disk-path.ts","before":"if(old&&start+length<=overlap!.retained){","after":"if(old&&start+length<overlap!.retained){","tests":["canvas-disk-path.test.mjs"]},
+  {"id":"canvas-disk-reset-fifo-phase","path":"src/canvas-disk-path.ts","before":"const phase=old?(old.phase+overlap!.expired)%BLOCK:0,","after":"const phase=0,","tests":["canvas-disk-path.test.mjs","retained-renderers.test.mjs"]},
+  {"id":"canvas-disk-discard-complete-chunk","path":"src/canvas-disk-path.ts","before":"const found=old.chunks[index];if(found?.count===length)chunk=found;","after":"const found=old.chunks[index];if(found?.count===length&&Boolean(0))chunk=found;","tests":["canvas-disk-path.test.mjs","retained-renderers.test.mjs"]},
   {"id":"raster-prefix-ignore-image-dimensions","path":"src/canvas-raster-prefix.ts","before":"return image.width===width&&image.height===height&&","after":"return width>0&&height>0&&","tests":["canvas-raster-prefix.test.mjs"]},
   {"id":"raster-prefix-ignore-image-color-space","path":"src/canvas-raster-prefix.ts","before":"(image.colorSpace===undefined||image.colorSpace==='srgb')&&","after":"(image.colorSpace===undefined||typeof image.colorSpace==='string')&&","tests":["canvas-raster-prefix.test.mjs"]},
   {"id":"raster-prefix-ignore-clamped-storage","path":"src/canvas-raster-prefix.ts","before":"image.data instanceof Uint8ClampedArray&&","after":"image.data!==undefined&&","tests":["canvas-raster-prefix.test.mjs"]},

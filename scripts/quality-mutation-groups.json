@@ -108,6 +108,7 @@
   "svg-axes-key-ignore-original-accessible-name svg-axes-key-ignore-rotated-x svg-axes-key-ignore-rotated-y",
   "raster-admit-after-invalidation raster-certify-after-inspection-invalidation raster-retain-replaced-font-listeners raster-prefix-certify-interrupted-draw",
   "raster-prefix-ignore-image-dimensions raster-prefix-ignore-image-color-space raster-prefix-ignore-clamped-storage raster-prefix-ignore-image-length raster-prefix-capture-after-suffix raster-prefix-skip-last-suffix",
+  "canvas-disk-reverse-block-order canvas-disk-drop-retained-boundary canvas-disk-reset-fifo-phase canvas-disk-discard-complete-chunk",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",

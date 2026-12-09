@@ -593,3 +593,61 @@ test('Canvas growth never copies a completely culled predecessor when new disks 
   const fresh=canvasFixture();renderCanvas(fresh.canvas,buildScene(make()));assert.deepEqual(paintCalls(f.calls),paintCalls(fresh.calls));
  }finally{chart.destroy();}
 });
+
+
+test('Canvas FIFO chunk assembly failure leaves the committed model and native paths intact before a fresh retry',()=>{
+ const count=2304,ring=new RingBuffer(count);
+ const row=i=>({x:1+i%500,y:1+Math.floor(i/500)%250});
+ ring.appendMany(Array.from({length:count},(_,i)=>row(i)));
+ const spec=()=>({width:640,height:384,insets:{left:64,right:64,top:64,bottom:64},
+  xAxis:{domain:[0,512],viewport:[0,512]},yAxis:{domain:[0,256],viewport:[0,256]},
+  hitTesting:true,series:[{id:'p',kind:'scatter',data:ring.snapshot(),style:{radius:2,fill:'rgba(1,2,3,.4)'}}]});
+ const f=canvasFixture(),Constructor=f.canvas.ownerDocument.defaultView.Path2D,arc=Constructor.prototype.arc;
+ let arcs=0,adds=0,failAt=0,updates=0;
+ const failure=new Error('native addPath failed after appending a block');
+ Constructor.prototype.arc=function(...args){arcs++;arc.apply(this,args);};
+ Constructor.prototype.addPath=function(path){
+  this.commands.push(...path.commands);adds++;
+  if(adds===failAt)throw failure;
+ };
+ const chart=createCanvasChart(f.canvas,spec(),{cachePaths:true});
+ chart.on('update',()=>updates++);
+ const expected=start=>Array.from({length:count},(_,i)=>{
+  const {x,y}=row(start+i),px=64+x,py=320-y;
+  return [['moveTo',px+2,py],['arc',px,py,2,0,2*Math.PI]];
+ }).flat();
+ function verify(start){
+  const fills=f.calls.filter(c=>c[0]==='fill');
+  assert.equal(fills.length,1);assert.deepEqual(fills[0][1],expected(start));
+  assert.deepEqual(chart.getScene().plot,{x:64,y:64,width:512,height:256});
+  assert.equal(chart.getHitTargetCount(),count);
+  for(const i of [0,511,512,count-1]){
+   const point=chart.getHitTargetAt(i).source.point;
+   assert.deepEqual([point.x,point.y],[row(start+i).x,row(start+i).y]);
+  }
+ }
+ try{
+  verify(0);
+  ring.appendMany(Array.from({length:512},(_,i)=>row(count+i)));
+  arcs=adds=0;f.calls.length=0;chart.update(spec());
+  verify(512);assert.equal(arcs,count);assert.equal(adds,5);assert.equal(updates,1);
+  const old=chart.getFrame(),prior=f.built.map(path=>[path,structuredClone(path.commands)]);
+  ring.append(row(count+512));const next=spec();
+  arcs=adds=0;failAt=2;f.calls.length=0;
+  assert.throws(()=>chart.update(next),error=>error===failure);
+  assert.equal(adds,2);assert.equal(chart.getFrame(),old);assert.equal(updates,1);
+  assert.deepEqual([f.canvas.width,f.canvas.height],[640,384]);
+  assert.deepEqual(paintCalls(f.calls),[],'native path preparation must precede backing drawing');
+  assert.deepEqual([chart.getHitTargetAt(0).source.point.x,chart.getHitTargetAt(0).source.point.y],[row(512).x,row(512).y]);
+  for(const [path,saved] of prior)assert.deepEqual(path.commands,saved);
+  const rejected=f.built.at(-1),rejectedCommands=structuredClone(rejected.commands);
+  failAt=0;arcs=adds=0;f.calls.length=0;
+  chart.update(next);verify(513);
+  assert.equal(updates,2);assert.notEqual(chart.getFrame(),old);
+  // Only the two partial boundary chunks are newly traced. The
+  // three complete middle chunks still belong to the committed cache.
+  assert.equal(arcs,768);assert.equal(adds,5);
+  assert.notEqual(f.built.at(-1),rejected);assert.deepEqual(rejected.commands,rejectedCommands);
+  for(const [path,saved] of prior)assert.deepEqual(path.commands,saved);
+ }finally{chart.destroy();}
+});

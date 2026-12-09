@@ -61,3 +61,49 @@ test('disk chunks do not retain expired native paths after a full replacement or
  assert.ok(p.blocks.chunks.every(c=>!first.blocks.chunks.includes(c)));
  assert.deepEqual(p.path.commands,oracle(mark(type,1200,n)));
 });
+
+
+test('FIFO block boundaries preserve exact ordered disk commands and reuse only complete retained blocks',()=>{
+ // Explicit absolute row windows traverse growth, partial and exact
+ // 512-disk evictions, and multiple consecutive block boundaries.
+ const windows=[[0,2048],[0,2049],[1,2049],[511,2050],[512,2049],
+  [513,2051],[1024,2050],[1025,2049],[1537,2050],[2049,2049],
+  [2050,2053],[2561,2050],[3072,2052],[3585,2049]];
+ let checked=0,reused=0,rebuilt=0;
+ for(const type of ['dots','circles']){
+  let previous,priorStart=0,priorCount=0,priorRanges=new Map();
+  for(const [start,count] of windows){
+   const m=mark(type,start,count),expected=oracle(m);
+   const overlap=previous?{expired:start-priorStart,retained:priorStart+priorCount-start}:undefined;
+   const before=previous?.blocks.chunks.map(chunk=>[chunk,structuredClone(chunk.path.commands)])??[];
+   const next=prepareDiskPath(TestPath,m,previous?.blocks,overlap);
+   assert.ok(next,JSON.stringify({type,start,count}));
+   assert.deepEqual(next.path.commands,expected);
+   assert.deepEqual(assembleDiskPath(TestPath,next.blocks).commands,expected);
+   const ranges=new Map();
+   // Enumerate the absolute row ids by their global block membership
+   // independently of the helper's phase, offset and index arithmetic.
+   const groups=[];
+   for(let id=start;id<start+count;id++){
+    const block=Math.floor(id/512),last=groups.at(-1);
+    if(last?.block===block)last.ids.push(id);else groups.push({block,ids:[id]});
+   }
+   assert.equal(next.blocks.chunks.length,groups.length);
+   for(const [i,{ids}] of groups.entries()){
+    const chunk=next.blocks.chunks[i],first=ids[0],end=ids.at(-1)+1,key=first+':'+end;
+    assert.equal(chunk.count,ids.length);
+    assert.deepEqual(chunk.path.commands,expected.slice(2*(first-start),2*(end-start)));
+    if(priorRanges.has(key)){
+     assert.equal(chunk,priorRanges.get(key),'complete retained chunk must be reused');reused++;
+    }else{
+     assert.ok(!before.some(([prior])=>prior===chunk),'partial or new block cannot reuse an old native path');rebuilt++;
+    }
+    ranges.set(key,chunk);
+   }
+   for(const [chunk,saved] of before)assert.deepEqual(chunk.path.commands,saved,'prior chunk changed');
+   assert.ok(Object.isFrozen(next.blocks)&&Object.isFrozen(next.blocks.chunks));
+   previous=next;priorStart=start;priorCount=count;priorRanges=ranges;checked++;
+  }
+ }
+ assert.equal(checked,28);assert.ok(reused>0&&rebuilt>0);
+});
