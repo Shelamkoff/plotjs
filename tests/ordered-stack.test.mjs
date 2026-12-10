@@ -77,9 +77,14 @@ test('touching intervals and repeated source identities are shared, including si
  const r=instrument(()=>plan(input));assert.equal(r.numericGets,0);parity(input,r.value);
 });
 test('independent endpoints normalize both zeros and preserve every finite binary64 value',()=>{
- const out=new Float64Array(2),totals=new StackTotals(),expected=new Float64Array(2);
+ const out=Float64Array.of(17,19,23,29),totals=new StackTotals(),scalar=new Float64Array(2);
  for(const v of [-0,0,Number.MIN_VALUE,-Number.MIN_VALUE,Number.MAX_VALUE,-Number.MAX_VALUE,2**53,-(2**53)]){
-  writeIndependent(v,out,0);totals.clear();totals.append(1,v,expected,0);assert.deepEqual(out,expected);
+  // The initial endpoint is positive zero, regardless of input sign.
+  // The final endpoint is the original value except for normalized -0.
+  const expected=Float64Array.of(0,Object.is(v,-0)?0:v);
+  writeIndependent(v,out,1);
+  assert.deepEqual(out,Float64Array.of(17,...expected,29));
+  totals.clear();totals.append(1,v,scalar,0);assert.deepEqual(scalar,expected);
  }
 });
 test('small sparse mutable unordered duplicate and excessive group counts retain ordinary path',()=>{
@@ -113,4 +118,39 @@ test('ordered shifted and disjoint scenes match uncached mutable row geometry an
  const chart=createChartEngine(cfg,{render(){},destroy(){}});assert.deepEqual(chart.getScene(),buildScene(rowSpec(cfg)));
  const p=chart.getFrame().plot,q=[p.x+p.width*.42,p.y+p.height*.5,100];
  assert.deepEqual(chart.hitTest(...q),createHitIndex(buildScene(rowSpec(cfg))).hitTest(...q));chart.destroy();
+});
+
+test('ordered shared and independent categories accumulate exact signed integer endpoints without a legacy arithmetic oracle',()=>{
+ const length=16384;
+ const inputs=[i=>i-8192,i=>length-1-i,i=>i+8192].map((xAt,j)=>Array.from({length},(_,i)=>({
+  x:xAt(i),y:(i+j)%17===0?null:(i+j)%5===0?-0:((i+j)%2===0?1:-1)*(1+(i+2*j)%7)
+ })));
+ const input=inputs.map((data,j)=>series(String(j),columns(data)));
+ const ordered=orderedStack(input);
+ assert.ok(ordered);assert.equal(ordered.shared,16384);
+ verifyOrdinals(input,ordered);
+ const measured=instrument(()=>plan(input));
+ assert.equal(measured.generic,0);assert.ok(measured.aligned>0);assert.equal(measured.numericGets,0);
+ const scalar=plan(inputs.map((data,j)=>series(String(j),data)));
+ const totals=new Map();
+ let low=0,high=0;
+ for(const [j,data] of inputs.entries()){
+  const endpoints=[],triples=[];
+  for(const {x,y} of data){
+   if(y===null)continue;
+   let lanes=totals.get(x);
+   if(!lanes){lanes=[0n,0n];totals.set(x,lanes);}
+   const lane=y<0?1:0,from=lanes[lane],to=from+BigInt(y);
+   lanes[lane]=to;
+   // Small integer sums are exactly representable. Independent BigInt
+   // arithmetic proves the endpoints without reproducing Kahan's state.
+   endpoints.push(Number(from),Number(to));
+   triples.push(x,Number(from),Number(to));
+   low=Math.min(low,Number(from),Number(to));high=Math.max(high,Number(from),Number(to));
+  }
+  assert.deepEqual(measured.value.bars.get(String(j)).endpoints,Float64Array.from(endpoints));
+  assert.deepEqual(scalar.bars.get(String(j)).segments,Float64Array.from(triples));
+ }
+ assert.deepEqual(measured.value.yValues,new Map([['primary',[low,high]]]));
+ assert.deepEqual(scalar.yValues,new Map([['primary',[low,high]]]));
 });

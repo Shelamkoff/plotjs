@@ -132,3 +132,44 @@ test('stack rebuilds remain transactional across FIFO sources, visibility, reord
  }
  chart.destroy();
 });
+
+test('compensated positive and negative lanes preserve exact binary64 witnesses across scratch pages and reset',()=>{
+ const H=2**53,keys=[0,15,16,1023,1024,1025];
+ for(const aligned of [false,true]){
+  const totals=new StackTotals(aligned),out=Float64Array.of(17,19,23,29);
+  function append(key,value,expected){
+   totals.append(aligned?undefined:key,value,out,1,aligned?key:undefined);
+   assert.deepEqual(out,Float64Array.of(17,...expected,29),JSON.stringify({aligned,key,value}));
+  }
+  // Fill generic keys in sequential order, so selected categories
+  // exercise both initial growth and the 1024-row page boundary.
+  for(let key=0;key<=1025;key++){
+   const value=keys.includes(key)?H:1;
+   append(key,value,[0,value]);
+  }
+  for(const key of keys){
+   // H+1 is the round-to-even tie; the second 1 must recover it.
+   // A negative lane and a signed zero cannot consume its correction.
+   append(key,1,[H,H]);
+   append(key,-H,[0,-H]);
+   append(key,-1,[-H,-H]);
+   append(key,-0,[H,H]);
+   append(key,1,[H,H+2]);
+   append(key,-1,[-H,-(H+2)]);
+  }
+  for(const key of keys)append(key,0,[H+2,H+2]);
+  const overflowKey=1026;
+  append(overflowKey,Number.MAX_VALUE,[0,Number.MAX_VALUE]);
+  const saved=out.slice();
+  assert.throws(()=>totals.append(aligned?undefined:overflowKey,Number.MAX_VALUE,out,1,aligned?overflowKey:undefined),
+   {name:'RangeError',message:'Stack total must be finite (overflow)'});
+  assert.deepEqual(out,saved,'overflow must not publish a partial endpoint pair');
+  append(overflowKey,0,[Number.MAX_VALUE,Number.MAX_VALUE]);
+  totals.clear();
+  for(const key of keys){
+   append(key,-Number.MIN_VALUE,[0,-Number.MIN_VALUE]);
+   append(key,-0,[0,0]);
+   append(key,Number.MIN_VALUE,[0,Number.MIN_VALUE]);
+  }
+ }
+});

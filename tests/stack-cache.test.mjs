@@ -123,3 +123,29 @@ test('seeded stack cache transitions match uncached mutable-row geometry and hit
  }
  chart.destroy();
 });
+
+test('cached stack prefix changes preserve literal independent signed endpoints without recomputing unaffected stacks',()=>{
+ const points=ys=>columns(ys.map((y,x)=>({x,y})));
+ const a=series('a',points([2,-3,0,null])),
+  b=series('b',points([4,-5,-2,7])),
+  c=series('c',points([-6,2,-0,-4])),
+  d=series('d',points([1,-1]),{stack:'other'});
+ const input=[a,b,c,d],first=plan(input,new Map());
+ function verify(p,expected,extent){
+  for(const [id,values] of Object.entries(expected))assert.deepEqual(p.bars.get(id).endpoints,Float64Array.from(values),id);
+  assert.deepEqual(p.yValues,new Map([['primary',extent]]));
+ }
+ const initial={a:[0,2,0,-3,0,0],b:[2,6,-3,-8,0,-2,0,7],c:[0,-6,0,2,0,0,0,-4],d:[0,1,0,-1]};
+ verify(first,initial,[-8,7]);
+ const changed={...b,data:points([-4,5,0,7])},next=plan([a,changed,c,d],first.stacks);
+ const updated={...initial,b:[0,-4,0,5,0,0,0,7],c:[-4,-10,5,7,0,0,0,-4]};
+ verify(next,updated,[-10,7]);
+ assert.equal(next.bars.get('a').endpoints,first.bars.get('a').endpoints);
+ assert.equal(next.bars.get('d').endpoints,first.bars.get('d').endpoints);
+ assert.notEqual(next.bars.get('c').endpoints,first.bars.get('c').endpoints);
+ const reordered=plan([a,c,changed,d],next.stacks);
+ verify(reordered,{...initial,b:[-6,-10,2,7,0,0,0,7]},[-10,7]);
+ assert.equal(reordered.bars.get('a').endpoints,first.bars.get('a').endpoints);
+ assert.equal(reordered.bars.get('d').endpoints,first.bars.get('d').endpoints);
+ verify(next,updated,[-10,7]);verify(first,initial,[-8,7]);
+});

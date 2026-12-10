@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stack-negative-start-signed-zero","path":"src/stack-totals.ts","before":"out[offset]=negative?(previous===0?0:-previous):previous;","after":"out[offset]=negative?-previous:previous;","tests":["stacked-columns.test.mjs"]},
+  {"id":"stack-clear-retains-numeric-pages","path":"src/stack-totals.ts","before":"this.#indices?.clear();this.#pages.length=0;","after":"this.#indices?.clear();","tests":["stacked-columns.test.mjs"]},
   {"id":"bubble-cache-invalid-prefix-precedence","path":"src/series.ts","before":"if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');\n    if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');","after":"if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');\n    if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');","tests":["bubble-cache.test.mjs"]},
   {"id":"geometry-key-ignore-radius","path":"src/geometry-cache.ts","before":"style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,","after":"style.stroke,style.fill,style.lineWidth,undefined,style.barWidth,","tests":["geometry-cache.test.mjs"]},
   {"id":"geometry-key-ignore-picking-mode","path":"src/geometry-cache.ts","before":"horizontal,hitTesting,bubbleDomain,composedOffset,stackLineage","after":"horizontal,undefined,bubbleDomain,composedOffset,stackLineage","tests":["geometry-cache.test.mjs"]},
