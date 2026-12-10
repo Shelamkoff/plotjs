@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"column-summary-ignore-missing-x","path":"src/data.ts","before":"x.add(xv);","after":"if(yv!==null)x.add(xv);","tests":["columnar-cache.test.mjs"]},
+  {"id":"column-summary-equal-x-descending","path":"src/data.ts","before":"else if(xv<previous)ascending=false;","after":"else if(xv<=previous)ascending=false;","tests":["columnar-cache.test.mjs"]},
+  {"id":"column-summary-run-limit-early","path":"src/data.ts","before":"if(runs.length===runLimit)runs=undefined;","after":"if(runs.length===runLimit-1)runs=undefined;","tests":["columnar-cache.test.mjs"]},
   {"id":"radial-point-wrong-center-axis","path":"src/radial-angle.ts","before":"return [cx+radius*u,cy+radius*v];","after":"return [cy+radius*u,cx+radius*v];","tests":["radial-angle.test.mjs"]},
   {"id":"radial-center-wrong-paint-order","path":"src/hit.ts","before":"if(dx===0&&dy===0)return last.innerRadius<=tolerance?result(n-1,last.innerRadius):undefined;","after":"if(dx===0&&dy===0)return last.innerRadius<=tolerance?result(0,last.innerRadius):undefined;","tests":["radial-nearest.test.mjs","radial-index.test.mjs"]},
   {"id":"sector-edge-outer-endpoint-clamp","path":"src/affine-fallback.ts","before":"else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=hi;","after":"else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=lo;","tests":["sector-hit-precision.test.mjs"]},

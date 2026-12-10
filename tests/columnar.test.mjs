@@ -98,3 +98,23 @@ test('ordinary column constructors and arbitrary circular copies cannot opt out 
  assert.deepEqual([...copyColumnarWindow(source,1,1)],[{x:-0,y:null}]);
  assert.throws(()=>copyColumnarWindow(source,1,2,summary),RangeError);
 });
+
+test('columnar copies precisely the supplied offset views and remains usable after caller buffers are detached',()=>{
+ const storage=Float64Array.of(91,-0,2,3,92,93,NaN,-0,Number.MIN_VALUE,94,95,NaN,Number.MAX_VALUE,-0,96);
+ const x=storage.subarray(1,4),y=storage.subarray(6,9),size=storage.subarray(11,14);
+ const expected=[{x:-0,y:null},{x:2,y:-0,size:Number.MAX_VALUE},{x:3,y:Number.MIN_VALUE,size:-0}];
+ const data=new ColumnarData({x,y,size});
+ assert.deepEqual([...data],expected);
+ storage.fill(7);
+ assert.deepEqual([...data],expected);
+ structuredClone(storage.buffer,{transfer:[storage.buffer]});
+ assert.equal(storage.byteLength,0);
+ assert.deepEqual([...data],expected);
+ for(const [i,p] of expected.entries()){
+  assert.equal(data.xAt(i),p.x);assert.equal(data.yAt(i),p.y);assert.equal(data.sizeAt(i),p.size);
+  const first=data.at(i),second=data.at(i);
+  assert.notEqual(first,second);
+  first.x=123;first.y=456;first.size=789;
+  assert.deepEqual(second,p);assert.deepEqual(data.at(i),p);
+ }
+});

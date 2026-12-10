@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,buildScene,createChartEngine} from '../dist/index.js';
+import {columnarSummary,countColumnarVisibleRange,visitRuns} from '../dist/data.js';
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
 const spec=(data,kind='line',extra={})=>({width:500,height:300,hitTesting:true,series:[{id:'a',kind,data,...(['line','area','step-line'].includes(kind)?{viewportCulling:true}:{})}],...extra});
 function equivalent(a,b){
@@ -78,5 +79,42 @@ test('column cache leaves full-data sampling and unsampled geometry unchanged',(
    const s={...series,...(sampling?{sampling}:{})};const opts={width:400,height:300,hitTesting:true};
    const a=buildScene({...opts,series:[s]});const b={...opts,series:[{...s,data}]};equivalent(buildScene(b),a);equivalent(buildScene(b),a);
   }
+ }
+});
+
+test('immutable column summaries preserve missing-row X extrema, first zero signs and exact run boundaries',()=>{
+ const input=[{x:0,y:-0},{x:-0,y:0},{x:2,y:-0},{x:-10.5,y:null},
+  {x:9,y:2},{x:8,y:4},{x:100.25,y:null},{x:4,y:3}];
+ const data=columns(input),wanted={
+  x:{bounds:[-10.5,100.25],integral:false,negativeZero:true,positiveZero:true},
+  y:{bounds:[-0,4],integral:true,negativeZero:true,positiveZero:true},
+  runs:[{start:0,end:3,ascending:true},{start:4,end:6,ascending:false},{start:7,end:8,ascending:true}],visibleCount:6
+ };
+ const summary=columnarSummary(data);
+ assert.deepEqual(summary,wanted);
+ assert.equal(columnarSummary(data),summary);
+ for(const obj of [summary,summary.x,summary.y,summary.x.bounds,summary.y.bounds,summary.runs,...summary.runs])assert.ok(Object.isFrozen(obj));
+ const observed=[];visitRuns(data,false,(start,end,ascending)=>observed.push({start,end,ascending}));
+ assert.deepEqual(observed,wanted.runs);
+ for(let start=0;start<=input.length;start++)for(let end=start;end<=input.length;end++)
+  assert.equal(countColumnarVisibleRange(data,start,end),input.slice(start,end).filter(p=>p.y!==null).length);
+ const empty=columns([]);
+ assert.deepEqual(columnarSummary(empty),{x:undefined,y:undefined,runs:[],visibleCount:0});
+ const missing=columns([{x:-0,y:null},{x:0,y:null}]);
+ assert.deepEqual(columnarSummary(missing),{x:{bounds:[-0,-0],integral:true,negativeZero:true,positiveZero:true},y:undefined,runs:[],visibleCount:0});
+});
+test('bounded ordinary column run cache retains exactly 16384 runs and discards only metadata beyond that boundary',()=>{
+ for(const count of [16383,16384,16385]){
+  const input=Array.from({length:2*count},(_,i)=>({x:i,y:i%2===0?1:null})),data=columns(input);
+  const wanted=Array.from({length:count},(_,i)=>[2*i,2*i+1]);
+  const summary=columnarSummary(data);
+  assert.equal(summary.visibleCount,count);
+  assert.deepEqual(summary.x,{bounds:[0,2*count-1],integral:true,negativeZero:false,positiveZero:true});
+  assert.deepEqual(summary.y,{bounds:[1,1],integral:true,negativeZero:false,positiveZero:false});
+  assert.deepEqual(summary.runs,count<=16384?wanted.map(([start,end])=>({start,end,ascending:true})):undefined);
+  const actual=[];visitRuns(data,false,(start,end)=>actual.push([start,end]));
+  assert.deepEqual(actual,wanted);
+  for(const [start,end] of [[0,1],[1,2],[1,5],[2*count-3,2*count],[0,2*count]])
+   assert.equal(countColumnarVisibleRange(data,start,end),input.slice(start,end).filter(p=>p.y!==null).length);
  }
 });

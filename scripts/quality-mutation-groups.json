@@ -174,5 +174,6 @@
   "time-ticks-double-rounding viewport-time-double-rounding",
   "sector-edge-outer-endpoint-clamp sector-center-hole-distance",
   "radial-center-wrong-paint-order",
-  "radial-point-wrong-center-axis"
+  "radial-point-wrong-center-axis",
+  "column-summary-ignore-missing-x column-summary-equal-x-descending column-summary-run-limit-early"
 ]

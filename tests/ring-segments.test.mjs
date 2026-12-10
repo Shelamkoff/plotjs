@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,buildScene,createChartEngine,createHitIndex,appendSeriesData} from '../dist/index.js';
-import {columnarSummary,visitSegmentedRows,visitSegmentedXRows,countNonNull} from '../dist/data.js';
+import {columnarSummary,visitSegmentedRows,visitSegmentedXRows,visitSegmentedRowIndices,countNonNull,countColumnarVisibleRange} from '../dist/data.js';
 import {columnarBubbleSizes,columnarBubbleVisibility} from '../dist/bubble-size.js';
 import {snapshotOverlap} from '../dist/ring-buffer.js';
 import {visitSegmentedVisible,visitSegmentedX} from '../dist/ring-segments.js';
@@ -22,9 +22,11 @@ function equal(a,b){
 test('segmented snapshots preserve exact FIFO rows, summaries, independence and provenance across boundaries',()=>{
  for(const capacity of [1,17,1023,1024,1025,2049,4099,65537]){
   const a=segmented(capacity),b=new RingBuffer(capacity),saved=[];
-  let offset=0;
+  let offset=0,model=[];
   for(const n of [0,1,Math.floor(capacity/2),capacity+7,1,31,1024,capacity+1,0,3]){
+   const oldEnd=offset,oldLength=model.length;
    const batch=Array.from({length:n},(_,i)=>row(offset+i));offset+=n;
+   model=model.concat(batch).slice(-capacity);
    const oldA=a.snapshot(),oldB=b.snapshot();
    const input=n%2?columns(batch):batch;
    a.appendMany(input);b.appendMany(input);
@@ -32,15 +34,32 @@ test('segmented snapshots preserve exact FIFO rows, summaries, independence and 
    assert.ok(p instanceof ColumnarData&&Object.isFrozen(p));
    assert.equal(a.snapshot(),p);
    equal(p,q);
-   assert.deepEqual(snapshotOverlap(oldA,p),snapshotOverlap(oldB,q));
-   if(saved.length<3||n===1024)saved.push([p,q]);
+   // Independent insertion-order model, not another implementation of
+   // RingBuffer or values read back from either snapshot.
+   assert.deepEqual([...p],model);
+   assert.deepEqual([...q],model);
+   assert.equal(a.length,model.length);assert.equal(b.length,model.length);
+   const start=offset-model.length,retained=oldEnd-start;
+   const overlap=n>0&&retained>0?{offset:oldLength-retained,count:retained}:undefined;
+   assert.deepEqual(snapshotOverlap(oldA,p),overlap);
+   assert.deepEqual(snapshotOverlap(oldB,q),overlap);
+   assert.equal(snapshotOverlap(p,oldA),undefined);
+   assert.equal(snapshotOverlap(oldA,q),undefined);
+   if(saved.length<3||n===1024)saved.push([p,q,model]);
    for(const i of [-1,1.5,NaN,Infinity,'0',p.length,2**32])for(const method of ['at','xAt','yAt','sizeAt'])assert.equal(p[method](i),undefined);
    assert.deepEqual(p.at(0),q.at(0));
   }
+  const beforeClear=a.snapshot(),beforeClearB=b.snapshot();
   a.clear();b.clear();equal(a.snapshot(),b.snapshot());
-  a.append({x:Number.MIN_VALUE,y:-0,size:Number.MAX_VALUE});b.append({x:Number.MIN_VALUE,y:-0,size:Number.MAX_VALUE});
+  assert.deepEqual([...a.snapshot()],[]);assert.deepEqual([...b.snapshot()],[]);
+  assert.equal(snapshotOverlap(beforeClear,a.snapshot()),undefined);
+  assert.equal(snapshotOverlap(beforeClearB,b.snapshot()),undefined);
+  const point={x:Number.MIN_VALUE,y:-0,size:Number.MAX_VALUE};
+  a.append(point);b.append(point);
   equal(a.snapshot(),b.snapshot());
-  for(const [p,q] of saved)equal(p,q);
+  assert.deepEqual([...a.snapshot()],[point]);assert.deepEqual([...b.snapshot()],[point]);
+  assert.equal(snapshotOverlap(beforeClear,a.snapshot()),undefined);
+  for(const [p,q,expected] of saved){equal(p,q);assert.deepEqual([...p],expected);assert.deepEqual([...q],expected);}
  }
  assert.throws(()=>new RingBuffer(4,{snapshotStorage:'unknown'}),/snapshotStorage/);
 });
@@ -127,9 +146,13 @@ test('segmented chart scenes, streaming geometry and exact hits match contiguous
 });
 test('segmented invalid batches retain the previous snapshot and cached blocks',()=>{
  const b=segmented(2049);b.appendMany(columns(Array.from({length:2049},(_,i)=>row(i))));
- const before=b.snapshot(),saved=[...before];
- for(const input of [[{x:NaN,y:0},row(7)],[row(8),{get x(){b.clear();return 1;},y:1}]]){
-  assert.throws(()=>b.appendMany(input));
+ const before=b.snapshot(),saved=Array.from({length:2049},(_,i)=>row(i));
+ assert.deepEqual([...before],saved);
+ for(const [input,error] of [
+  [[{x:NaN,y:0},row(7)],RangeError],
+  [[row(8),{get x(){b.clear();return 1;},y:1}],Error]
+ ]){
+  assert.throws(()=>b.appendMany(input),error);
   assert.equal(b.snapshot(),before);assert.deepEqual([...before],saved);
  }
  b.append(row(2050));assert.deepEqual([...b.snapshot()],saved.slice(1).concat(row(2050)));
@@ -139,7 +162,8 @@ test('block visitor preserves half-open intervals, wrap order, missing values an
  const n=2051,b=segmented(n);
  b.appendMany(columns(Array.from({length:n},(_,i)=>row(i))));
  b.appendMany(columns(Array.from({length:1009},(_,i)=>row(n+i))));
- const data=b.snapshot(),oracle=[...data];
+ const data=b.snapshot(),oracle=Array.from({length:n},(_,i)=>row(1009+i));
+ assert.deepEqual([...data],oracle);
  for(const [start,end] of [[0,0],[0,n],[0,31],[0,16],[15,1040],[1038,1045],[1040,n],[n-5,n],[n,n]]){
   const expected=oracle.slice(start,end).map((r,i)=>[i+start,r]).filter(([,r])=>r.y!==null).map(([i,r])=>[i,r.x,r.y,r.size??NaN]);
   const actual=[];
@@ -148,8 +172,24 @@ test('block visitor preserves half-open intervals, wrap order, missing values an
   const stopped=[];
   visitSegmentedRows(data,start,end,(...args)=>{stopped.push(args);return stopped.length<3;});
   assert.deepEqual(stopped,expected.slice(0,3));
+  const indices=[],prefix=[];
+  assert.equal(visitSegmentedRowIndices(data,start,end,i=>{indices.push(i);}),true);
+  assert.deepEqual(indices,expected.map(t=>t[0]));
+  assert.equal(countColumnarVisibleRange(data,start,end),expected.length);
+  assert.equal(visitSegmentedRowIndices(data,start,end,i=>{prefix.push(i);return prefix.length<3;}),true);
+  assert.deepEqual(prefix,expected.slice(0,3).map(t=>t[0]));
+  const failure=Error('visitor rejected'),calls=[];
+  if(expected.length){
+   assert.throws(()=>visitSegmentedRows(data,start,end,i=>{calls.push(i);throw failure;}),e=>e===failure);
+   assert.deepEqual(calls,[expected[0][0]]);
+   assert.equal(countColumnarVisibleRange(data,start,end),expected.length);
+  }
  }
- for(const [start,end] of [[-1,2],[0,n+1],[2,1],[0.5,2],[0,NaN]])assert.throws(()=>visitSegmentedRows(data,start,end,()=>{}),RangeError);
+ for(const [start,end] of [[-1,2],[0,n+1],[2,1],[0.5,2],[0,NaN]]){
+  assert.throws(()=>visitSegmentedRows(data,start,end,()=>{}),{name:'RangeError',message:'Invalid segmented row interval'});
+  assert.throws(()=>visitSegmentedRowIndices(data,start,end,()=>{}),{name:'RangeError',message:'Invalid segmented index interval'});
+  assert.throws(()=>countColumnarVisibleRange(data,start,end),{name:'RangeError',message:'Invalid visible count interval'});
+ }
  assert.equal(visitSegmentedRows(columns(oracle),0,n,()=>{throw Error('contiguous visitor invoked');}),false);
  const fake=Object.create(ColumnarData.prototype);
  assert.equal(visitSegmentedRows(fake,0,0,()=>{}),false);
@@ -222,7 +262,8 @@ test('segmented traversal fails rather than looping on an impossible block exten
 test('complete segmented row reads use one private lookup and return independent records',()=>{
  const b=segmented(2051);
  b.appendMany(columns(Array.from({length:3100},(_,i)=>row(i))));
- const source=b.snapshot(),oracle=[...source];
+ const source=b.snapshot(),oracle=Array.from({length:2051},(_,i)=>row(1049+i));
+ assert.deepEqual([...source],oracle);
  const original={};
  try{
   for(const name of ['xAt','yAt','sizeAt']){
@@ -239,7 +280,8 @@ test('complete segmented row reads use one private lookup and return independent
 test('all-X segmented traversal includes missing rows and validates intervals',()=>{
  const b=segmented(2051);
  b.appendMany(columns(Array.from({length:3100},(_,i)=>row(i))));
- const data=b.snapshot(),oracle=[...data];
+ const data=b.snapshot(),oracle=Array.from({length:2051},(_,i)=>row(1049+i));
+ assert.deepEqual([...data],oracle);
  for(const [from,to] of [[0,0],[0,2051],[0,31],[1000,1040],[2045,2051],[2051,2051]]){
   const actual=[];
   assert.equal(visitSegmentedXRows(data,from,to,(...args)=>{actual.push(args);}),true);
