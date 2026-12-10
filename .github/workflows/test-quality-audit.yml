@@ -26,6 +26,7 @@ on:
       - 'tests/renderer-transition-witness.test.mjs'
       - 'tests/hit-partition-boundary-witness.test.mjs'
       - 'tests/grid-ordinal-boundary-witness.test.mjs'
+      - 'tests/grid-overlap-scan.test.mjs'
       - 'tests/dense-refinement-witness.test.mjs'
       - 'tests/radial-search-contract-witness.test.mjs'
       - 'tests/bubble-normalization-witness.test.mjs'
@@ -170,6 +171,10 @@ jobs:
           - 'viewport-time-round-virtual-zoom-anchor viewport-category-round-endpoints viewport-log-pan-affine-residual viewport-pinch-clamp-exterior-target'
           - 'scale-affine-tie-rounds-up scale-affine-loses-binade-precision'
           - 'log-ticks-lower-ordinal log-ticks-upper-ordinal log-ticks-retain-duplicate'
+          - 'overlap-scan-admission overlap-scan-refined overlap-scan-center'
+          - 'overlap-scan-lazy-stamp overlap-scan-clipping'
+          - 'overlap-zero-latest-packed overlap-zero-latest-stream overlap-zero-packed'
+          - 'overlap-zero-stream overlap-probe-reuse-packed overlap-probe-reuse-stream'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -11,6 +11,13 @@ const disk=i=>i%19===0?{kind:'point',x:-1000,y:-1000}:{kind:'circle',x:200+(i%99
 function rangeOf(count,offset=0,make=disk){
  return arrayHits(Array.from({length:count},(_,i)=>target(make(i+offset),i,offset)));
 }
+// The closest radius-seven disk to (190,190) is absolute row 6:
+// both coordinates are minimal among eligible radius-seven disks.
+// A forward enumeration of the fixture independently confirms this winner.
+function wideWinner(offset=0){
+ const geometry={kind:'circle',x:200.00006,y:200.00006,radius:7};
+ return {...target(geometry,6-offset,offset),distance:Math.hypot(190-geometry.x,190-geometry.y)-7};
+}
 function observeQuery(index,query,reads){
  const Original=globalThis.Uint32Array,add=Set.prototype.add;
  let stamps=0,sets=0,result;
@@ -27,12 +34,20 @@ test('overlap cost estimate counts only remaining unrefined cells and respects t
  const sizeAt=id=>{reads++;return sizes[id];};
  assert.equal(preferDirectScan(length,n,0,1,0,1,0,sizeAt),true);
  assert.equal(reads,3);
+ sizes[3]=length-1;reads=0;
+ assert.equal(preferDirectScan(length,n,0,1,0,1,0,sizeAt),false,'one membership below threshold');
+ assert.equal(reads,3);
+ sizes[3]=length+1;reads=0;
+ assert.equal(preferDirectScan(length,n,0,1,0,1,0,sizeAt),true,'one membership above threshold');
+ assert.equal(reads,3);
+ sizes[3]=length;
  assert.equal(preferDirectScan(length,n,0,1,0,1,0,sizeAt,id=>id===3),false);
  assert.equal(preferDirectScan(length,n,0,1,0,0,0,sizeAt),false);
  assert.equal(preferDirectScan(length,n,0,1,0,1,0,id=>id===0?length*10:1),false);
 });
 test('wide replicated grids choose one reverse scan without query deduplication allocations',()=>{
- const count=16384,raw=rangeOf(count),source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)}),expected=indexTargets(raw,plot,0).hitTest(...q);
+ const count=16384,raw=rangeOf(count),source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)}),expected=wideWinner();
+ assert.deepEqual(indexTargets(raw,plot,0).hitTest(...q),expected);
  const order=Array.from({length:count},(_,i)=>count-1-i);
  for(const mode of ['ordinary','stream']){
   const reads=[],range={...raw,geometryAt(i){reads.push(i);return raw.geometryAt(i);}};
@@ -49,7 +64,9 @@ test('wide replicated grids choose one reverse scan without query deduplication 
   const miss=observeQuery(index,[190,190,.25],reads);
   assert.equal(miss.result,undefined);assert.equal(miss.reads.length,0);
   const local=observeQuery(index,[200,200,M],reads);
-  assert.deepEqual(local.result,indexTargets(raw,plot,0).hitTest(200,200,M));
+  const last={...target({kind:'circle',x:200.00431,y:200.00527,radius:4},16383),distance:0};
+  assert.deepEqual(local.result,last);
+  assert.deepEqual(indexTargets(raw,plot,0).hitTest(200,200,M),last);
   assert.ok(local.reads.length<10);
  }
 });
@@ -58,7 +75,9 @@ test('high replication does not disable long duplicate-run skipping',()=>{
  for(const mode of ['ordinary','stream']){
   let reads=0;const range={...raw,geometryAt(i){reads++;return raw.geometryAt(i);}};
   const index=mode==='ordinary'?indexTargets(range,plot):indexStream('scatter',source,range,plot).index;
-  reads=0;assert.deepEqual(index.hitTest(...q),indexTargets(raw,plot,0).hitTest(...q));
+  const expected={...target(g,count-1),distance:Math.hypot(10,10)-6};
+  reads=0;assert.deepEqual(index.hitTest(...q),expected);
+  assert.deepEqual(indexTargets(raw,plot,0).hitTest(...q),expected);
   assert.ok(reads<=2,'equal geometry must keep its indexed run');
  }
 });
@@ -67,13 +86,14 @@ test('direct fallback excludes clipped later targets, preserves spill incumbents
  const raw=rangeOf(count,0,make),source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)}),scan=indexTargets(raw,plot,0);
  // Test clipping independently of the scalar oracle. The outside
  // point is closer than every admitted target but may never win.
- const expected=scan.hitTest(0,0,M);
- assert.equal(expected.source.pointIndex,count-2);
+ const spill=target({kind:'circle',x:200,y:200,radius:100},count-2);
+ const positive={...spill,distance:Math.hypot(200,200)-100},zero={...spill,distance:0};
  const stream=indexStream('scatter',source,raw,plot);
  assert.ok(stream.stream.spill.length>0);
- for(const index of [indexTargets(raw,plot),stream.index]){
-  for(const query of [[0,0,M],[190,190,M],[200,200,0],[0,0,.01],[190,190,20],[256,256,M]])assert.deepEqual(index.hitTest(...query),scan.hitTest(...query));
-  assert.equal(index.hitTest(0,0,.01),undefined);
+ const queries=[[[0,0,M],positive],[[190,190,M],zero],[[200,200,0],zero],
+  [[0,0,.01],undefined],[[190,190,20],zero],[[256,256,M],zero]];
+ for(const index of [scan,indexTargets(raw,plot),stream.index]){
+  for(const [query,expected] of queries)assert.deepEqual(index.hitTest(...query),expected);
  }
  const tieItems=[target({kind:'point',x:1,y:0},0),target({kind:'point',x:0,y:1},1),target({kind:'point',x:-.1,y:0},2)];
  assert.equal(indexTargets(arrayHits(tieItems),plot,0).hitTest(0,0,1).source.pointIndex,1);
@@ -82,13 +102,15 @@ test('replicated FIFO fallback uses current logical rows and leaves earlier indi
  const count=16384,ring=new RingBuffer(count);
  ring.appendMany(Array.from({length:count},(_,i)=>({x:i,y:0})));
  const raw=rangeOf(count),old=indexStream('scatter',ring.snapshot(),raw,plot);
- const previous=indexTargets(raw,plot,0).hitTest(...q);
+ const previous=wideWinner();
+ assert.deepEqual(indexTargets(raw,plot,0).hitTest(...q),previous);
  assert.deepEqual(old.index.hitTest(...q),previous);
  ring.append({x:count,y:0});
  const nextRange=rangeOf(count,1),reads=[],range={...nextRange,geometryAt(i){reads.push(i);return nextRange.geometryAt(i);}};
  const next=indexStream('scatter',ring.snapshot(),range,plot,old.stream);
  assert.equal(next.stream.base,1);
- const expected=indexTargets(nextRange,plot,0).hitTest(...q),actual=observeQuery(next.index,q,reads);
+ const expected=wideWinner(1),actual=observeQuery(next.index,q,reads);
+ assert.deepEqual(indexTargets(nextRange,plot,0).hitTest(...q),expected);
  assert.deepEqual(actual.result,expected);assert.equal(actual.reads.length,count);assert.equal(actual.sets,0);
  assert.equal(actual.result.source.point.x,actual.result.source.pointIndex+1);
  assert.deepEqual(old.index.hitTest(...q),previous);
@@ -111,8 +133,9 @@ test('latest central or spill zero hit avoids dedup scratch and earlier geometry
    const stream=mode==='stream'?indexStream('scatter',source,range,plot):undefined,index=stream?.index??indexTargets(range,plot);
    if(stream){assert.ok(stream.stream.memberships>=3*count);assert.ok(stream.stream.spill.length>0);}
    for(const query of queries){
-    const expected=scan.hitTest(...query),actual=observeQuery(index,query,reads);
-    assert.equal(expected.source.pointIndex,count-3);assert.equal(expected.distance,0);
+    const expected={...target({kind:'circle',x:200,y:200,radius:newestSpill?100:6},count-3),distance:0};
+    const actual=observeQuery(index,query,reads);
+    assert.deepEqual(scan.hitTest(...query),expected);
     assert.deepEqual(actual.result,expected);
     assert.deepEqual(actual.reads,[count-3]);assert.equal(actual.stamps+actual.sets,0);
    }
@@ -127,8 +150,9 @@ test('positive latest probe is reused and cannot hide an earlier exact hit',()=>
    if(i===count-2)return {kind:'circle',x:200,y:200,radius:newestSpill?6:100};
    return disk(i);
   });
-  const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)}),expected=indexTargets(raw,plot,0).hitTest(...query);
-  assert.equal(expected.source.pointIndex,count-2);
+  const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
+  const expected={...target({kind:'circle',x:200,y:200,radius:newestSpill?6:100},count-2),distance:0};
+  assert.deepEqual(indexTargets(raw,plot,0).hitTest(...query),expected);
   for(const mode of ['ordinary','stream']){
    const reads=[],range={...raw,geometryAt(i){reads.push(i);return raw.geometryAt(i);}};
    const index=mode==='ordinary'?indexTargets(range,plot):indexStream('scatter',source,range,plot).index;
@@ -161,10 +185,14 @@ test('zero tolerance without an incumbent is an exact miss on both grid strategi
  for(const count of [64,16384]){
   const raw=rangeOf(count,0,i=>({kind:'point',x:200+i%31/100,y:200+i%37/100}));
   const source=new ColumnarData({x:new Float64Array(count),y:new Float64Array(count)});
-  for(const index of [indexTargets(raw,plot),indexStream('scatter',source,raw,plot).index]){
+  // Both coordinates equal 200 exactly at multiples of 31*37=1147.
+  // The last such row is 0 or 16058, not the first matching point.
+  const winner=count===64?0:16058;
+  const expected={...target({kind:'point',x:200,y:200},winner),distance:0};
+  for(const index of [indexTargets(raw,plot,0),indexTargets(raw,plot),indexStream('scatter',source,raw,plot).index]){
    assert.equal(index.hitTest(190,190,0),undefined);
    assert.equal(index.hitTest(200.003,200.004,0),undefined);
-   assert.deepEqual(index.hitTest(200,200,0),indexTargets(raw,plot,0).hitTest(200,200,0));
+   assert.deepEqual(index.hitTest(200,200,0),expected);
   }
  }
 });
@@ -176,8 +204,8 @@ test('packed fast miss cannot exclude a neighboring padded-window candidate',()=
  const miss=observeQuery(index,[190,190,.25],reads);
  assert.equal(miss.result,undefined);assert.equal(miss.reads.length,0);assert.equal(miss.stamps,0);
  const distance=Math.hypot(192-190,191-190),query=[190,190,distance];
- const expected=scan.hitTest(...query);
- assert.equal(expected.source.pointIndex,count-1);
+ const expected={...target({kind:'point',x:192,y:191},count-1),distance};
+ assert.deepEqual(scan.hitTest(...query),expected);
  assert.deepEqual(index.hitTest(...query),expected);
  assert.equal(index.hitTest(190,190,distance*(1-2**-52)),undefined);
  for(const q of [[200,200,0],[200,200,M],[190,190,M],[NaN,190,1]]){
