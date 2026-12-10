@@ -8,6 +8,13 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"radial-certify-terminal-continuity","path":"src/hit.ts","before":"if(last.startAngle!==boundary)return undefined;","after":"if(last.startAngle!==boundary&&Boolean(0))return undefined;","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-certify-ignore-inner-radius","path":"src/hit.ts","before":"Object.is(g.innerRadius,first.innerRadius)&&Object.is(g.outerRadius,first.outerRadius)&&","after":"Object.is(g.outerRadius,first.outerRadius)&&","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-certify-ignore-center-y","path":"src/hit.ts","before":"Object.is(g.x,first.x)&&Object.is(g.y,first.y)&&","after":"Object.is(g.x,first.x)&&","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-center-exclusive-hole","path":"src/hit.ts","before":"last.innerRadius<=tolerance?result(n-1,last.innerRadius):undefined","after":"last.innerRadius<tolerance?result(n-1,last.innerRadius):undefined","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-ignore-first-terminal-hit","path":"src/hit.ts","before":"if(firstDistance===0)return result(0,0);","after":"if(firstDistance<0)return result(0,0);","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-linear-omit-first-terminal","path":"src/hit.ts","before":"scanRange(1,n-1,lastRay,undefined);\n    consider(0,firstDistance);","after":"scanRange(1,n-1,lastRay,undefined);","tests":["radial-search-contract-witness.test.mjs"]},
+  {"id":"radial-pruned-omit-first-terminal","path":"src/hit.ts","before":"consider(candidate,candidateDistance);\n    consider(0,firstDistance);","after":"consider(candidate,candidateDistance);","tests":["radial-search-contract-witness.test.mjs"]},
   {"id":"dense-bound-ignore-extended-extent","path":"src/hit-dense.ts","before":"if(r>maxX)maxX=r;if(b>maxY)maxY=b;","after":"if(x>maxX)maxX=x;if(y>maxY)maxY=y;","tests":["dense-refinement-witness.test.mjs"]},
   {"id":"dense-bound-misalign-swapped-extents","path":"src/hit-dense.ts","before":"right[i]=right[j]!;bottom[i]=bottom[j]!;right[j]=r;bottom[j]=b;","after":"right[i]=right[j]!;bottom[i]=bottom[j]!;right[j]=Math.min(r,right[i]!);bottom[j]=Math.min(b,bottom[i]!);","tests":["dense-refinement-witness.test.mjs"]},
   {"id":"dense-prune-inclusive-boundary","path":"src/hit-dense.ts","before":"if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>limit)return;","after":"if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>=limit)return;","tests":["dense-refinement-witness.test.mjs"]},
