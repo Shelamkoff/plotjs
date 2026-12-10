@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildScene, createChartEngine } from '../dist/index.js';
+import { buildScene, createChartEngine, createHitIndex, ColumnarData } from '../dist/index.js';
 const points=(...ys)=>ys.map((y,x)=>({x,y}));
 const line=(id,data,yAxis)=>({id,kind:'line',data,...(yAxis===undefined?{}:{yAxis})});
 const spec=(extra={})=>({width:800,height:400,series:[],...extra});
@@ -41,7 +41,7 @@ test('additional axis placement, defaults, orientation and explicit inset',()=>{
 });
 test('invalid additional axis IDs, offsets, types and bounds are rejected',()=>{
   for(const yAxes of [null,{},[null],[{id:''}],[{id:'primary'}],[{id:'a'},{id:'a'}],[{id:'a',offset:-1}],[{id:'a',offset:NaN}],[{id:'a'},{id:'b',offset:0}],[{id:'a',scale:'category'}]])assert.throws(()=>buildScene(spec({yAxes})));
-  assert.throws(()=>buildScene(spec({series:[line('a',[],'absent')]})),/axis/i);
+  assert.throws(()=>buildScene(spec({series:[line('a',[],'absent')]})),{name:'TypeError',message:'Unknown value axis: absent'});
   assert.throws(()=>buildScene(spec({insets:{right:20},yAxes:[{id:'a',offset:21}]})),RangeError);
   assert.throws(()=>buildScene(spec({orientation:'horizontal',insets:{top:10},yAxes:[{id:'a',offset:11}]})),RangeError);
 });
@@ -65,4 +65,57 @@ test('per-axis measurements and snapshots do not retain mutable configuration',(
   assert.ok(Object.isFrozen(s.valueAxes)&&Object.isFrozen(axis(s,'a'))&&Object.isFrozen(axis(s,'a').ticks));
   axes[0].id='changed';axes[0].domain[0]=10;assert.deepEqual(axis(chart.getScene(),'a').scale.domain,[1,100]);
   assert.throws(()=>chart.update(spec({yAxes:[{id:'primary'}]})));assert.equal(axis(chart.getScene(),'a').id,'a');
+});
+
+test('independent named viewports preserve projection, paint order and historical hit records when visibility changes',()=>{
+ // Logical plot is 192 square pixels, with fixed viewports and no
+ // padding. Each selected datum is an endpoint or exact midpoint of
+ // its own linear, logarithmic or integral-time visible domain.
+ const fixtures=[
+  {id:'p',yAxis:'primary',values:[-4,0,4],color:'red'},
+  {id:'l',yAxis:'log',values:[4,16,64],color:'blue'},
+  {id:'t',yAxis:'time',values:[24,16,8],color:'green'}
+ ];
+ for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const series=fixtures.map(({id,yAxis,values,color})=>({
+   id,yAxis,kind:'line',style:{stroke:color,fill:color},
+   data:new ColumnarData({x:Float64Array.of(0,8,16),y:Float64Array.from(values)})
+  }));
+  const config={width:320,height:320,insets:{left:64,right:64,top:64,bottom:64},orientation,hitTesting:true,series,
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[-8,8],viewport:[-4,4]},
+   yAxes:[{id:'log',scale:'log',domain:[1,256],viewport:[4,64],offset:0},
+    {id:'time',scale:'time',domain:[0,32],viewport:[8,24],offset:32}]};
+  const category=[64,160,256],ascending=horizontal?[64,160,256]:[256,160,64];
+  const wanted=fixtures.flatMap(({id,values},s)=>values.map((y,i)=>{
+   const p=s===2?ascending[2-i]:ascending[i],x=category[i];
+   return {source:{kind:'cartesian',seriesId:id,pointIndex:i,point:{x:8*i,y}},
+    geometry:{kind:'point',x:horizontal?p:x,y:horizontal?x:p}};
+  }));
+  const chart=createChartEngine(config,{render(){},destroy(){}});
+  try{
+   const first=chart.getScene(),oldIndex=createHitIndex(first);
+   assert.deepEqual(first.plot,{x:64,y:64,width:192,height:192});
+   assert.deepEqual(first.valueAxes.map(axis=>[axis.id,axis.side,axis.position]),horizontal?
+    [['primary','bottom',256],['log','top',64],['time','top',32]]:
+    [['primary','left',64],['log','right',256],['time','right',288]]);
+   assert.deepEqual(first.navigation.yAxes.map(axis=>[axis.id,axis.fullDomain,axis.domain,axis.range]),[
+    ['primary',[-8,8],[-4,4],[ascending[0],ascending[2]]],
+    ['log',[1,256],[4,64],[ascending[0],ascending[2]]],
+    ['time',[0,32],[8,24],[ascending[0],ascending[2]]]
+   ]);
+   assert.deepEqual(first.hitTargets,wanted);
+   const pick=(target,index=chart)=>index.hitTest(target.geometry.x,target.geometry.y,0);
+   assert.deepEqual(pick(wanted[0]),{...wanted[3],distance:0});
+   assert.deepEqual(pick(wanted[4]),{...wanted[7],distance:0});
+   chart.update({...config,hiddenIds:['t']});
+   assert.deepEqual(chart.getScene().hitTargets,wanted.slice(0,6));
+   assert.deepEqual(pick(wanted[4]),{...wanted[4],distance:0});
+   chart.update({...config,hiddenIds:['l','t']});
+   assert.deepEqual(chart.getScene().hitTargets,wanted.slice(0,3));
+   assert.deepEqual(pick(wanted[4]),{...wanted[1],distance:0});
+   assert.deepEqual(pick(wanted[4],oldIndex),{...wanted[7],distance:0});
+   assert.deepEqual(first.hitTargets,wanted);
+  }finally{chart.destroy();}
+ }
 });

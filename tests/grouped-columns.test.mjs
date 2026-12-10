@@ -106,3 +106,41 @@ test('seeded grouped immutable, mutable and FIFO combinations agree with fresh r
  }
  chart.destroy();
 });
+
+test('grouped preparation certifies singleton extents and exact global slots independently of storage and prior metadata',()=>{
+ const registry=createRegistry(),definition=registry.get('bar'),theme=resolveTheme();
+ const input=[
+  {id:'a',kind:'bar',baseline:-4,style:{barWidth:4},data:[{x:0,y:null},{x:1,y:3}]},
+  {id:'empty',kind:'bar',baseline:999,style:{barWidth:6},data:[{x:0,y:null}]},
+  {id:'b',kind:'bar',yAxis:'alt',baseline:8,style:{barWidth:2},data:[{x:0,y:2},{x:1,y:null}]}
+ ];
+ // Widths 4,6,2 and two gaps of 2 make a centered span of 16.
+ // The invisible observation in the middle keeps its slot but
+ // contributes neither its baseline nor any Y extent.
+ for(const storage of ['rows','columns','contiguous','segmented']){
+  const definitions=input.map((s,i)=>{
+   let data=s.data;
+   if(storage==='columns')data=columns(data);
+   else if(storage!=='rows'){const ring=new RingBuffer(data.length,{snapshotStorage:storage});ring.appendMany(data);data=ring.snapshot();}
+   const series={...s,data};
+   return {series,definition,style:resolveStyle(theme,i,s.style)};
+  });
+  const first=prepareBars(definitions,'grouped',2,()=> 'linear',undefined,new Map());
+  assert.equal(first.xPadding,8);
+  assert.deepEqual([...first.yValues],[['primary',[-4,3]],['alt',[2,8]]]);
+  assert.deepEqual([...first.bars].map(([id,bar])=>[id,bar.slot.width,bar.slot.offset]),
+   [['a',4,-8],['empty',6,-2],['b',2,6]]);
+  const row=storage==='rows';
+  for(const [id,count,segments,baseline] of [['a',1,[1,-4,3],-4],['empty',0,[],999],['b',1,[0,8,2],8]]){
+   const bar=first.bars.get(id);
+   if(row){assert.equal(bar.kind,'segments');assert.deepEqual(bar.segments,Float64Array.from(segments));}
+   else{assert.equal(bar.kind,'grouped-columns');assert.equal(bar.count,count);assert.equal(bar.baseline,baseline);}
+  }
+  const changed=prepareBars([definitions[2],definitions[0]],'grouped',2,()=> 'linear',undefined,first.composedSources);
+  assert.equal(changed.xPadding,4);
+  assert.deepEqual([...changed.yValues],[['alt',[2,8]],['primary',[-4,3]]]);
+  assert.deepEqual([...changed.bars].map(([id,bar])=>[id,bar.slot.width,bar.slot.offset]),[['b',2,-4],['a',4,0]]);
+  assert.deepEqual([...first.bars].map(([id,bar])=>[id,bar.slot.width,bar.slot.offset]),
+   [['a',4,-8],['empty',6,-2],['b',2,6]]);
+ }
+});

@@ -75,7 +75,7 @@ test('calendar ticks stay integral, ascending, finite and within count/domain ac
   if(a!==b)check([Math.min(a,b),Math.max(a,b)],2+Math.floor(rand()*80));
  }
  for(const domain of [[0,0],[2,1],[0,1.5],[0,LIMIT+1],[-LIMIT-1,0],[0,Infinity],[NaN,1]])assert.throws(()=>calendarTimeTicks(domain),RangeError);
- for(const count of [0,1,1001,NaN,Infinity,2.5,null,'3'])assert.throws(()=>calendarTimeTicks([0,1],count),RangeError);
+ for(const count of [0,1,1001,NaN,Infinity,2.5,null,'3'])assert.throws(()=>calendarTimeTicks([0,1],count),{name:'RangeError',message:'Tick count must be an integer in [2,1000]'});
 });
 
 test('calendar time axes preserve viewport, geometry, formatting and logical axes',()=>{
@@ -93,7 +93,10 @@ test('calendar time axes preserve viewport, geometry, formatting and logical axe
  assert.deepEqual(horizontal.yTicks.map(t=>t.value),expected);
  const even=buildScene({...spec,xAxis:{...spec.xAxis,tickMode:'even'},yAxes:[{...spec.yAxes[0],tickMode:'even'}]});
  assert.deepEqual(even.marks,scene.marks);assert.deepEqual(even.navigation,scene.navigation);
- assert.deepEqual(even.xTicks.map(t=>t.value),even.xScale.ticks(4));
+ // January 1 to April 1 in leap year 2024 is exactly 91 days.
+ // Four equally spaced ticks divide that duration into three
+ // intervals of 30 days and eight hours, not calendar months.
+ assert.deepEqual(even.xTicks.map(t=>t.value),[jan,jan+30*DAY+8*3600000,jan+60*DAY+16*3600000,apr]);
  const defaultMode=buildScene({...spec,xAxis:{scale:'time',domain:full,viewport:[jan,apr],ticks:4}});
  assert.deepEqual(defaultMode.xTicks,even.xTicks);
 });
@@ -108,4 +111,31 @@ test('calendar mode is time-only and invalid chart updates do not commit',()=>{
  const old=chart.getScene();assert.throws(()=>chart.update({...spec,yAxis:{tickMode:'calendar'}}),TypeError);
  assert.equal(renders,1);assert.deepEqual(chart.getScene().yTicks,old.yTicks);
  chart.update({...spec,yAxis:{scale:'time',tickMode:'calendar'}});assert.equal(renders,2);chart.destroy();
+});
+
+test('calendar month boundaries project independently on both logical axes through leap February',()=>{
+ // The 91-day leap-year quarter occupies exactly 182 logical
+ // pixels, so each UTC day occupies two pixels in either direction.
+ const jan=1704067200000,feb=1706745600000,mar=1709251200000,apr=1711929600000;
+ const values=[jan,feb,mar,apr],labels=['2024-01-01','2024-02-01','2024-03-01','2024-04-01'];
+ const config={width:310,height:310,insets:{left:64,right:64,top:64,bottom:64},series:[],
+  xAxis:{scale:'time',domain:[jan-DAY,apr+DAY],viewport:[jan,apr],ticks:4,tickMode:'calendar'},
+  yAxis:{domain:[0,1]},
+  yAxes:[{id:'clock',scale:'time',domain:[jan-DAY,apr+DAY],viewport:[jan,apr],ticks:4,tickMode:'calendar',format:t=>new Date(t).toISOString().slice(0,10)}]};
+ for(const orientation of ['vertical','horizontal']){
+  const scene=buildScene({...config,orientation}),horizontal=orientation==='horizontal';
+  const xTicks=horizontal?scene.yTicks:scene.xTicks,clock=scene.valueAxes[1];
+  assert.deepEqual(scene.plot,{x:64,y:64,width:182,height:182});
+  assert.deepEqual(xTicks.map(t=>t.value),values);
+  assert.deepEqual(xTicks.map(t=>t.label),labels.map(v=>v+'T00:00:00.000Z'));
+  assert.deepEqual(clock.ticks.map(t=>[t.value,t.label]),values.map((v,i)=>[v,labels[i]]));
+  const x=[64,126,184,246],y=horizontal?x:[246,184,126,64];
+  for(let i=0;i<4;i++){
+   assert.ok(Math.abs(xTicks[i].position-x[i])<1e-10);
+   assert.ok(Math.abs(clock.ticks[i].position-y[i])<1e-10);
+  }
+  assert.deepEqual(scene.navigation.x,{kind:'time',fullDomain:[jan-DAY,apr+DAY],domain:[jan,apr],range:[64,246]});
+  assert.deepEqual(scene.navigation.yAxes[1],{id:'clock',kind:'time',fullDomain:[jan-DAY,apr+DAY],domain:[jan,apr],range:horizontal?[64,246]:[246,64]});
+  assert.equal(clock.position,horizontal?64:246);
+ }
 });
