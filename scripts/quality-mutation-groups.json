@@ -163,5 +163,7 @@
   "public-scheduler-retain-superseded-factory public-scheduler-retain-failed-request",
   "event-clear-first-bucket event-clear-retains-remove",
   "dom-late-install-rollback-cause dom-late-subscription-cause resize-late-observe-rollback-cause",
-  "legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup"
+  "legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup",
+  "packed-grid-terminal-offset packed-grid-membership-ordinal",
+  "packed-contour-row-offset packed-contour-rank-prefix"
 ]

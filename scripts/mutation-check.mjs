@@ -8,6 +8,10 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"packed-grid-terminal-offset","path":"src/hit.ts","before":"offsets[counts.length]=start;","after":"offsets[counts.length]=start-1;","tests":["packed-grid.test.mjs"]},
+  {"id":"packed-grid-membership-ordinal","path":"src/hit.ts","before":"ids[j]=i;counts[id]=j+1;","after":"ids[j]=Math.max(0,i-1);counts[id]=j+1;","tests":["packed-grid.test.mjs"]},
+  {"id":"packed-contour-row-offset","path":"src/hit-storage.ts","before":"return this.#starts[run]!+i-(this.#ends[run-1]??0);","after":"return i;","tests":["packed-fragmented-hits.test.mjs"]},
+  {"id":"packed-contour-rank-prefix","path":"src/hit-storage.ts","before":"return prefix+(lo<starts.length?Math.max(0,row-starts[lo]!):0);","after":"return prefix;","tests":["packed-fragmented-hits.test.mjs"]},
   {"id":"hit-list-route-global-ordinal","path":"src/hit-storage.ts","before":"return this.#ranges[j]!.at(i-(this.#ends[j-1]??0));","after":"return this.#ranges[j]!.at(i);","tests":["hit-list-witness.test.mjs"]},
   {"id":"hit-window-geometry-ignore-offset","path":"src/hit-storage.ts","before":"geometryAt:i=>range.geometryAt(start+i)","after":"geometryAt:i=>range.geometryAt(i)","tests":["hit-list-witness.test.mjs"]},
   {"id":"hit-list-slice-drop-leading-offset","path":"src/hit-storage.ts","before":"Math.max(0,start-first),Math.min(last,end)-first","after":"Math.max(0,start-first-1),Math.min(last,end)-first","tests":["hit-list-witness.test.mjs"]},
