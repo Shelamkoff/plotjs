@@ -86,7 +86,15 @@ function verifyView(view,entries,f){
   const rows=entries.map(e=>e.record.source.pointIndex);
   f.calls.length=0;
   for(let row=0;row<=f.rows.length;row++)assert.equal(rankHitRows(view,row),rows.filter(i=>i<row).length);
-  assert.deepEqual(f.calls,Array.from({length:f.rows.length+1},(_,row)=>[entries[0].name,'rank',row]));
+  if(view.rowRank!==undefined){
+   assert.deepEqual(f.calls,Array.from({length:f.rows.length+1},(_,row)=>[entries[0].name,'rank',row]));
+  }else{
+   // A window of a multi-series list need not expose direct rank,
+   // even when a nested subwindow happens to contain only one series.
+   // Its ordered fallback must still address only that child's rows.
+   assert.ok(f.calls.length>0);
+   assert.ok(f.calls.every(([name,method,ordinal])=>name===entries[0].name&&method==='row'&&entries.some(e=>e.local===ordinal)));
+  }
  }
  f.calls.length=0;
  for(const i of ordinals.slice().reverse()){
@@ -104,6 +112,7 @@ test('mixed hit lists route every slice and nested window to the correct child o
   f.calls.length=0;
   const slice=list.slice(start,end),wanted=entries.slice(start,end);
   assert.deepEqual(f.calls,[],'slicing must not read any hit record or geometry');
+  if(wanted.length&&wanted.every(e=>e.name===wanted[0].name&&e.ordered))assert.equal(typeof slice.rowRank,'function');
   verifyView(slice,wanted,f);slices++;
   if(new Set(wanted.map(e=>e.name)).size>1)crossing++;
   if(wanted.length>=3){
