@@ -28,7 +28,7 @@ test('heap retention report excludes weak and conditional edges',()=>{
  const result=retentionReport({snapshot:{meta},nodes,edges,strings});
  assert.deepEqual(result,[
   {label:'source:0',status:'strong-path',root:{type:'synthetic',name:'root',id:1},
-   path:[{edgeType:'property',edge:'owner',node:{type:'object',name:'labelled',id:5}},
+   path:[{edgeType:'property',edge:'owner',node:{type:'object',name:'Context',id:5}},
     {edgeType:'property',edge:'data',node:{type:'object',name:'Object',id:7}}]},
   {label:'source:1',status:'no-unconditional-path',target:{type:'object',name:'Object',id:8}},
   {label:'source:2',status:'cleared'}
