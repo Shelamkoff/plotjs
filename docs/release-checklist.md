@@ -26,6 +26,15 @@ The final integrated matrix contains 84 mutation groups covering 276 curated mut
 
 If production sources, test admission, dependencies, compiler, browser tooling or release workflow change, repeat affected gates; rerun the complete integrated matrix before claiming a new fully audited candidate. Documentation-only changes still require package and documentation-link checks.
 
+## Current alpha demo acceptance
+
+The subsequent test-quality campaign and demo preparation do not supersede the stable-release decisions below. The [consolidated audit](test-quality-final-report.md) records the completed 214-job extended matrix and 155-job test audit on `4c9435e`. The [Pages candidate evidence](pages-demo.md) records source-equivalent `d4f4151`: 1329/1329 tests per runtime, passing reproducible private package previews, and 90/90 staged browser/viewport chart selections.
+
+- [x] Staged public alpha demo candidate verified.
+- [ ] Enable GitHub Pages with GitHub Actions as the source, publish, and verify the live SHA and browser behavior.
+
+The Pages decision is separate from stable npm publication; neither deployment nor manual accessibility conformance has been certified.
+
 ## Manual accessibility acceptance
 
 The automated gate is not a declaration of WCAG conformance. The following manual acceptance work remains open; use real assistive technology and record browser, OS, assistive-technology version, scenario, result and evidence.
