@@ -149,7 +149,12 @@ test('interaction discards superseded move and select observations at each exter
 test('singular SVG, invalid options and disabled attachment',()=>{
  const c=chart(),target=new Target();target.localName='svg';target.getScreenCTM=()=>({is2D:true,inverse(){throw Error('singular')}});
  assert.equal(mapClientPoint(target,c.getFrame(),{x:1,y:2}),undefined);
- assert.throws(()=>attachInteractions(c,target,{tolerance:-1}));assert.throws(()=>mountChartOverlay(c,target,rootFixture(),{crosshair:'bad'}));c.update({...spec,hitTesting:false});assert.throws(()=>attachInteractions(c,target));c.destroy();
+ assert.throws(()=>attachInteractions(c,target,{tolerance:-1}),{name:'RangeError',message:'Invalid interaction tolerance'});
+ const root=rootFixture();
+ assert.throws(()=>mountChartOverlay(c,target,root,{crosshair:'bad'}),{name:'TypeError',message:'Invalid overlay options'});
+ assert.equal(root.children.length,0);
+ c.update({...spec,hitTesting:false});
+ assert.throws(()=>attachInteractions(c,target),{name:'Error',message:'Hit testing must be enabled'});c.destroy();
 });
 
 test('default mapping emits inside, outside and selection events; no scene redraw',()=>{
@@ -159,7 +164,7 @@ test('default mapping emits inside, outside and selection events; no scene redra
  target.fire('click',{button:2,clientX:10+x*2,clientY:20+y*2});assert.equal(events.length,1);
  target.fire('pointermove',{clientX:10,clientY:20});assert.equal(events[1].reason,'outside');
  target.fire('click',{button:0,clientX:10,clientY:20});assert.equal(events.length,2);
- assert.equal(renders,1);binding.destroy();assert.throws(()=>binding.on('move',()=>{}));c.destroy();
+ assert.equal(renders,1);binding.destroy();assert.throws(()=>binding.on('move',()=>{}),{name:'Error',message:'Interaction has been destroyed'});c.destroy();
 });
 test('default tooltip shows original bubble value and radial text without Cartesian crosshair',async()=>{
  const {createRadialChartEngine}=await import('../dist/index.js');

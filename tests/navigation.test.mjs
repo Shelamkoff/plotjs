@@ -41,8 +41,8 @@ test('external update cancels drag, stale mapper result is discarded, disabled c
  target.fire('pointerdown');chart.update({...base,width:410});assert.equal(target.captured.size,0);target.fire('pointermove',{clientX:100});assert.equal(count,0);
  reenter=true;target.fire('wheel');assert.equal(count,0);binding.destroy();
  const disabled=attachViewportNavigation(chart,target,{wheel:false,pan:false,onChange:()=>count++});target.fire('wheel');target.fire('pointerdown');assert.equal(count,0);disabled.destroy();
- assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},wheelSensitivity:0}));chart.destroy();
- const radial=createRadialChartEngine({width:400,height:300,kind:'pie',data:[]},renderer);assert.throws(()=>attachViewportNavigation(radial,target,{onChange(){}}));radial.destroy();
+ assert.throws(()=>attachViewportNavigation(chart,target,{onChange(){},wheelSensitivity:0}),{name:'TypeError',message:'Invalid viewport navigation options'});chart.destroy();
+ const radial=createRadialChartEngine({width:400,height:300,kind:'pie',data:[]},renderer);assert.throws(()=>attachViewportNavigation(radial,target,{onChange(){}}),{name:'TypeError',message:'Viewport navigation requires a Cartesian chart'});radial.destroy();
 });
 test('size observation is controlled, ignores duplicate and zero sizes, disconnects on destruction',()=>{
  const chart=createChartEngine(base,renderer),target={},sizes=[];let observer;

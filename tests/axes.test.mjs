@@ -30,7 +30,12 @@ test('time scale uses integral epoch milliseconds including Date limits',()=>{
 test('manual domains validate data and measurement before series build',()=>{
   const s=buildScene(spec(points([1,2],[3,4]),{xAxis:{domain:[0,10]},yAxis:{domain:[-10,10]}}));
   assert.deepEqual(s.xScale.domain,[0,10]);assert.deepEqual(s.yScale.domain,[-10,10]);
-  for(const bad of [{xAxis:{domain:[2,4]}},{yAxis:{domain:[0,3]}},{xAxis:{domain:[3,1]}},{xAxis:{scale:'unknown'}}])assert.throws(()=>buildScene(spec(points([1,2],[3,4]),bad)));
+  for(const [bad,error] of [
+   [{xAxis:{domain:[2,4]}},{name:'RangeError',message:'Value outside fixed domain'}],
+   [{yAxis:{domain:[0,3]}},{name:'RangeError',message:'Value outside fixed domain'}],
+   [{xAxis:{domain:[3,1]}},{name:'RangeError',message:'Value outside fixed domain'}],
+   [{xAxis:{scale:'unknown'}},{name:'TypeError',message:'Unknown numeric scale'}]
+  ])assert.throws(()=>buildScene(spec(points([1,2],[3,4]),bad)),error);
   assert.throws(()=>buildScene(spec(points([1,null]),{xAxis:{domain:[2,3]}})),RangeError);
   const registry=createRegistry();let built=0;registry.register('test',{measure(){return {yValues:[10]};},build(){built++;return [];}});
   assert.throws(()=>buildScene({...spec([],{yAxis:{domain:[0,1]}}),series:[{id:'x',kind:'test',data:[]}]},registry),RangeError);assert.equal(built,0);
@@ -72,10 +77,12 @@ test('category axis stable centers, labels, tick thinning and snapshot',()=>{
   const one=buildScene(spec(points([0,1]),{xAxis:{scale:'category',categories:['one']}}));assert.equal(one.xTicks.length,1);assert.equal(one.xTicks[0].position,one.plot.x+one.plot.width/2);
 });
 test('invalid categories, fractional/absent indices and Y category reject',()=>{
-  for(const categories of [[],['a','a'],[''],['a',1]])assert.throws(()=>buildScene(spec([],{xAxis:{scale:'category',categories}})));
+  for(const [categories,message] of [[[],'Categories must be a nonempty array'],[['a','a'],'Duplicate category label'],
+   [[''],'Expected a nonempty string'],[['a',1],'Expected a nonempty string']])
+   assert.throws(()=>buildScene(spec([],{xAxis:{scale:'category',categories}})),{name:'TypeError',message});
   for(const x of [-1,0.5,2])assert.throws(()=>buildScene(spec(points([x,null]),{xAxis:{scale:'category',categories:['a','b']}})),RangeError);
-  assert.throws(()=>buildScene(spec([],{xAxis:{scale:'category',categories:['a'],domain:[0,1]}})));
-  assert.throws(()=>buildScene(spec([],{yAxis:{scale:'category',categories:['a']}})));
+  assert.throws(()=>buildScene(spec([],{xAxis:{scale:'category',categories:['a'],domain:[0,1]}})),{name:'TypeError',message:'Category axes do not support explicit domains'});
+  assert.throws(()=>buildScene(spec([],{yAxis:{scale:'category',categories:['a']}})),{name:'TypeError',message:'Unknown numeric scale'});
 });
 test('log inverse avoids intermediate overflow and large relative drift',()=>{
   const s=new LogScale([Number.MIN_VALUE,Number.MAX_VALUE],[0,1]);
@@ -95,9 +102,14 @@ test('axis label positions must be representable',()=>{
 });
 test('seeded log projection stays finite and monotone over hundreds of decades',()=>{
   let state=43;const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
+  let evaluated=0,degenerate=0;
   for(let i=0;i<1000;i++){
-    const a=10**(-308+616*rand()),b=10**(-308+616*rand());if(a===b)continue;
+    const a=10**(-308+616*rand()),b=10**(-308+616*rand());
+    if(a===b){assert.throws(()=>new LogScale([a,b],[0,1]),RangeError);degenerate++;}
+    else{evaluated++;
     const s=new LogScale([Math.min(a,b),Math.max(a,b)],[0,1]);let previous=0;
     for(let j=0;j<=10;j++){const v=s.invert(j/10);assert.ok(Number.isFinite(v)&&v>=previous);assert.ok(Math.abs(s.map(v)-j/10)<1e-10);previous=v;}
+    }
   }
+  assert.equal(evaluated+degenerate,1000);assert.ok(evaluated>990);
 });

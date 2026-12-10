@@ -82,10 +82,15 @@ test('invalid bar layout combinations fail; empty layouts have no padding or art
     assert.throws(()=>buildScene(spec([a,b],{barLayout:mode,theme:{barWidth:1000}})),/padding|span/i);
     const empty=buildScene(spec([bar('a',[pt(0,null)],{style:{barWidth:1e300}})],{barLayout:mode}));assert.deepEqual(empty.yScale.domain,[0,1]);assert.equal(empty.marks.length,0);
   }
-  for(const extras of [{barLayout:'bad'},{theme:{barGap:-1}},{barLayout:'stacked',yAxis:{scale:'log'}},{barLayout:'stacked',yAxis:{scale:'time'}}])assert.throws(()=>buildScene(spec([a,b],extras)));
+  for(const [extras,error] of [
+   [{barLayout:'bad'},{name:'TypeError',message:'Unknown bar layout'}],
+   [{theme:{barGap:-1}},{name:'RangeError',message:'Expected a finite nonnegative number'}],
+   [{barLayout:'stacked',yAxis:{scale:'log'}},{name:'RangeError',message:'Stacked bars require a linear value scale and zero baseline'}],
+   [{barLayout:'stacked',yAxis:{scale:'time'}},{name:'RangeError',message:'Stacked bars require a linear value scale and zero baseline'}]
+  ])assert.throws(()=>buildScene(spec([a,b],extras)),error);
   assert.throws(()=>buildScene(spec([{...a,baseline:1}],{barLayout:'stacked'})),/baseline/i);
   assert.throws(()=>buildScene(spec([a,{...b,style:{barWidth:8}}],{barLayout:'stacked'})),/width/i);
-  assert.throws(()=>buildScene(spec([{...a,stack:''}],{barLayout:'stacked'})));
+  assert.throws(()=>buildScene(spec([{...a,stack:''}],{barLayout:'stacked'})),{name:'TypeError',message:'Expected a nonempty string'});
   assert.throws(()=>buildScene(spec([{...a,stack:'x'}])),/stack/i);
   assert.throws(()=>buildScene(spec([{...a,kind:'line',stack:'x'}],{barLayout:'stacked'})),/stack/i);
   const custom=new SeriesRegistry().register('bar',{build(){return [];}});

@@ -32,12 +32,15 @@ test('registry captures callback and scene detaches plugin buffer',()=>{
   assert.equal(s.marks[0].coordinates[0],1);
 });
 test('invalid plugin measurements and rectangle extents fail',()=>{
-  for(const measure of [()=>({yValues:[Infinity]}),()=>({xPadding:-1}),()=>({xPadding:10000})]) {
-    const r=createRegistry().register('custom',{measure,build(){return [];}});
-    assert.throws(()=>buildScene(spec(series('custom',[])),r));
+  for(const [measurement,message] of [[{yValues:[Infinity]},'Expected a finite number'],
+   [{xPadding:-1},'Invalid X padding'],[{xPadding:10000},'X padding exhausts plot width']]){
+    let built=0;
+    const r=createRegistry().register('custom',{measure(){return measurement;},build(){built++;return [];}});
+    assert.throws(()=>buildScene(spec(series('custom',[])),r),{name:'RangeError',message});
+    assert.equal(built,0);
   }
   const r=createRegistry().register('custom',{build(){return [{type:'rects',coordinates:new Float64Array([0,0,-1,2]),color:'red'}];}});
-  assert.throws(()=>buildScene(spec(series('custom',[])),r));
+  assert.throws(()=>buildScene(spec(series('custom',[])),r),{name:'RangeError',message:'Invalid rectangle extent'});
 });
 test('generic engine owns renderer, snapshots scene and rejects reentry',()=>{
   let chart,disposed=0,fail=false;

@@ -40,7 +40,16 @@ test('additional axis placement, defaults, orientation and explicit inset',()=>{
   assert.deepEqual(axis(s,'a').scale.domain,[0,1]);
 });
 test('invalid additional axis IDs, offsets, types and bounds are rejected',()=>{
-  for(const yAxes of [null,{},[null],[{id:''}],[{id:'primary'}],[{id:'a'},{id:'a'}],[{id:'a',offset:-1}],[{id:'a',offset:NaN}],[{id:'a'},{id:'b',offset:0}],[{id:'a',scale:'category'}]])assert.throws(()=>buildScene(spec({yAxes})));
+  const shape={name:'TypeError',message:'Expected additional value axes array'},
+   offset={name:'RangeError',message:'Invalid or duplicate value axis offset'};
+  for(const [yAxes,error] of [
+   [null,shape],[{},shape],[[null],TypeError],
+   [[{id:''}],{name:'TypeError',message:'Expected a nonempty string'}],
+   [[{id:'primary'}],{name:'TypeError',message:'Duplicate value axis ID: primary'}],
+   [[{id:'a'},{id:'a'}],{name:'TypeError',message:'Duplicate value axis ID: a'}],
+   [[{id:'a',offset:-1}],offset],[[{id:'a',offset:NaN}],offset],[[{id:'a'},{id:'b',offset:0}],offset],
+   [[{id:'a',scale:'category'}],{name:'TypeError',message:'Unknown numeric scale'}]
+  ])assert.throws(()=>buildScene(spec({yAxes})),error);
   assert.throws(()=>buildScene(spec({series:[line('a',[],'absent')]})),{name:'TypeError',message:'Unknown value axis: absent'});
   assert.throws(()=>buildScene(spec({insets:{right:20},yAxes:[{id:'a',offset:21}]})),RangeError);
   assert.throws(()=>buildScene(spec({orientation:'horizontal',insets:{top:10},yAxes:[{id:'a',offset:11}]})),RangeError);
@@ -64,7 +73,7 @@ test('per-axis measurements and snapshots do not retain mutable configuration',(
   assert.equal(s.yScale.range[0],s.plot.y+s.plot.height);assert.equal(axis(s,'a').scale.range[0],s.plot.y+s.plot.height-20);
   assert.ok(Object.isFrozen(s.valueAxes)&&Object.isFrozen(axis(s,'a'))&&Object.isFrozen(axis(s,'a').ticks));
   axes[0].id='changed';axes[0].domain[0]=10;assert.deepEqual(axis(chart.getScene(),'a').scale.domain,[1,100]);
-  assert.throws(()=>chart.update(spec({yAxes:[{id:'primary'}]})));assert.equal(axis(chart.getScene(),'a').id,'a');
+  assert.throws(()=>chart.update(spec({yAxes:[{id:'primary'}]})),{name:'TypeError',message:'Duplicate value axis ID: primary'});assert.equal(axis(chart.getScene(),'a').id,'a');
 });
 
 test('independent named viewports preserve projection, paint order and historical hit records when visibility changes',()=>{

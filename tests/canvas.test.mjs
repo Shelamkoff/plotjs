@@ -31,9 +31,9 @@ test('backing allocation is checked before modifying canvas',()=>{
 });
 test('invalid update preserves scene and canvas; destroy is idempotent',()=>{
   const {canvas,calls}=fixture();const chart=createChart(canvas,spec());const old=chart.getScene();const n=calls.length;
-  assert.throws(()=>chart.update(spec({width:1})));assert.deepEqual(chart.getScene(),old);assert.equal(calls.length,n);assert.equal(canvas.width,640);
+  assert.throws(()=>chart.update(spec({width:1})),{name:'RangeError',message:'Expected a finite positive number'});assert.deepEqual(chart.getScene(),old);assert.equal(calls.length,n);assert.equal(canvas.width,640);
   chart.update(spec({width:800}));assert.equal(chart.getScene().width,800);assert.equal(canvas.width,800);
-  chart.destroy();chart.destroy();assert.throws(()=>chart.update(spec()));assert.throws(()=>chart.getScene());assert.equal(canvas.width,800);
+  chart.destroy();chart.destroy();assert.throws(()=>chart.update(spec()),{name:'Error',message:'Chart has been destroyed'});assert.throws(()=>chart.getScene(),{name:'Error',message:'Chart has been destroyed'});assert.equal(canvas.width,800);
 });
 test('missing Canvas context is reported',()=>{
   const canvas={width:10,height:10,getContext(){return null;}};
@@ -78,7 +78,7 @@ test('Canvas radial path winding, full and partial pies/donuts, shared target ow
  let arcs=calls.filter(x=>x[0]==='arc');assert.equal(arcs.length,2);assert.equal(arcs[0][4],0);assert.equal(arcs[0][5],2*Math.PI);assert.equal(arcs[1][6],true);assert.ok(!calls.some(x=>x[0]==='fillText'));
  calls.length=0;c.update({...config,data:[{id:'a',value:1},{id:'b',value:2}]});arcs=calls.filter(x=>x[0]==='arc');assert.equal(arcs.length,4);assert.equal(arcs[1][6],true);
  calls.length=0;c.update({width:400,height:300,kind:'pie',data:[{id:'a',value:1},{id:'b',value:1}]});assert.equal(calls.filter(x=>x[0]==='arc').length,2);assert.ok(calls.some(x=>x[0]==='lineTo'&&x[1]===200&&x[2]===150));
- c.destroy();assert.throws(()=>createRadialChart(canvas,{...config,data:[{id:'a',value:-1}]}));createChart(canvas,spec()).destroy();
+ c.destroy();assert.throws(()=>createRadialChart(canvas,{...config,data:[{id:'a',value:-1}]}),{name:'RangeError',message:'Radial value must be finite and nonnegative'});createChart(canvas,spec()).destroy();
 });
 test('Canvas Bubble uses per-point radii',()=>{
  const {canvas,calls}=fixture();const s=buildScene(spec({series:[{id:'a',kind:'bubble',data:[{x:0,y:0,size:1},{x:1,y:1,size:4}],style:{radius:10}}]}));

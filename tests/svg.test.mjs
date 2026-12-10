@@ -35,7 +35,7 @@ test('SVG rejects duplicate ownership and releases on destroy or initial failure
   assert.throws(()=>createChart(svg,spec()),/owned/);
   const old=svg.children[0];assert.throws(()=>chart.update(spec({theme:{font:'invalid-font'}})),TypeError);assert.equal(svg.children[0],old);assert.equal(chart.getScene().width,640);
   chart.update(spec({width:800}));assert.equal(svg.attrs.get('width'),'800');assert.equal(chart.getScene().width,800);
-  chart.destroy();chart.destroy();assert.throws(()=>chart.update(spec()));assert.equal(svg.attrs.get('width'),'800');
+  chart.destroy();chart.destroy();assert.throws(()=>chart.update(spec()),{name:'Error',message:'Chart has been destroyed'});assert.equal(svg.attrs.get('width'),'800');
   assert.throws(()=>createChart(svg,spec({theme:{axis:'invalid-color'}})),TypeError);createChart(svg,spec()).destroy();
 });
 test('invalid SVG target and unrepresentable dot geometry reject without replacing target',()=>{
@@ -59,7 +59,7 @@ test('SVG full donut uses eight quarter arcs with reversed inner winding, partia
  let paths=all(svg,'path');assert.equal(paths.length,1);let d=paths[0].attrs.get('d');assert.equal((d.match(/A/g)||[]).length,8);assert.equal((d.match(/ 0 0 1 /g)||[]).length,4);assert.equal((d.match(/ 0 0 0 /g)||[]).length,4);assert.equal(all(svg,'text').length,0);
  chart.update({...config,data:[{id:'a',value:1},{id:'b',value:1e-15}]});paths=all(svg,'path');assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,8);
  chart.update({width:400,height:300,kind:'pie',data:[{id:'a',value:1},{id:'b',value:3}]});paths=all(svg,'path');assert.equal(paths.length,2);assert.equal((paths[0].attrs.get('d').match(/A/g)||[]).length,1);assert.equal((paths[1].attrs.get('d').match(/A/g)||[]).length,2);assert.ok(paths[0].attrs.get('d').endsWith('L200 150Z'));
- chart.destroy();assert.throws(()=>createRadialChart(svg,{...config,data:[{id:'x',value:1,color:'invalid-color'}]}));createChart(svg,spec()).destroy();
+ chart.destroy();assert.throws(()=>createRadialChart(svg,{...config,data:[{id:'x',value:1,color:'invalid-color'}]}),{name:'TypeError',message:'Invalid SVG color: invalid-color'});createChart(svg,spec()).destroy();
 });
 test('SVG Bubble path radii correspond to Canvas geometry',()=>{
  const svg=fixture(),scene=buildScene(spec({series:[{id:'a',kind:'bubble',style:{radius:10},data:[{x:0,y:0,size:1},{x:1,y:1,size:4}]}]}));renderSvg(svg,scene);const d=all(svg,'path').find(x=>x.attrs.get('data-plotjs-role')==='circles').attrs.get('d');assert.ok(d.includes('A5 5 ')&&d.includes('A10 10 '));

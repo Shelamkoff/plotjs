@@ -6,13 +6,19 @@ test('viewport retains crossing line and strict visible scale, source and full d
  const s=buildScene(config({xAxis:{viewport:[2,8]}}));
  assert.deepEqual(s.navigation.x.fullDomain,[0,10]);assert.deepEqual(s.xScale.domain,[2,8]);
  const c=s.marks[0].coordinates;assert.ok(c[0]<s.plot.x);assert.ok(c[4]>s.plot.x+s.plot.width);
- assert.equal(c[2],s.xScale.map(5));assert.throws(()=>s.xScale.map(0));
+ assert.equal(c[2],s.xScale.map(5));assert.throws(()=>s.xScale.map(0),{name:'RangeError',message:'Value outside scale domain'});
  assert.equal(createHitIndex(s).hitTest(c[2],c[3],0).source.point.y,5);
  assert.equal(createHitIndex(s).hitTest(s.plot.x,c[1],0),undefined);
 });
 test('validation preserves full domain semantics and atomicity',()=>{
  const c=createChartEngine(config(),{render(){},destroy(){}});const frame=c.getFrame();
- for(const xAxis of [{viewport:[-1,8]},{viewport:[8,2]},{viewport:[3,3]},{viewport:[0,Infinity]},{viewport:null},{domain:[2,8],viewport:[3,7]}])assert.throws(()=>c.update(config({xAxis})));
+ const invalid={name:'RangeError',message:'Viewport must ascend within the full domain'};
+ for(const [xAxis,error] of [[{viewport:[-1,8]},invalid],[{viewport:[8,2]},invalid],[{viewport:[3,3]},invalid],
+  [{viewport:[0,Infinity]},invalid],[{viewport:null},{name:'TypeError',message:'Viewport must be a pair'}],
+  [{domain:[2,8],viewport:[3,7]},{name:'RangeError',message:'Value outside fixed domain'}]]){
+  assert.throws(()=>c.update(config({xAxis})),error);
+  assert.equal(c.getFrame(),frame);
+ }
  assert.equal(c.getFrame(),frame);c.destroy();
 });
 test('horizontal signed stacked bars retain cumulative endpoints and named axes',()=>{
@@ -23,7 +29,7 @@ test('horizontal signed stacked bars retain cumulative endpoints and named axes'
 });
 test('category window with no category centers and time/log extrapolation',()=>{
  const cat=buildScene(config({series:[{id:'a',kind:'line',data:[{x:0,y:0},{x:1,y:1}]}],xAxis:{scale:'category',categories:['a','b'],viewport:[.2,.8]}}));assert.deepEqual(cat.xTicks,[]);
- const time=buildScene(config({xAxis:{scale:'time',viewport:[2,8]}}));assert.deepEqual(time.xScale.domain,[2,8]);assert.throws(()=>buildScene(config({xAxis:{scale:'time',viewport:[2.1,8]}})));
+ const time=buildScene(config({xAxis:{scale:'time',viewport:[2,8]}}));assert.deepEqual(time.xScale.domain,[2,8]);assert.throws(()=>buildScene(config({xAxis:{scale:'time',viewport:[2.1,8]}})),{name:'RangeError',message:'Expected integral UTC epoch milliseconds in Date range'});
  const log=buildScene(config({series:[{id:'a',kind:'line',data:[{x:Number.MIN_VALUE,y:0},{x:1,y:1},{x:1000,y:2}]}],xAxis:{scale:'log',viewport:[1,10]}}));assert.ok(log.marks[0].coordinates[0]<log.plot.x);assert.ok(log.marks[0].coordinates[4]>log.plot.x+log.plot.width);assert.ok(log.marks[0].coordinates.every(Number.isFinite));
 });
 test('zoom and pan are bounded, anchor-aware and independent of orientation',()=>{
@@ -31,7 +37,7 @@ test('zoom and pan are bounded, anchor-aware and independent of orientation',()=
  assert.deepEqual(zoomViewport(x,2),[2.5,7.5]);assert.deepEqual(zoomViewport(x,2,0),[0,5]);assert.deepEqual(zoomViewport(x,2,1),[5,10]);
  const a=buildScene(config({xAxis:{viewport:[2,6]}})).navigation.x;
  assert.deepEqual(panViewport(a,.5),[4,8]);assert.ok(Math.abs(panViewport(a,10)[0]-6)<1e-12);assert.equal(panViewport(a,10)[1],10);assert.equal(panViewport(a,-10)[0],0);assert.ok(Math.abs(panViewport(a,-10)[1]-4)<1e-12);assert.deepEqual(zoomViewport(a,.1),[0,10]);
- assert.throws(()=>zoomViewport(a,0));assert.throws(()=>zoomViewport(a,2,2));assert.throws(()=>panViewport(a,NaN));
+ assert.throws(()=>zoomViewport(a,0),{name:'RangeError',message:'Invalid zoom factor or anchor'});assert.throws(()=>zoomViewport(a,2,2),{name:'RangeError',message:'Invalid zoom factor or anchor'});assert.throws(()=>panViewport(a,NaN),{name:'RangeError',message:'Invalid pan delta'});
 });
 test('log-space zoom, millisecond rounding and detached immutable frame metadata',()=>{
  const log=buildScene(config({xAxis:{scale:'log',domain:[1,10000]},series:[]})).navigation.x;
@@ -61,7 +67,7 @@ test('custom builders receive full-domain projection but visible inversion and t
  let observed=false;
  const registry=createRegistry().register('probe',{build(series,c){
   assert.deepEqual(c.x.domain,[2,8]);assert.equal(c.x.invert(c.x.map(4)),4);assert.deepEqual(c.x.ticks(3),[2,5,8]);
-  assert.ok(c.x.map(0)<c.x.range[0]);assert.throws(()=>c.x.map(-1));assert.throws(()=>c.x.map(NaN));
+  assert.ok(c.x.map(0)<c.x.range[0]);assert.throws(()=>c.x.map(-1),{name:'RangeError',message:'Value outside full scale domain'});assert.throws(()=>c.x.map(NaN),{name:'RangeError',message:'Value outside full scale domain'});
   observed=true;return [];
  }});
  buildScene(config({series:[{id:'p',kind:'probe',data:[{x:0,y:0},{x:10,y:1}]}],xAxis:{viewport:[2,8]}}),registry);assert.equal(observed,true);

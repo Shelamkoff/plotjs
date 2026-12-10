@@ -25,7 +25,11 @@ test('bubble area ratio, common maximum, zero size, padding and transpose',()=>{
  assert.ok(x0-r0>=v.plot.x&&y1-r1>=v.plot.y);
  const hc=h.marks[0].coordinates;assert.equal(hc[2],r0);assert.equal(hc[5],r1);assert.equal(hc[0],h.xScale.map(0));assert.equal(hc[1],h.yScale.map(0));
  assert.ok(x1+r1<=v.plot.x+v.plot.width&&y0+r0<=v.plot.y+v.plot.height);
- for(const size of [undefined,NaN,Infinity,-1,17])assert.throws(()=>buildScene(cart({...series,data:[{x:0,y:1,size}]})));
+ const invalidSize={name:'RangeError',message:'Bubble size must be finite and nonnegative'},
+  invalidPoint={name:'TypeError',message:'Invalid point in series a'};
+ for(const [size,error] of [[undefined,invalidSize],[NaN,invalidPoint],[Infinity,invalidPoint],[-1,invalidSize],
+  [17,{name:'RangeError',message:'Bubble size exceeds sizeDomainMax'}]])
+  assert.throws(()=>buildScene(cart({...series,data:[{x:0,y:1,size}]})),error);
  assert.equal(buildScene(cart({kind:'bubble',data:[{x:0,y:0,size:0}]})).marks.length,0);
  const tiny=buildScene(cart({kind:'bubble',data:[{x:0,y:0,size:Number.MIN_VALUE},{x:1,y:1,size:Number.MAX_VALUE}]}));assert.ok(tiny.marks[0].coordinates[2]>0);
 });

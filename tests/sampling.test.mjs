@@ -28,11 +28,17 @@ test('gaps, short segments, empty input, duplicates and extreme binary64 values'
  }
 });
 test('sampling is opt-in and rejects invalid settings, rows and unsupported definitions',()=>{
- const d=make([0,1,2,3,4]);for(const o of [opts('bad',4),opts('min-max',3),opts('lttb',2),opts('lttb',3.5),opts('lttb',Infinity),null])assert.throws(()=>sampleIndices(d,o));
- for(const data of [[{x:NaN,y:1}],[{x:0,y:Infinity}],[{x:0,y:NaN}],null,[null]])assert.throws(()=>sampleIndices(data,opts('lttb',3)));
+ const d=make([0,1,2,3,4]),budget={name:'RangeError',message:'Invalid sampling budget'};
+ for(const [o,error] of [[opts('bad',4),{name:'TypeError',message:'Unknown sampling algorithm'}],
+  [opts('min-max',3),budget],[opts('lttb',2),budget],[opts('lttb',3.5),budget],[opts('lttb',Infinity),budget],[null,TypeError]])
+  assert.throws(()=>sampleIndices(d,o),error);
+ const invalidRow={name:'RangeError',message:'Invalid sample row'};
+ for(const [data,error] of [[[{x:NaN,y:1}],invalidRow],[[{x:0,y:Infinity}],invalidRow],[[{x:0,y:NaN}],invalidRow],
+  [null,{name:'TypeError',message:'Expected point array or ColumnarData'}],[[null],invalidRow]])
+  assert.throws(()=>sampleIndices(data,opts('lttb',3)),error);
  for(const kind of ['bar','scatter','bubble','step-line'])assert.throws(()=>buildScene(spec(d,kind,opts('lttb',3))),/sampling/i);
  const registry=new SeriesRegistry().register('line',{build:()=>[]});assert.throws(()=>buildScene(spec(d,'line',opts('lttb',3)),registry),/sampling/i);
- assert.throws(()=>buildScene(spec(d,'line',opts('bad',4))));
+ assert.throws(()=>buildScene(spec(d,'line',opts('bad',4))),{name:'TypeError',message:'Unknown sampling algorithm'});
 });
 test('line and area preserve domains, source indices, gaps and unsampled validation',()=>{
  const d=make([1,3,10,2,1,null,4,8,-9,6,2]);
