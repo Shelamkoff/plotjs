@@ -53,8 +53,9 @@ test('exact ray ordering distinguishes displacements hidden by atan2 rounding an
   assert.equal(Math.atan2(1,-R),Math.PI);
   const cases=[[-R,1,63],[-R,-1,64],[-R,0,64],[0,R,32],[R,0,127],[R,m,0],[R,-m,127]];
   for(const [x,y,ordinal] of cases){
-    assert.equal(index.hitTest(x,y,0)?.source.datumIndex,ordinal);
-    assert.deepEqual(index.hitTest(x,y,0),scan(scene).hitTest(x,y,0));
+    const wanted={...scene.hitTargets[ordinal],distance:0};
+    assert.deepEqual(index.hitTest(x,y,0),wanted);
+    assert.deepEqual(scan(scene).hitTest(x,y,0),wanted);
   }
 });
 test('logarithmic queries read only a bounded number of geometries and materialize one winning source',()=>{
@@ -68,13 +69,13 @@ test('logarithmic queries read only a bounded number of geometries and materiali
     const g=scene.hitTargets[Math.floor(n/3)].geometry,r=(g.innerRadius+g.outerRadius)/2,a=g.startAngle+g.sweep/2;
     reads=records=0;
     const hit=index.hitTest(g.x+r*Math.cos(a),g.y+r*Math.sin(a),6);
-    assert.equal(hit.source.datumIndex,Math.floor(n/3));assert.equal(hit.distance,0);
+    assert.deepEqual(hit,{...scene.hitTargets[Math.floor(n/3)],distance:0});
     assert.ok(reads<=Math.ceil(Math.log2(n))+2,JSON.stringify({n,reads}));assert.equal(records,1);
     reads=records=0;
     assert.equal(index.hitTest(g.x+r/10,g.y,0),undefined);
     assert.ok(reads<=Math.ceil(Math.log2(n))+2);assert.equal(records,0);
     reads=records=0;
-    assert.equal(index.hitTest(g.x,g.y,g.innerRadius).source.datumIndex,n-1);
+    assert.deepEqual(index.hitTest(g.x,g.y,g.innerRadius),{...scene.hitTargets[n-1],distance:g.innerRadius});
     assert.equal(reads,0);assert.equal(records,1);
   }
 });
@@ -97,23 +98,36 @@ test('ineligible or altered geometry retains the general index; no unproved angu
 });
 test('radial engine lifecycle preserves lazy indexes, source order and previous standalone snapshots',()=>{
   const initial=cfg(256),old=buildRadialScene(initial),oldIndex=createHitIndex(old),oldOracle=scan(old);
-  let fail=false;
-  const chart=createRadialChartEngine(initial,{render(){if(fail)throw Error('render rejected');},destroy(){}});
+  let fail=false,renders=0,updates=0;
+  const rejection=Error('render rejected');
+  const chart=createRadialChartEngine(initial,{render(){renders++;if(fail)throw rejection;},destroy(){}});
+  chart.on('update',()=>updates++);
   const queries=[[400,256,0],[256,256,200],[256,256,0],[100,100,6],[200,200,Number.MAX_VALUE]];
   try{
+    const frame=chart.getFrame();
     for(const q of queries)assert.deepEqual(chart.hitTest(...q),oldOracle.hitTest(...q));
-    fail=true;assert.throws(()=>chart.update({...initial,startAngle:.3}),/render rejected/);
+    fail=true;assert.throws(()=>chart.update({...initial,startAngle:.3}),e=>e===rejection);
+    assert.equal(chart.getFrame(),frame);assert.deepEqual(chart.getScene(),old);
+    assert.deepEqual([renders,updates],[2,0]);
     for(const q of queries)assert.deepEqual(chart.hitTest(...q),oldOracle.hitTest(...q));
     fail=false;
     for(const spec of [{...initial,startAngle:.3,hiddenIds:['2','16']},cfg(1024,{kind:'pie'}),cfg(64,{hitTesting:false}),initial]){
       chart.update(spec);
-      if(!spec.hitTesting){assert.throws(()=>chart.hitTest(256,256,0),/disabled/i);continue;}
+      if(!spec.hitTesting){
+        assert.throws(()=>chart.hitTest(256,256,0),{name:'Error',message:'Hit testing is disabled'});
+        assert.equal(chart.getFrame().hitTesting,false);
+        assert.equal(chart.getScene().hitTargets,undefined);
+        for(const q of queries)assert.deepEqual(oldIndex.hitTest(...q),oldOracle.hitTest(...q));
+        continue;
+      }
       const fresh=scan(buildRadialScene(spec));
       for(const q of queries){
         assert.deepEqual(chart.hitTest(...q),fresh.hitTest(...q));
         assert.deepEqual(oldIndex.hitTest(...q),oldOracle.hitTest(...q));
       }
     }
-    for(const q of [[NaN,0,0],[0,Infinity,0],[0,0,-1],[0,0,Infinity]])assert.throws(()=>chart.hitTest(...q),/Invalid hit query/);
+    assert.deepEqual([renders,updates],[6,4]);
+    for(const q of [[NaN,0,0],[0,Infinity,0],[0,0,-1],[0,0,Infinity]])
+      assert.throws(()=>chart.hitTest(...q),{name:'RangeError',message:'Invalid hit query'});
   }finally{chart.destroy();}
 });

@@ -158,3 +158,42 @@ test('nearest sweep keeps committed and standalone snapshots independent after r
     for(const q of queries){assert.deepEqual(c.hitTest(...q),ref.hitTest(...q));assert.deepEqual(old.hitTest(...q),oracle.hitTest(...q));}
   }finally{c.destroy();}
 });
+
+test('certified radial nearest picks match literal cardinal seam ordinals and exact ring distances',()=>{
+  // The chosen rays are exactly cardinal. Every other sector has
+  // a strictly separated angular endpoint for these noncentral
+  // queries. No scan or primitive distance implementation determines
+  // the expected winner or tolerance. Exercise both the shared sweep
+  // and large-ring branch-and-bound at normal and extreme scales.
+  for(const [count,exponent] of [[64,-1060],[64,0],[64,900],[512,-1060],[512,0],[512,900],[4096,0]]){
+    const scale=2**exponent,cx=2*scale,cy=-3*scale,r=4*scale,R=8*scale;
+    const plot={x:cx-16*scale,y:cy-16*scale,width:32*scale,height:32*scale};
+    const step=tau/count;
+    const targets=Array.from({length:count},(_,i)=>({
+      source:{kind:'radial',datumIndex:i,datum:{id:'s'+i,value:i+1}},
+      geometry:{kind:'sector',x:cx,y:cy,innerRadius:r,outerRadius:R,startAngle:i*step,sweep:(i+1)*step-i*step}
+    }));
+    const scene={coordinateSystem:'radial',plot,hitTargets:targets};
+    const [optimized,reference]=pair(scene),publicIndex=createHitIndex(scene);
+    const directions=[[1,0,count-1],[0,1,count/4],[-1,0,count/2],[0,-1,3*count/4]];
+    for(const [u,v,ordinal] of directions)for(const [radius,gap] of [
+      [3.5*scale,.5*scale],[r,0],[6*scale,0],[R,0],[8.5*scale,.5*scale]
+    ]){
+      const x=cx+u*radius,y=cy+v*radius,wanted={...targets[ordinal],distance:gap};
+      for(const index of [optimized,reference,publicIndex]){
+        assert.deepEqual(index.hitTest(x,y,gap),wanted,JSON.stringify({count,exponent,u,v,radius}));
+        if(gap){
+          assert.equal(index.hitTest(x,y,next(gap,-1)),undefined);
+          assert.equal(index.hitTest(x,y,0),undefined);
+        }
+      }
+    }
+    const center={...targets[count-1],distance:r};
+    for(const index of [optimized,reference,publicIndex]){
+      assert.deepEqual(index.hitTest(cx,cy,r),center);
+      assert.equal(index.hitTest(cx,cy,next(r,-1)),undefined);
+      assert.equal(index.hitTest(cx,cy,0),undefined);
+      assert.equal(index.hitTest(plot.x-scale,cy,M),undefined);
+    }
+  }
+});

@@ -48,12 +48,18 @@ test('radial miss guard never replaces the rounded primitive tolerance boundary'
   const outer=remap(base,{x:0,y:-P,width:2*P,height:2*P},P,0,P/2,P-1);
   const inner=remap(base,{x:0,y:-2*P,width:4*P,height:4*P},P,0,P-1,2*P);
   for(const [scene,x] of [[outer,.5],[inner,1.5]]){
-    const {index,oracle,stats,reset}=measured(scene),expected=oracle.hitTest(x,0,.5);
-    assert.ok(expected,'exact half-unit hit must remain eligible');
-    assert.equal(expected.distance,.5);
+    const {index,oracle,stats,reset}=measured(scene);
+    // Exact X-axis clearance is 1/2 for either band. The negative
+    // cardinal direction is the common seam of ordinals 63 and 64.
+    const expected={...scene.hitTargets[64],distance:.5};
+    assert.deepEqual(oracle.hitTest(x,0,.5),expected);
     reset();assert.deepEqual(index.hitTest(x,0,.5),expected);
     assert.ok(stats.geometry>0);
-    for(const t of [0,.25,neighbor(.5,-1),neighbor(.5,1),M])assert.deepEqual(index.hitTest(x,0,t),oracle.hitTest(x,0,t));
+    for(const t of [0,.25,neighbor(.5,-1),neighbor(.5,1),M]){
+      const wanted=t<.5?undefined:expected;
+      assert.deepEqual(index.hitTest(x,0,t),wanted);
+      assert.deepEqual(oracle.hitTest(x,0,t),wanted);
+    }
   }
 });
 test('extreme scales bypass annular pruning and preserve the original scan',()=>{

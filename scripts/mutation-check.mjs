@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"radial-center-wrong-paint-order","path":"src/hit.ts","before":"if(dx===0&&dy===0)return last.innerRadius<=tolerance?result(n-1,last.innerRadius):undefined;","after":"if(dx===0&&dy===0)return last.innerRadius<=tolerance?result(0,last.innerRadius):undefined;","tests":["radial-nearest.test.mjs","radial-index.test.mjs"]},
   {"id":"sector-edge-outer-endpoint-clamp","path":"src/affine-fallback.ts","before":"else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=hi;","after":"else if(subtract(dot,multiply(norm,hi)).n>=0n)edge=lo;","tests":["sector-hit-precision.test.mjs"]},
   {"id":"sector-center-hole-distance","path":"src/hit.ts","before":"if(d===0)return g.innerRadius;","after":"if(d===0)return 0;","tests":["radial-layout-precision.test.mjs"]},
   {"id":"time-ticks-double-rounding","path":"src/scales.ts","before":"const v=exactEpochAffine(i,0,count-1,a,b)||0;","after":"const v=Math.round(exactAffine(i,0,count-1,a,b))||0;","tests":["scale-projection-precision.test.mjs"]},
