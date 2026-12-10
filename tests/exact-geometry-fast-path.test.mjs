@@ -58,3 +58,43 @@ test('direct midpoint arithmetic retains ties-to-even across subnormal, binade a
  assert.equal(exactRadialGap(0,1,R,0,R,false),2**-54);
  assert.equal(exactRadialGap(0,m,1,0,1,false),m);
 });
+
+test('noncardinal exact radial and edge distances preserve 3-4-5 triangles across binary64 scales',()=>{
+ // All fixtures are dyadic integers times a power of two, including
+ // the subnormal lattice. The 3-4-5 triangle and orthogonal projection
+ // give exact distances without hypot, sqrt or production helpers.
+ let checked=0;
+ for(const exponent of [-1074,-1022,-500,0,500,1018]){
+  const unit=2**exponent,cx=8*unit,cy=-8*unit;
+  for(const sx of [-1,1])for(const sy of [-1,1]){
+   const x=cx+sx*3*unit,y=cy+sy*4*unit;
+   assert.equal(exactRadialGap(x,y,cx,cy,4*unit,false),unit);
+   assert.equal(exactRadialGap(x,y,cx,cy,5*unit,false),0);
+   assert.equal(exactRadialGap(x,y,cx,cy,6*unit,true),unit);
+   assert.equal(exactRadialGap(x,y,cx,cy,5*unit,true),0);
+   assert.equal(exactRadialGap(x,y,cx,cy,4*unit,true),0);
+   assert.equal(exactRadialGap(x,y,cx,cy,6*unit,false),0);
+   checked+=6;
+  }
+  // Direction (3/4,1) has norm 5/4. The interior projection
+  // (6,8) at t=8 is perpendicular to (4,-3); both endpoint
+  // cases have distance five as well. Radii are parameter bounds.
+  for(const sign of [-1,1]){
+   const u=sign*.75,v=sign;
+   const point=(x,y)=>[cx+sign*x*unit,cy+sign*y*unit];
+   const edge=(x,y)=>exactSectorEdgeGap(...point(x,y),cx,cy,u,v,4*unit,12*unit);
+   assert.equal(edge(10,5),5*unit);
+   assert.equal(edge(2,11),5*unit);
+   assert.equal(edge(0,0),5*unit);
+   assert.equal(edge(12,16),5*unit);
+   assert.equal(edge(6,8),0);
+   // Exact determinant signs relative to the original center.
+   const side=(x,y)=>exactRaySide(...point(x,y),cx,cy,u,v);
+   assert.equal(side(6,8),0);
+   assert.equal(side(6,9),1);
+   assert.equal(side(6,7),-1);
+   checked+=8;
+  }
+ }
+ assert.equal(checked,240);
+});

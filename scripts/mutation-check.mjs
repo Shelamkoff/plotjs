@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"packed-contour-forward-locality-stale","path":"src/hit-storage.ts","before":"if(i>=end&&i<ends[last+1]!)return this.#last=last+1;","after":"if(i>=end&&i<ends[last+1]!)return this.#last=last;","tests":["packed-contour-mutation-witness.test.mjs"]},
+  {"id":"exact-edge-cross-product-sign","path":"src/affine-fallback.ts","before":"const cross=subtract(multiply(du,dy),multiply(dv,dx));","after":"const cross=add(multiply(du,dy),multiply(dv,dx));","tests":["exact-geometry-fast-path.test.mjs"]},
   {"id":"segmented-run-include-gap-end","path":"src/ring-segments.ts","before":"if(start>=0){visit(start,index,ascending);start=-1;}","after":"if(start>=0){visit(start,index+1,ascending);start=-1;}","tests":["segmented-runs.test.mjs"]},
   {"id":"aligned-stack-omit-last-tail-x","path":"src/stack-alignment.ts","before":"for(let j=overlap.count;j<first.length;j++)if(first.xAt(j)!==b.xAt(j))return undefined;","after":"for(let j=overlap.count;j<first.length-1;j++)if(first.xAt(j)!==b.xAt(j))return undefined;","tests":["stack-alignment.test.mjs"]},
   {"id":"dense-equal-count-stale-mark","path":"src/stream-geometry.ts","before":"if(prior.before===0&&current.before===current.total&&prior.total===current.total)return [mark];","after":"if(prior.total===current.total)return [mark];","tests":["stream-scatter.test.mjs"]},
