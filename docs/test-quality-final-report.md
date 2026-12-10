@@ -1,0 +1,64 @@
+# Test quality audit — consolidated acceptance evidence
+
+Date: 2026-12-10  
+Original revision: `d5c8e5b3ce529564a8bf6bda1b305d87dbd3ee9c`  
+Latest assessed revision: `4c9435e2e2a17df23744629c6dbb889f2455062b`
+
+## Scope and cumulative changes
+
+| Measure | Original | Latest assessed | Change |
+| --- | ---: | ---: | ---: |
+| Top-level Node test files | 131 | 187 | +56 (42.7%) |
+| Successfully executed Node tests | 991 | 1320 | +329 (33.2%) |
+| Curated mutation IDs | 276 | 591 | +315 (114.1%) |
+
+The comparison includes 150 commits and 218 changed files before this documentation update. All 131 original top-level Node test files were modified, and 56 were added. None was removed. File changes are a scope measure, not a proof of semantic correctness.
+
+The only changed runtime file relative to the original revision is `src/scales.ts` (three inserted lines, one deleted). Commit [794f127](https://github.com/Shelamkoff/plotjs/commit/794f12796158717146e03d6626fc5c8266c60bcc) corrects a decimal nice-tick that can round to negative zero: the decimal grid emits canonical positive zero. Ordinary linear fallback and source-data signed-zero semantics are unchanged. No feature removal or intentional public declaration change was introduced. The other changes concern test witnesses, independent references, execution evidence, browser/benchmark verification and documentation.
+
+## Acceptance matrix
+
+| Gate | Revision | Result and evidence |
+| --- | --- | --- |
+| Node 22/24 build, tests, package, public API | `4c9435e` | [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48648130023): both jobs passed; 1320/1320 tests on each runtime, 187 files, zero failed/skipped/todo/cancelled; 162 public names and 165 reachable declarations, exact comparison with zero changes |
+| Browser smoke, demo, interaction and accessibility | `4c9435e` | [Interaction and accessibility](https://github.com/Shelamkoff/plotjs/actions/runs/48648130036): all six jobs passed |
+| Private package preview | `4c9435e` | [Private release preview](https://github.com/Shelamkoff/plotjs/actions/runs/48648130066): passed |
+| Full curated mutation catalogue | `9694c3a` | [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48636280871): 214/214 jobs passed, including 195/195 mutation groups covering 591/591 IDs |
+| Independent numerical references, browser load and retention | `9694c3a` | Same Extended quality run: both numerical-reference jobs, seven browser-load shards, six browser-retention workloads and all three browser compatibility jobs passed |
+| Fresh inventory and selected mutation evidence | `4c9435e` | [Test quality audit](https://github.com/Shelamkoff/plotjs/actions/runs/48648129999): queued at assessment; not credited as passed |
+| Fresh full catalogue and extended matrix | `4c9435e` | [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48648201867): queued at assessment; not credited as passed |
+
+The two commits after the last complete Extended quality run change tests, browser assertions, the selected audit workflow and documentation only. Runtime source, mutation definitions, full mutation-plan manifest and full Extended quality workflow are unchanged. This establishes continuity of the tested library and catalogue, **not** that the new tests have passed every negative control.
+
+## Coverage and audit dispositions
+
+Last completed V8 coverage evidence, revision `a60f7d7`, [Test quality audit](https://github.com/Shelamkoff/plotjs/actions/runs/48644352971):
+
+| Node | Lines | Branches | Functions | Modules |
+| --- | ---: | ---: | ---: | ---: |
+| 22 | 99.12% (12267/12376) | 96.69% (7747/8012) | 99.34% (1061/1068) | 55/55 |
+| 24 | 99.12% (12267/12376) | 96.70% (7747/8011) | 99.34% (1061/1068) | 55/55 |
+
+These are compiled-library coverage metrics, not proof of exhaustive behavior or a generated whole-source mutation score. Runtime-dependent branch totals are preserved rather than merged.
+
+All 133 original inventory candidates have been dispositioned: 62 unmatched exception assertions strengthened and 71 conditional sites reviewed. Six formerly unchecked/excluded cases now have explicit assertions; 65 legitimate conditional traversals or already-verified alternatives remain. See [conditional review ledger](test-quality-conditional-review.md). Zero unmatched exception candidates was confirmed on `a60f7d7`; the expected fresh conditional count is 65 and requires current inventory verification. All test files were exercised in Check on the latest revision. Manual review, file modification, executed tests and mutation evidence are deliberately distinct metrics.
+
+## Newly verified browser evidence
+
+The actual Interaction and accessibility job logs for `4c9435e` report the following, across the fixed demo matrix:
+
+| Browser | Smoke | Demo chart choices | Accessibility fixtures | Confirmed axe violations | Min. SVG label paint contrast | Min. control contrast | Misaligned/invalid table cells |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chromium 141.0.7390.37 | pass | 15 | 13 | 0 | 13.185:1 | 11.913:1 | 0 |
+| Firefox 142.0.1 | pass | 15 | 13 | 0 | 13.185:1 | 11.913:1 | 0 |
+| WebKit 26.0 | pass | 15 | 13 | 0 | 13.185:1 | 11.913:1 | 0 |
+
+All 39 fixtures passed the new computed opaque SVG paint contrast, native table caption/visible column scope, row-count and physical column alignment assertions. The browser scripts also verify legend, keyboard datum and viewport operations, highlight alignment, source table, zoom/reset, theme changes and resizing. No browser errors were reported.
+
+Axe still reports incomplete `color-contrast` and `th-has-data-cells` categories. No rules were suppressed. Explicit paint/DOM/layout checks supply independent evidence for the tested fixtures, but cannot certify all composited pixels, screen-reader association, all host environments or WCAG compliance.
+
+## Closure status
+
+The planned top-level Node-file improvement and the inventory review are complete. The last full catalogue was killed in its entirety on `9694c3a`; latest ordinary, compatibility and browser checks are green. Two latest-revision audit workflows remain pending. Final acceptance must be attached to a completed run on the identical assessed revision, without conflating a queued job or a previous result with fresh execution. If current evidence returns 65 conditional sites and no unmatched exception candidates, all strict mutation groups pass, and numerical, load and retention jobs pass, record the run IDs and close the defined audit scope. Manual accessibility evaluation and any wider, automatically generated mutation campaign are separately scoped follow-ups, not claims of this audit.
+
+See [cumulative audit history](test-quality-audit.md) for individual findings, independent witnesses, prior failures and corrections.
