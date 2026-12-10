@@ -53,14 +53,19 @@ test('scatter spill and dense ties remain sorted across repeated updates',()=>{
  for(const radius of [3,1000]){
   const n=4096,ring=make(n,Array.from({length:n},(_,i)=>({x:50,y:50,size:i})));
   const spec=()=>config(ring.snapshot(),{}, {style:{radius}}),f=fixture(spec()),first=f.index(),old=f.grid,previous=f.built.scene;
-  const g=previous.hitTargets[0].geometry;if(radius===1000)assert.equal(old.spill.length,n);
+  const g=previous.hitTargets[0].geometry;
+  assert.equal(g.kind,'circle');assert.equal(g.radius,radius);
+  if(radius===1000)assert.equal(old.spill.length,n);
+  const wanted=size=>({source:{kind:'cartesian',seriesId:'a',pointIndex:n-1,point:{x:50,y:50,size}},geometry:g,distance:0});
+  assert.deepEqual(first.hitTest(g.x,g.y,0),wanted(n-1));
   for(let t=0;t<12;t++){ring.appendMany([{x:50,y:50,size:n+t*2},{x:50,y:50,size:n+t*2+1}]);f.update(spec());const next=f.index();
    inspect(f.grid);assert.equal(f.grid.base,2*(t+1));
-   for(const tolerance of [0,6,Number.MAX_VALUE])assert.equal(next.hitTest(g.x,g.y,tolerance).source.pointIndex,n-1);
-   if(radius===1000)assert.equal(f.grid.spill.length,n);
+   for(const tolerance of [0,6,Number.MAX_VALUE])assert.deepEqual(next.hitTest(g.x,g.y,tolerance),wanted(n+t*2+1));
+   assert.deepEqual(first.hitTest(g.x,g.y,0),wanted(n-1));
+   if(radius===1000)assert.deepEqual(f.grid.spill,Uint32Array.from({length:n},(_,i)=>i+2*(t+1)));
   }
-  assert.equal(first.hitTest(g.x,g.y,0).source.point.size,n-1);
-  assert.equal(f.index().hitTest(g.x,g.y,0).source.point.size,n+23);
+  assert.deepEqual(first.hitTest(g.x,g.y,0),wanted(n-1));
+  assert.deepEqual(f.index().hitTest(g.x,g.y,0),wanted(n+23));
   compare(first,previous);compare(f.index(),f.built.scene);
  }
 });
@@ -140,10 +145,12 @@ test('spill-only FIFO edits retain the immutable cell table but refresh the spil
  const index=f.index(),grid=f.grid;
  assert.equal(grid.bins,old.bins);assert.notEqual(grid.spill,old.spill);
  assert.notEqual(grid.duplicates,old.duplicates);assert.deepEqual(grid.duplicates.ranges,[1,n+1]);
- assert.equal(old.spill[0],0);assert.equal(grid.spill[0],1);
+ assert.deepEqual(old.spill,Uint32Array.from({length:n},(_,i)=>i));
+ assert.deepEqual(grid.spill,Uint32Array.from({length:n},(_,i)=>i+1));
  const g=previous.hitTargets[0].geometry;
- assert.equal(first.hitTest(g.x,g.y,0).source.point.size,n-1);
- assert.equal(index.hitTest(g.x,g.y,0).source.point.size,n);
+ const wanted=size=>({source:{kind:'cartesian',seriesId:'a',pointIndex:n-1,point:{x:50,y:50,size}},geometry:g,distance:0});
+ assert.deepEqual(first.hitTest(g.x,g.y,0),wanted(n-1));
+ assert.deepEqual(index.hitTest(g.x,g.y,0),wanted(n));
  compare(first,previous);compare(index,f.built.scene);inspect(grid);
 });
 test('fully clipped FIFO edits share cell and spill storage but preserve new ordinal metadata',()=>{
@@ -156,5 +163,13 @@ test('fully clipped FIFO edits share cell and spill storage but preserve new ord
  assert.equal(grid.memberships,old.memberships);assert.notEqual(grid.duplicates,old.duplicates);
  assert.deepEqual(grid.duplicates.ranges,[32,n-32,n-32,n+1]);
  assert.deepEqual(old.duplicates.ranges,[0,32,32,n-32,n-32,n]);
+ const g=previous.hitTargets[32].geometry;
+ const wanted=pointIndex=>({source:{kind:'cartesian',seriesId:'a',pointIndex,point:{x:50,y:50,size:n-33}},geometry:g,distance:0});
+ for(const tolerance of [0,6,Number.MAX_VALUE]){
+  assert.deepEqual(first.hitTest(g.x,g.y,tolerance),wanted(n-33));
+  assert.deepEqual(index.hitTest(g.x,g.y,tolerance),wanted(n-34));
+ }
+ const clipped=previous.hitTargets[0].geometry;
+ assert.equal(index.hitTest(clipped.x,clipped.y,Number.MAX_VALUE),undefined);
  compare(first,previous);compare(index,f.built.scene);inspect(grid);
 });
