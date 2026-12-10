@@ -184,5 +184,6 @@
   "viewport-repeat-candidate-preview prepared-layout-stays-busy-after-preview",
   "grouped-columns-ignore-singleton-extent named-axis-default-offset-half",
   "stream-line-singleton-radius",
-  "scalar-bubble-compact-source-ordinal segmented-visible-range-drop-last"
+  "scalar-bubble-compact-source-ordinal segmented-visible-range-drop-last",
+  "bubble-summary-reuse-expired-block-prefix composed-summary-skip-reversal-uniqueness"
 ]

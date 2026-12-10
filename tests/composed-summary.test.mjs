@@ -139,3 +139,74 @@ test('seeded snapshot growth, wraps, gaps, nonmonotone order and skipped frames 
   }
  }
 });
+
+test('composed FIFO revalidates nonadjacent duplicate X after direction changes and recovers without stale geometry',()=>{
+ // Explicit row histories and expected order/count do not depend on
+ // RingBuffer, production summaries or a fresh scene.
+ const p=(x,y)=>({x,y});
+ const first=[p(2,2),p(4,null),p(6,4),p(8,1)];
+ const stages=[
+  {append:[p(6,null)],rows:[p(4,null),p(6,4),p(8,1),p(6,null)],order:'duplicate',count:0},
+  {append:[p(3,3)],rows:[p(6,4),p(8,1),p(6,null),p(3,3)],order:'duplicate',count:0},
+  {append:[p(2,2)],rows:[p(8,1),p(6,null),p(3,3),p(2,2)],order:'descending',count:3},
+  {append:[p(10,4)],rows:[p(6,null),p(3,3),p(2,2),p(10,4)],order:'unordered',count:3},
+  {append:[p(3,null)],rows:[p(3,3),p(2,2),p(10,4),p(3,null)],order:'duplicate',count:0},
+  {append:[p(12,2),p(10,null),p(8,4),p(6,1)],rows:[p(12,2),p(10,null),p(8,4),p(6,1)],order:'descending',count:3}
+ ];
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const barLayout of ['grouped','stacked'])for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(4,{snapshotStorage});ring.appendMany(first);
+  const make=()=>spec([series('a',ring.snapshot(),{style:{barWidth:4,fill:'red'}})],{
+   width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},orientation,barLayout,
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]}});
+  const horizontal=orientation==='horizontal';
+  function verify(scene,index,rows){
+   const hits=rows.flatMap((point,pointIndex)=>{
+    if(point.y===null)return [];
+    const category=32+8*point.x-2,extent=8*point.y;
+    const geometry=horizontal?{kind:'rect',x:32,y:category,width:extent,height:4}:
+      {kind:'rect',x:category,y:160-extent,width:4,height:extent};
+    return [{source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry}];
+   });
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.deepEqual(scene.marks,[{type:'rects',color:'red',coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))}]);
+   assert.deepEqual(scene.hitTargets,hits);
+   // All visible values are at least one, so the half-unit probe
+   // intersects exactly the bar at the independently known category.
+   for(const x of [2,3,4,6,8,10,12]){
+    const target=hits.find(t=>t.source.point.x===x),position=horizontal?[36,32+8*x]:[32+8*x,156];
+    assert.deepEqual(index.hitTest(...position,0),target?{...target,distance:0}:undefined);
+   }
+   return hits;
+  }
+  let renders=0,updates=0;
+  const chart=createChartEngine(make(),{render(){renders++;},destroy(){}});chart.on('update',()=>updates++);
+  const oldScene=chart.getScene(),oldIndex=createHitIndex(oldScene);
+  let committedRows=first,commits=0;
+  const current=()=>{
+   const hits=verify(chart.getScene(),chart,committedRows);
+   assert.equal(chart.getHitTargetCount(),hits.length);
+   for(const [i,t] of hits.entries())assert.deepEqual(chart.getHitTargetAt(i),t);
+   assert.deepEqual([renders,updates],[commits+1,commits]);
+  };
+  try{
+   current();
+   for(const stage of stages){
+    ring.appendMany(stage.append);const data=ring.snapshot(),frame=chart.getFrame();
+    assert.deepEqual([...data],stage.rows);
+    // Exercise the chart before the internal summary to avoid
+    // accidentally warming a cache and bypassing incremental proof.
+    if(stage.order==='duplicate'){
+     assert.throws(()=>chart.update(make()),{name:'RangeError',message:'Duplicate X in composed bar series a'});
+     assert.equal(chart.getFrame(),frame);
+    }else{
+     chart.update(make());committedRows=stage.rows;commits++;
+     assert.notEqual(chart.getFrame(),frame);
+    }
+    assert.deepEqual(composedSummary(data),{order:stage.order,duplicate:stage.order==='duplicate',count:stage.count});
+    current();verify(oldScene,oldIndex,first);checked++;
+   }
+  }finally{chart.destroy();}
+ }
+ assert.equal(checked,48);
+});

@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"bubble-summary-reuse-expired-block-prefix","path":"src/bubble-size.ts","before":"if(oldStart===original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","after":"if(oldStart<=original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","tests":["bubble-size-stream.test.mjs"]},
+  {"id":"composed-summary-skip-reversal-uniqueness","path":"src/composed-summary.ts","before":"if(order==='unordered')order=fullOrder(data);","after":"if(order==='unordered')order='unordered';","tests":["composed-summary.test.mjs"]},
   {"id":"scalar-bubble-compact-source-ordinal","path":"src/series.ts","before":"select?.(index);","after":"select?.(i/3);","tests":["scalar-columnar.test.mjs"]},
   {"id":"segmented-visible-range-drop-last","path":"src/ring-segments.ts","before":"for(let i=from,limit=from+n;i<limit;i++)if(!Number.isNaN(y[i]!))count++;","after":"for(let i=from,limit=from+n;i<limit-1;i++)if(!Number.isNaN(y[i]!))count++;","tests":["visible-count.test.mjs"]},
   {"id":"stream-line-singleton-radius","path":"src/stream-geometry.ts","before":"mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});","after":"mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.lineWidth}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});","tests":["stream-geometry.test.mjs"]},

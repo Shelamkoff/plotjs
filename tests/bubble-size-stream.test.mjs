@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,createRegistry,createChartEngine,buildScene,createHitIndex,SeriesRegistry} from '../dist/index.js';
 import {bubbleExtent} from '../dist/series.js';
+import {columnarBubbleSizes} from '../dist/bubble-size.js';
 const row=i=>({x:(i*17%997)/10,y:i%97===96?null:(i*37%991)/100-5,size:i%97===96?-1:i%31});
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
 const series=(data,extra={})=>({id:'a',kind:'bubble',data,...extra});
@@ -112,4 +113,43 @@ test('seeded snapshot growth, wraps, skipped sources, clears and invalid sizes a
    if(t%4!==0)previous=next;
   }
  }
+});
+
+test('blockwise Bubble metadata preserves literal extrema and the valid prefix after FIFO expiry',()=>{
+ const n=2051;
+ const initial=Array.from({length:n},(_,i)=>({x:i%16,y:i===1023?null:1,size:i===1023?-1:i===0?64:i===1?1:4}));
+ const check=(data,previous,expected)=>{
+  assert.deepEqual(columnarBubbleSizes(data,previous),expected);
+  assert.ok(Object.isFrozen(columnarBubbleSizes(data)));
+  if(!expected.invalid)assert.deepEqual(bubbleExtent(series(data)),{max:expected.max,count:expected.count,domain:expected.max});
+ };
+ const a={max:64,minPositive:1,count:n-1,invalid:false},
+  b={max:4,minPositive:1,count:n-1,invalid:false},
+  c={max:16,minPositive:4,count:n-1,invalid:false},
+  d={max:16,minPositive:4,count:n-3,invalid:true},
+  e={max:2,minPositive:2,count:n-2,invalid:false};
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const ring=new RingBuffer(n,{snapshotStorage});ring.appendMany(initial);
+  const old=ring.snapshot();assert.deepEqual([...old],initial);check(old,undefined,a);
+  ring.append({x:1,y:1,size:4});const second=ring.snapshot();check(second,old,b);
+  ring.append({x:2,y:1,size:16});const third=ring.snapshot();check(third,second,c);
+  ring.appendMany([{x:3,y:1,size:9},{x:4,y:1,size:-1},{x:5,y:1,size:100}]);
+  const invalid=ring.snapshot();check(invalid,third,d);
+  // A limit exceeded before the first invalid observation must win.
+  // The size 100 after the invalid row cannot affect that decision.
+  for(const [limit,message] of [[4,'Bubble size exceeds sizeDomainMax'],[15,'Bubble size exceeds sizeDomainMax'],
+   [16,'Bubble size must be finite and nonnegative'],[99,'Bubble size must be finite and nonnegative'],
+   [undefined,'Bubble size must be finite and nonnegative']]){
+   const s=series(invalid,{sizeDomainMax:limit});
+   assert.throws(()=>bubbleExtent(s),{name:'RangeError',message});
+   assert.throws(()=>buildScene(spec(invalid,{sizeDomainMax:limit})),{name:'RangeError',message});
+  }
+  const recoveredRows=Array.from({length:n},(_,i)=>({x:i%16,y:i===0?null:1,size:i===0?-1:i===1?-0:2}));
+  ring.appendMany(recoveredRows);const recovered=ring.snapshot();
+  assert.deepEqual([...recovered],recoveredRows);check(recovered,invalid,e);
+  for(const [data,expected] of [[old,a],[second,b],[third,c],[invalid,d],[recovered,e]])check(data,undefined,expected);
+  assert.deepEqual([...old],initial);checked+=5;
+ }
+ assert.equal(checked,10);
 });
