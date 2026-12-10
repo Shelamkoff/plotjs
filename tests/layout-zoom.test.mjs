@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LinearScale,LogScale,ColumnarData,buildScene,previewChartLayout,createRegistry,solveViewportZoom} from '../dist/index.js';
+import {ColumnarData,buildScene,previewChartLayout,createRegistry,solveViewportZoom} from '../dist/index.js';
 
 const base={width:600,height:400,hitTesting:true,
  xAxis:{domain:[0,1000],ticks:5,format:v=>v>=900?'wide':'short'},
@@ -49,14 +49,21 @@ test('layout-aware zoom uses transformed log coordinates, continuous time scorin
   ['linear',[0,1000],[100,900]],['log',[1,1e8],[100,1e6]],['time',[0,10000000],[1000000,9000000]],['category',[-.5,99.5],[9.5,89.5]]
  ]){
   const axis={kind,fullDomain,domain,range:[10,410]};
-  const source=kind==='log'?new LogScale(domain,axis.range):new LinearScale(domain,axis.range);
-  const position=150,value=source.invert(position);
-  const result=solveViewportZoom(axis,2,{position,nextRange:axis.range,previewRange:()=>[50,350]});
-  const target=kind==='log'?new LogScale(result.viewport,[50,350]):new LinearScale(result.viewport,[50,350]);
-  close(target.map(value),position,kind==='time'?.001:1e-7);
-  assert.equal(result.converged,true);assert.ok(result.passes<=2);
-  if(kind==='time')assert.ok(result.viewport.every(Number.isInteger));
-  if(kind==='category')assert.ok(result.viewport.some(v=>!Number.isInteger(v)));
+  // Original cursor fraction 7/20, new fraction 1/3. Independently
+  // calculate both proposals in data or decimal exponent space.
+  const wanted={
+   linear:[[240,640],[100+280-400/3,500+280-400/3]],
+   log:[[10**2.7,10**4.7],[10**(3.4-2/3),10**(5.4-2/3)]],
+   time:[[2400000,6400000],[2466667,6466667]],
+   category:[[23.5,63.5],[9.5+28-40/3,49.5+28-40/3]]
+  }[kind];
+  const seen=[],result=solveViewportZoom(axis,2,{position:150,nextRange:axis.range,previewRange:v=>{seen.push(v);return [50,350];}});
+  assert.equal(result.converged,true);assert.equal(result.passes,2);assert.equal(seen.length,2);
+  for(let pass=0;pass<2;pass++)for(let j=0;j<2;j++)close(seen[pass][j],wanted[pass][j],kind==='log'?wanted[pass][j]*2e-13:1e-7);
+  assert.deepEqual(result.viewport,seen[1]);
+  close(result.pixelError,kind==='time'?.000025:0,kind==='time'?1e-7:1e-7);
+  if(kind==='time')assert.deepEqual(result.viewport,wanted[1]);
+  if(kind==='category')assert.ok(result.viewport.every(v=>!Number.isInteger(v)));
  }
 });
 test('bounded cyclic or unreachable layouts return the best evaluated proposal with explicit residual error',()=>{

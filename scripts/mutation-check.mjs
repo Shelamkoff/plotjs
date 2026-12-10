@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"viewport-repeat-candidate-preview","path":"src/viewport.ts","before":"if(seen.some(domain=>sameBounds(domain,viewport)))break;","after":"if(Boolean(0)&&seen.some(domain=>sameBounds(domain,viewport)))break;","tests":["layout-pan.test.mjs","layout-zoom.test.mjs"]},
+  {"id":"prepared-layout-stays-busy-after-preview","path":"src/scene.ts","before":"try{return previewPreparedLayout(state,viewport);}finally{busy=false;}","after":"try{return previewPreparedLayout(state,viewport);}finally{busy=true;}","tests":["prepared-layout.test.mjs"]},
   {"id":"axis-insets-ignore-secondary-offset","path":"src/axis-label-layout.ts","before":"const outward=offset+gap+(horizontal?height:width);","after":"const outward=gap+(horizontal?height:width);","tests":["auto-insets.test.mjs"]},
   {"id":"axis-rotation-ignore-outward-sign","path":"src/axis-label-layout.ts","before":"const center=position+outward*(gap+(horizontal?height:width)/2);","after":"const center=position+(gap+(horizontal?height:width)/2);","tests":["axis-label-rotation.test.mjs"]},
   {"id":"svg-render-hidden-x-label","path":"src/svg.ts","before":"for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap","after":"for(const tick of scene.xTicks){labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap","tests":["svg.test.mjs"]},

@@ -180,5 +180,6 @@
   "stream-detach-exclusive-threshold",
   "stream-grid-reject-exact-membership-budget directory-include-equal-expiry-ordinal",
   "path-admission-exclusive-coordinate-boundary path-transition-ignore-expired-prefix",
-  "axis-insets-ignore-secondary-offset axis-rotation-ignore-outward-sign svg-render-hidden-x-label"
+  "axis-insets-ignore-secondary-offset axis-rotation-ignore-outward-sign svg-render-hidden-x-label",
+  "viewport-repeat-candidate-preview prepared-layout-stays-busy-after-preview"
 ]

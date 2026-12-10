@@ -49,17 +49,18 @@ test('prepared layout snapshots input values, dimensions, categories and formatt
 });
 test('prepared layout never calls a series builder, rejects recursive preview, and recovers after callback failure',()=>{
  let measurements=0,built=0,prepared,reenter=false,fail=false;
+ const failure=Error('formatter failure');
  const registry=createRegistry().register('probe',{measure(){measurements++;return {xPadding:12,yPadding:8};},build(){built++;throw Error('geometry must not build');}});
  const spec={...base,series:[{id:'p',kind:'probe',data:[{x:0,y:0},{x:10,y:2}]}],xAxis:{domain:[0,10],format:v=>{
-  if(reenter)prepared.preview([1,9]);if(fail)throw Error('formatter failure');return String(v);
+  if(reenter)prepared.preview([1,9]);if(fail)throw failure;return String(v);
  }}};
  prepared=prepareViewportLayout(spec,registry);
  assert.equal(measurements,1);assert.equal(built,0);
  const expected=prepared.preview([2,8]);
  assert.deepEqual(expected,candidateWithRegistry([2,8]));
  function candidateWithRegistry(viewport){return previewChartLayout(next(spec,viewport),registry);}
- reenter=true;assert.throws(()=>prepared.preview([2,8]),/busy/);reenter=false;
- fail=true;assert.throws(()=>prepared.preview([2,8]),/formatter failure/);fail=false;
+ reenter=true;assert.throws(()=>prepared.preview([2,8]),{name:'Error',message:'Prepared viewport layout is busy'});reenter=false;
+ fail=true;assert.throws(()=>prepared.preview([2,8]),error=>error===failure);fail=false;
  assert.deepEqual(prepared.preview([2,8]),expected);assert.equal(measurements,2);assert.equal(built,0);
 });
 test('million-row stacked candidates reuse the validated preparation without source access',()=>{
@@ -82,4 +83,39 @@ test('prepared candidate solver produces the same result and residual error as f
  const optimized=solveViewportZoom(old.navigation.x,2,{...options,previewRange:v=>prepared.preview(v).navigation.x.range});
  const fresh=solveViewportZoom(old.navigation.x,2,{...options,previewRange:v=>candidate(spec,v).navigation.x.range});
  assert.deepEqual(optimized,fresh);assert.equal(optimized.converged,true);
+});
+
+test('prepared layout recomputes only logical X reservation and keeps independent value-axis domains',()=>{
+ // Explicit domains, no series and constant measured value labels.
+ // X changes from 16x8 to 80x40 when any tick is >=64.
+ // The axis gap is 4; the secondary axis offset is 16.
+ const cases=[
+  {orientation:'vertical',small:{x:28,y:16,width:432,height:224},wide:{x:40,y:16,width:420,height:196},
+   smallX:[28,460],wideX:[40,460],smallY:[240,16],wideY:[212,16]},
+  {orientation:'horizontal',small:{x:20,y:32,width:476,height:208},wide:{x:84,y:32,width:412,height:204},
+   smallX:[32,240],wideX:[32,236],smallY:[20,496],wideY:[84,496]}
+ ];
+ for(const wanted of cases){
+  let xFormats=0,yFormats=0;
+  const config={width:512,height:256,orientation:wanted.orientation,series:[],insets:{left:16,right:16,top:16,bottom:16},theme:{tickGap:4},
+   xAxis:{domain:[0,128],ticks:3,format:v=>{xFormats++;return v>=64?'wide':'small';}},
+   yAxis:{domain:[0,16],ticks:3,format:v=>{yFormats++;return 'primary';}},
+   yAxes:[{id:'alt',domain:[-8,8],offset:16,ticks:3,format:v=>{yFormats++;return 'alt';}}],
+   axisLabelLayout:{autoInsets:true,measure:label=>({small:{width:16,height:8},wide:{width:80,height:40},primary:{width:24,height:8},alt:{width:32,height:12}}[label])}};
+  const prepared=prepareViewportLayout(config);
+  assert.equal(xFormats,3);assert.equal(yFormats,6);
+  for(const [domain,wide] of [[[0,32],false],[[64,96],true],[[0,32],false]]){
+   const result=prepared.preview(domain),rangeX=wide?wanted.wideX:wanted.smallX,rangeY=wide?wanted.wideY:wanted.smallY;
+   assert.deepEqual(result,{
+    plot:wide?wanted.wide:wanted.small,
+    navigation:{orientation:wanted.orientation,
+     x:{kind:'linear',fullDomain:[0,128],domain,range:rangeX},
+     yAxes:[{id:'primary',kind:'linear',fullDomain:[0,16],domain:[0,16],range:rangeY},
+      {id:'alt',kind:'linear',fullDomain:[-8,8],domain:[-8,8],range:rangeY}]}
+   });
+   assert.ok(Object.isFrozen(result)&&Object.isFrozen(result.navigation)&&Object.isFrozen(result.plot));
+   assert.equal(yFormats,6);
+  }
+  assert.equal(xFormats,12);
+ }
 });

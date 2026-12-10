@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LinearScale,LogScale,buildScene,prepareViewportLayout,solveViewportPan,solveViewportPinch} from '../dist/index.js';
+import {buildScene,prepareViewportLayout,solveViewportPan,solveViewportPinch} from '../dist/index.js';
 
 const close=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<=tol,JSON.stringify({a,b,tol}));
 const axis={kind:'linear',fullDomain:[0,100],domain:[20,80],range:[0,100]};
@@ -36,16 +36,26 @@ test('transformed pinch handles log, time, category and virtual exterior midpoin
   ['time',[0,10000000],[3000000,7000000]],['category',[-.5,99.5],[29.5,69.5]]
  ]){
   const a={kind,fullDomain,domain,range:[10,110]},targetRange=[20,120];
-  const result=solveViewportPinch(a,2,{sourcePosition:40,targetPosition:70,nextRange:a.range,previewRange:()=>targetRange});
-  const Scale=kind==='log'?LogScale:LinearScale;
-  const before=new Scale(domain,a.range),after=new Scale(result.viewport,targetRange);
-  assert.ok(result.converged);close(after.map(before.invert(40)),70,kind==='time'?.001:1e-8);
-  if(kind==='time')assert.ok(result.viewport.every(Number.isInteger));
-  if(kind==='log')close(Math.log(result.viewport[1]/result.viewport[0]),Math.log(domain[1]/domain[0])/2);
-  else close(result.viewport[1]-result.viewport[0],(domain[1]-domain[0])/2,kind==='time'?1:1e-8);
+  const seen=[],result=solveViewportPinch(a,2,{sourcePosition:40,targetPosition:70,nextRange:a.range,previewRange:v=>{seen.push(v);return targetRange;}});
+  // Source fraction .3, first target .6, then .5. The final
+  // window has half the original span and starts .05 spans later.
+  // Exterior fractions -.2 and -.4 cancel at factor 2.
+  const wanted={
+   linear:[[30,50],[32,52],[30,50]],
+   log:[[100,1000],[10**2.1,10**3.1],[100,1000]],
+   time:[[3000000,5000000],[3200000,5200000],[3000000,5000000]],
+   category:[[29.5,49.5],[31.5,51.5],[29.5,49.5]]
+  }[kind];
+  function verify(actual,expected){
+   for(let j=0;j<2;j++)close(actual[j],expected[j],kind==='log'?expected[j]*2e-13:1e-8);
+   if(kind==='time')assert.deepEqual(actual,expected);
+   assert.ok(Object.isFrozen(actual));
+  }
+  assert.equal(result.converged,true);assert.equal(result.passes,2);assert.equal(seen.length,2);
+  verify(seen[0],wanted[0]);verify(seen[1],wanted[1]);verify(result.viewport,wanted[1]);close(result.pixelError,0,kind==='time'?.001:1e-8);
   const exterior=solveViewportPinch(a,2,{sourcePosition:-10,targetPosition:-30,nextRange:a.range,previewRange:()=>a.range});
-  assert.ok(exterior.viewport[0]>=fullDomain[0]&&exterior.viewport[1]<=fullDomain[1]);
-  assert.ok(exterior.converged);
+  verify(exterior.viewport,wanted[2]);assert.equal(exterior.passes,1);assert.equal(exterior.converged,true);
+  close(exterior.pixelError,0,kind==='time'?.001:1e-8);
  }
 });
 test('bounded pinch evaluates cyclic predictions, cancellation, full-domain and quantized no-op',()=>{
@@ -62,7 +72,7 @@ test('bounded pinch evaluates cyclic predictions, cancellation, full-domain and 
  assert.deepEqual(full,{viewport:[0,100],pixelError:15,converged:false,passes:0});
  const time={kind:'time',fullDomain:[0,10],domain:[3,4],range:[0,100]};
  const tiny=solveViewportPinch(time,100,{...opts,sourcePosition:50,targetPosition:50});
- assert.deepEqual(tiny.viewport,[3,4]);assert.equal(tiny.passes,0);
+ assert.deepEqual(tiny,{viewport:[3,4],pixelError:0,converged:true,passes:0});
  const extreme=solveViewportPinch({...axis,fullDomain:[-Number.MAX_VALUE,Number.MAX_VALUE],domain:[-Number.MAX_VALUE,Number.MAX_VALUE]},2,{...opts,targetPosition:50});
  assert.ok(extreme.viewport.every(Number.isFinite)&&extreme.viewport[0]<extreme.viewport[1]);assert.ok(extreme.converged);
 });

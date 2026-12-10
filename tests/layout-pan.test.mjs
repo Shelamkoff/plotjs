@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LinearScale,LogScale,TimeScale,buildScene,prepareViewportLayout,solveViewportPan,panViewport} from '../dist/index.js';
+import {buildScene,prepareViewportLayout,solveViewportPan,panViewport} from '../dist/index.js';
 
 const close=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<=tol,JSON.stringify({a,b,tol}));
 const axis={kind:'linear',fullDomain:[0,100],domain:[20,80],range:[0,100]};
@@ -31,19 +31,33 @@ test('fixed-range pan retains established displacement semantics including exter
   ['time',[0,10000000],[3000000,7000000]],['category',[-.5,99.5],[29.5,69.5]]
  ]){
   const a={kind,fullDomain,domain,range:[10,110]};
-  for(const [sourcePosition,targetPosition] of [[50,70],[-30,-50],[140,120],[-200,-180],[400,400]]){
+  // Work in exponent space for the log example and ordinary data
+  // space otherwise. A shift of 1/5 of the original span is -8,
+  // +8, -800000, +800000, or a factor of 10^(+/-0.4).
+  const windows={
+   linear:[[22,62],[38,78],[26,66]],
+   log:[[10**1.6,10**3.6],[10**2.4,10**4.4],[10**1.8,10**3.8]],
+   time:[[2200000,6200000],[3800000,7800000],[2600000,6600000]],
+   category:[[21.5,61.5],[37.5,77.5],[25.5,65.5]]
+  }[kind];
+  const verify=(actual,wanted)=>{
+   assert.equal(actual.length,2);
+   for(let j=0;j<2;j++)close(actual[j],wanted[j],kind==='log'?Math.abs(wanted[j])*2e-13:1e-8);
+   if(kind==='time')assert.deepEqual(actual,wanted);
+   assert.ok(Object.isFrozen(actual));
+  };
+  for(const [sourcePosition,targetPosition,window] of [[50,70,0],[-30,-50,1],[140,120,1],[-200,-180,0],[400,400,2]]){
+   const stationary=sourcePosition===targetPosition,wanted=stationary?domain:windows[window];
    const result=solveViewportPan(a,{sourcePosition,targetPosition,nextRange:a.range,previewRange:()=>a.range});
-   assert.deepEqual(result.viewport,panViewport(a,(sourcePosition-targetPosition)/100));
-   assert.ok(result.converged);close(result.pixelError,0,kind==='time'?.001:1e-8);
+   verify(result.viewport,wanted);verify(panViewport(a,(sourcePosition-targetPosition)/100),wanted);
+   assert.equal(result.passes,stationary?0:1);
+   assert.equal(result.converged,true);close(result.pixelError,0,kind==='time'?.001:1e-8);
   }
-  const result=solveViewportPan(a,{sourcePosition:50,targetPosition:70,nextRange:a.range,previewRange:()=>[20,120]});
-  assert.equal(result.converged,true);
-  const Scale=kind==='log'?LogScale:LinearScale;
-  const before=new Scale(domain,a.range),after=new Scale(result.viewport,[20,120]);
-  close(after.map(before.invert(50)),70,kind==='time'?.001:1e-8);
-  if(kind==='time')assert.ok(result.viewport.every(Number.isInteger));
-  if(kind==='log')close(Math.log(result.viewport[1]/result.viewport[0]),Math.log(domain[1]/domain[0]));
-  else close(result.viewport[1]-result.viewport[0],domain[1]-domain[0],kind==='time'?1:1e-8);
+  const seen=[];
+  const result=solveViewportPan(a,{sourcePosition:50,targetPosition:70,nextRange:a.range,previewRange:viewport=>{seen.push(viewport);return [20,120];}});
+  assert.equal(result.converged,true);assert.equal(result.passes,2);
+  assert.equal(seen.length,2);verify(seen[0],windows[0]);verify(seen[1],windows[2]);verify(result.viewport,windows[2]);
+  close(result.pixelError,0,kind==='time'?.001:1e-8);
  }
 });
 test('pan reports explicit residuals at bounds, quantized time windows and discontinuous layouts',()=>{
@@ -86,4 +100,25 @@ test('seeded affine pan predictions match independently calculated anchors and r
   const pixel=observed[0]+(value-c)/(d-c)*(observed[1]-observed[0]);
   close(result.pixelError,Math.abs(pixel-targetPosition),1e-7);
  }
+});
+
+test('pan propagates callback failure by identity and stops when the predicted window repeats',()=>{
+ const view=Object.freeze({kind:'linear',fullDomain:Object.freeze([0,128]),domain:Object.freeze([32,96]),range:Object.freeze([0,128])});
+ const options={sourcePosition:64,targetPosition:80,nextRange:view.range,tolerance:0};
+ const failure=Error('pan preview failure'),calls=[];
+ assert.throws(()=>solveViewportPan(view,{...options,previewRange:viewport=>{
+  calls.push(viewport);if(calls.length===2)throw failure;return [8,136];
+ }}),error=>error===failure);
+ assert.deepEqual(calls,[[24,88],[28,92]]);
+ const seen=[];
+ const recovered=solveViewportPan(view,{...options,previewRange:viewport=>{seen.push(viewport);return [8,136];}});
+ assert.deepEqual(seen,[[24,88],[28,92]]);
+ assert.deepEqual(recovered,{viewport:[28,92],pixelError:0,converged:true,passes:2});
+ assert.deepEqual(view.domain,[32,96]);
+ const repeated=[];
+ const result=solveViewportPan(view,{...options,previewRange:viewport=>{
+  repeated.push(viewport);return repeated.length===1?[8,136]:[0,128];
+ }});
+ assert.deepEqual(repeated,[[24,88],[28,92]]);
+ assert.deepEqual(result,{viewport:[24,88],pixelError:8,converged:false,passes:2});
 });
