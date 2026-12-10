@@ -41,7 +41,8 @@ test('certified annular misses require no geometry reads even with positive tole
   }
 });
 test('radial miss guard never replaces the rounded primitive tolerance boundary',()=>{
-  const base=buildRadialScene(cfg(128,{startAngle:0}));
+  // Equal weights fix the negative cardinal seam at ordinal 64.
+  const base=buildRadialScene(cfg(128,{startAngle:0,data:Array.from({length:128},(_,i)=>({id:String(i),value:1}))}));
   const P=2**53;
   // The rounded center subtraction loses a half-unit. The exact
   // radial boundary is still within the original tolerance.
