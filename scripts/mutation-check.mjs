@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"time-ticks-double-rounding","path":"src/scales.ts","before":"const v=exactEpochAffine(i,0,count-1,a,b)||0;","after":"const v=Math.round(exactAffine(i,0,count-1,a,b))||0;","tests":["scale-projection-precision.test.mjs"]},
+  {"id":"viewport-time-double-rounding","path":"src/affine-fallback.ts","before":"time?roundEpoch(value,f):roundQuotient(value.n,f.n,value.e-f.e)","after":"time?Math.round(roundQuotient(value.n,f.n,value.e-f.e))||0:roundQuotient(value.n,f.n,value.e-f.e)","tests":["viewport-precision.test.mjs"]},
   {"id":"stack-negative-start-signed-zero","path":"src/stack-totals.ts","before":"out[offset]=negative?(previous===0?0:-previous):previous;","after":"out[offset]=negative?-previous:previous;","tests":["stacked-columns.test.mjs"]},
   {"id":"stack-clear-retains-numeric-pages","path":"src/stack-totals.ts","before":"this.#indices?.clear();this.#pages.length=0;","after":"this.#indices?.clear();","tests":["stacked-columns.test.mjs"]},
   {"id":"bubble-cache-invalid-prefix-precedence","path":"src/series.ts","before":"if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');\n    if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');","after":"if(invalid)throw new RangeError('Bubble size must be finite and nonnegative');\n    if(explicit!==undefined&&max>explicit)throw new RangeError('Bubble size exceeds sizeDomainMax');","tests":["bubble-cache.test.mjs"]},

@@ -78,7 +78,8 @@ test('time subdivisions round once, independently of physical orientation and no
  }
  const scale=new TimeScale([limit-5,limit],[0,1]);
  assert.deepEqual(scale.ticks(1000),Array.from({length:6},(_,i)=>limit-5+i));
- for(const n of [0,1,1001,NaN])assert.throws(()=>scale.ticks(n),RangeError);
+ for(const n of [0,1,1001,NaN,Infinity,2.5,null,'3'])
+  assert.throws(()=>scale.ticks(n),{name:'RangeError',message:'Tick count must be an integer in [2,1000]'});
 });
 test('finite offscreen projection recovers underflow, subnormal rounding and cancellation before returning',()=>{
  const p=projection('linear',[-1,max],[0,max],[0,max]);
@@ -103,4 +104,39 @@ test('ordinary positive physical chart projection keeps its previous operation o
  const chart=createChartEngine(spec,{render(){},destroy(){}});
  assert.deepEqual(chart.getScene(),buildScene(spec));chart.update({...spec,width:800});
  assert.deepEqual(chart.getScene(),buildScene({...spec,width:800}));chart.destroy();
+});
+
+test('integral UTC inverse and tick subdivisions agree with exact rational epoch rounding across the Date range',()=>{
+ // Floor(n/d + 1/2), including negative ties. The numerator and
+ // denominator are exact integers, without any intermediate binary64
+ // epoch value or normalized fraction produced by a PlotJS scale.
+ function epoch(n,d){
+  if(d<0n){n=-n;d=-d;}
+  const numerator=2n*n+d,denominator=2n*d;
+  const q=numerator/denominator;
+  return Number(numerator<0n&&numerator%denominator!==0n?q-1n:q);
+ }
+ const domains=[[-limit,limit],[-limit,-limit+1],[-limit,-limit+17],
+  [limit-1,limit],[limit-17,limit],[-3,4],[-1,0],[0,1],[0,17],[-17,-1]];
+ let inversions=0;
+ for(const [a,b] of domains){
+  const A=BigInt(a),B=BigInt(b);
+  for(const [c,d] of [[-13,19],[19,-13],[-7,0],[0,-7]]){
+   const scale=new TimeScale([a,b],[c,d]),C=BigInt(8*c),D=BigInt(8*d);
+   for(let p=8*Math.min(c,d);p<=8*Math.max(c,d);p++){
+    const P=BigInt(p),expected=epoch(A*(D-P)+B*(P-C),D-C);
+    assert.equal(scale.invert(p/8),expected,JSON.stringify({a,b,c,d,p}));
+    inversions++;
+   }
+   for(const count of [2,3,4,7,17,64,97,1000]){
+    const N=BigInt(count-1),expected=[];
+    for(let i=0;i<count;i++){
+     const I=BigInt(i),rounded=epoch(A*(N-I)+B*I,N);
+     if(!expected.length||rounded!==expected.at(-1))expected.push(rounded);
+    }
+    assert.deepEqual(scale.ticks(count),expected,JSON.stringify({a,b,count}));
+   }
+  }
+ }
+ assert.equal(inversions,10*(2*257+2*57));
 });

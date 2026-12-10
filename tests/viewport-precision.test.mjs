@@ -52,3 +52,42 @@ test('extreme UTC windows round exactly once to integer milliseconds including n
  assert.deepEqual(panViewport(negative,-.51),[-8639999999999902,-8639999999999901]);
  assert.deepEqual(zoomViewport({...time,domain:[0,1]},100),[0,1]);
 });
+
+test('narrow UTC viewport zoom and pan preserve exact rational endpoints before quantization and clamp',()=>{
+ const limit=8640000000000000,fullDomain=Object.freeze([-limit,limit]);
+ const domains=[[-limit,-limit+17],[-limit+23,-limit+24],[-3,4],[-1,0],[0,1],
+  [limit-31,limit-13],[limit-1,limit]];
+ // Each fraction is expressed over 4. A zoom factor is F/G.
+ // Compute the unrounded window over 4*F, clamp there, and
+ // quantize the final endpoints toward +Infinity on half ties.
+ function oracle(domain,F,G,source,target){
+  const a=BigInt(domain[0]),width=BigInt(domain[1])-a;
+  const denom=4n*F,span=4n*width*G;
+  const lower=-BigInt(limit)*denom,upper=BigInt(limit)*denom;
+  if(span>=upper-lower)return [...fullDomain];
+  const start=a*denom+width*(source*F-target*G);
+  const ceiling=upper-span;
+  const lo=start<lower?lower:start>ceiling?ceiling:start;
+  function round(n){
+   const x=2n*n+denom,d=2n*denom;
+   return Number(x/d-(x<0n&&x%d!==0n?1n:0n));
+  }
+  const left=round(lo),right=round(lo+span);
+  return left<right?[left,right]:[...domain];
+ }
+ let checked=0;
+ for(const domain of domains)for(const range of [[0,100],[100,0]]){
+  const view=Object.freeze({kind:'time',fullDomain,domain:Object.freeze(domain.slice()),range:Object.freeze(range.slice())});
+  function verify(actual,expected){
+   assert.deepEqual(actual,expected);assert.ok(Object.isFrozen(actual));
+   assert.deepEqual(view.domain,domain);assert.deepEqual(view.fullDomain,[-limit,limit]);checked++;
+  }
+  for(const [F,G] of [[1n,4n],[1n,2n],[1n,1n],[2n,1n],[3n,1n],[16n,1n]]){
+   for(const anchor of [0n,1n,2n,3n,4n])
+    verify(zoomViewport(view,Number(F)/Number(G),Number(anchor)/4),oracle(domain,F,G,anchor,anchor));
+  }
+  for(const delta of [-400n,-4n,-3n,-2n,-1n,0n,1n,2n,3n,4n,400n])
+   verify(panViewport(view,Number(delta)/4),oracle(domain,1n,1n,delta,0n));
+ }
+ assert.equal(checked,7*2*(6*5+11));
+});

@@ -97,3 +97,29 @@ test('ordinary logarithmic navigation keeps its normalized window policy with th
   assert.deepEqual(zoomViewport(view,factor,anchor),expected);
  }
 });
+
+test('ordinary logarithmic zoom and pan have independent exponent-space windows including full-domain clamps',()=>{
+ // In a power-of-two domain logarithmic navigation is exactly
+ // affine in the exponent. The expected exponents below are
+ // computed without LogScale.map/invert or viewport helpers.
+ const full=Object.freeze([2**-16,2**16]),domain=Object.freeze([2**-4,2**4]);
+ for(const range of [[10,410],[410,10]]){
+  const view=Object.freeze({kind:'log',fullDomain:full,domain,range:Object.freeze(range.slice())});
+  function check(actual,left,width){
+   assert.ok(Object.isFrozen(actual));checked(view,actual);
+   if(width>=32){assert.deepEqual(actual,full);return;}
+   const a=Math.max(-16,Math.min(16-width,left)),expected=[2**a,2**(a+width)];
+   for(let i=0;i<2;i++)assert.ok(Math.abs(actual[i]-expected[i])<=expected[i]*2e-13,JSON.stringify({actual,expected,range}));
+   if(a===-16)assert.equal(actual[0],full[0]);
+   if(a+width===16)assert.equal(actual[1],full[1]);
+  }
+  for(const factor of [.25,.5,1,2,4,8]){
+   const width=8/factor;
+   for(const anchor of [0,.25,.5,.75,1])
+    check(zoomViewport(view,factor,anchor),-4+8*anchor-width*anchor,width);
+  }
+  for(const delta of [-10,-2,-1,-.5,-.25,0,.25,.5,1,2,10])
+   check(panViewport(view,delta),-4+8*delta,8);
+  assert.deepEqual(view.domain,[2**-4,2**4]);assert.deepEqual(view.fullDomain,[2**-16,2**16]);
+ }
+});
