@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,createRegistry,createChartEngine,buildScene,createHitIndex} from '../dist/index.js';
 import {prepareBars} from '../dist/bar-layout.js';
 import {StackTotals} from '../dist/stack-totals.js';
-import {alignedStack} from '../dist/stack-alignment.js';
+import {alignedStack,alignedStackOverlap} from '../dist/stack-alignment.js';
 import {resolveTheme,resolveStyle} from '../dist/theme.js';
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN),size:Float64Array.from(rows,p=>p.size??NaN)});
 const series=(id,data,extra={})=>({id,kind:'bar',data,style:{barWidth:4},...extra});
@@ -102,7 +102,7 @@ test('aligned planning does not bypass uniqueness, width, scale or overflow chec
  assert.throws(()=>plan([series('a',a),series('b',b,{style:{barWidth:8}})]),/same width/);
  assert.throws(()=>plan([series('a',a),series('b',b,{baseline:1})]),/zero baseline/);
 });
-test('seeded aligned and shifted stacks with arbitrary ordering agree with independent exact endpoints',()=>{
+test('seeded aligned and shifted stacks with arbitrary ordering preserve legacy signed Kahan endpoints',()=>{
  let seed=0x5ca147;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
  for(let trial=0;trial<100;trial++){
   const n=1000,order=Array.from({length:n},(_,i)=>i);
@@ -113,4 +113,54 @@ test('seeded aligned and shifted stacks with arbitrary ordering agree with indep
   const changed=[...input.slice(0,3),series('3',columns(Array.from(input[3].data,p=>({...p,y:p.y===null?null:-p.y}))))];
   const next=plan(changed,p.stacks);parity(changed,next);assert.equal(next.bars.get('0').endpoints,p.bars.get('0').endpoints);
  }
+});
+
+test('synchronized stack FIFO proves every appended X, including a missing final row, before reusing ordinal endpoints',()=>{
+ const n=16;
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const tail of ['aligned','different-X','missing-different-X']){
+  const a=new RingBuffer(n,{snapshotStorage}),b=new RingBuffer(n,{snapshotStorage});
+  const firstA=Array.from({length:n},(_,x)=>({x,y:x===3?null:2}));
+  const firstB=Array.from({length:n},(_,i)=>({x:i===0?-0:i,y:i===5?null:3}));
+  a.appendMany(firstA);b.appendMany(firstB);
+  const previous=[a.snapshot(),b.snapshot()],old=plan([series('a',previous[0]),series('b',previous[1])],new Map());
+  const oldA=old.bars.get('a').endpoints.slice(),oldB=old.bars.get('b').endpoints.slice();
+  assert.ok(alignedStack([series('a',previous[0]),series('b',previous[1])],previous[0],15));
+  const tailA={x:16,y:4},tailB={x:tail==='aligned'?16:17,y:tail==='missing-different-X'?null:5};
+  a.append(tailA);b.append(tailB);
+  const next=[a.snapshot(),b.snapshot()];
+  const expectedA=firstA.slice(1).concat(tailA),expectedB=firstB.slice(1).concat(tailB);
+  assert.deepEqual([...next[0]],expectedA);assert.deepEqual([...next[1]],expectedB);
+  // Exercise composition first, before an explicit proof call could
+  // warm an alignment cache. Exact small integer signed totals need
+  // neither the production accumulator nor the historical Kahan oracle.
+  const actual=plan([series('a',next[0]),series('b',next[1])],old.stacks);
+  const endpointsA=Float64Array.from(expectedA.flatMap(p=>p.y===null?[]:[0,p.y]));
+  const priorByX=new Map(expectedA.map(p=>[p.x,p.y??0]));
+  const endpointsB=Float64Array.from(expectedB.flatMap(p=>{
+   if(p.y===null)return [];
+   const start=priorByX.get(p.x)??0;
+   return [start,start+p.y];
+  }));
+  assert.deepEqual(actual.bars.get('a').endpoints,endpointsA);
+  assert.deepEqual(actual.bars.get('b').endpoints,endpointsB);
+  const oldMembers=old.stacks.get('a').members,newMembers=actual.stacks.get('a').members;
+  for(let i=0;i<2;i++){
+   if(tail==='aligned')assert.equal(newMembers[i].lineage,oldMembers[i].lineage);
+   else assert.notEqual(newMembers[i].lineage,oldMembers[i].lineage);
+  }
+  assert.deepEqual(alignedStackOverlap(previous,next),tail==='aligned'?{offset:1,count:15}:undefined);
+  assert.deepEqual(old.bars.get('a').endpoints,oldA);assert.deepEqual(old.bars.get('b').endpoints,oldB);
+  assert.equal(alignedStackOverlap(next,previous),undefined);
+  assert.equal(alignedStackOverlap(previous,previous),undefined);
+  const other=new RingBuffer(n,{snapshotStorage});other.appendMany(expectedB);
+  assert.equal(alignedStackOverlap(previous,[next[0],other.snapshot()]),undefined);
+  // A subsequent synchronized advance of exactly one quarter of
+  // capacity expires and appends eight total rows: admission is strict.
+  const appended=Array.from({length:4},(_,i)=>({x:18+i,y:1}));
+  a.appendMany(appended);b.appendMany(appended);
+  assert.equal(alignedStackOverlap(next,[a.snapshot(),b.snapshot()]),undefined);
+  checked++;
+ }
+ assert.equal(checked,6);
 });
