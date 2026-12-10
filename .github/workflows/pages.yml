@@ -5,6 +5,8 @@ on:
     paths:
       - 'src/**'
       - 'demo/**'
+      - 'docs/**'
+      - 'README.md'
       - 'tests/**'
       - 'scripts/**'
       - 'package*.json'
