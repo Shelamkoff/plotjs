@@ -66,3 +66,79 @@ test('custom builders receive full-domain projection but visible inversion and t
  }});
  buildScene(config({series:[{id:'p',kind:'probe',data:[{x:0,y:0},{x:10,y:1}]}],xAxis:{viewport:[2,8]}}),registry);assert.equal(observed,true);
 });
+
+test('zoom and pan preserve exact dyadic anchors, span and full-domain limits without mutating axis metadata',()=>{
+ // The source is [16,48] inside [0,64]. For a factor of two,
+ // the new span is sixteen; anchor fractions choose a displacement
+ // of 0,4,8,12 or 16. The values below are independent literals.
+ const zooms=[[2,0,[16,32]],[2,.25,[20,36]],[2,.5,[24,40]],[2,.75,[28,44]],[2,1,[32,48]],
+  [4,.25,[22,30]],[4,.75,[34,42]],[1,.25,[16,48]],[.5,.5,[0,64]],[.25,1,[0,64]]];
+ const pans=[[0,[16,48]],[.125,[20,52]],[-.125,[12,44]],[.25,[24,56]],[-.25,[8,40]],
+  [.5,[32,64]],[-.5,[0,32]],[4,[32,64]],[-4,[0,32]]];
+ let checked=0;
+ for(const kind of ['linear','time','category'])for(const range of [[32,160],[160,32]]){
+  const shift=kind==='category'?-.5:0,translate=pair=>pair.map(v=>v+shift);
+  const axis=Object.freeze({kind,fullDomain:Object.freeze(translate([0,64])),
+   domain:Object.freeze(translate([16,48])),range:Object.freeze(range)});
+  for(const [factor,anchor,expected] of zooms){
+   const result=zoomViewport(axis,factor,anchor);
+   assert.deepEqual(result,translate(expected));assert.ok(Object.isFrozen(result));assert.notEqual(result,axis.domain);checked++;
+  }
+  for(const [delta,expected] of pans){
+   const result=panViewport(axis,delta);
+   assert.deepEqual(result,translate(expected));assert.ok(Object.isFrozen(result));assert.notEqual(result,axis.domain);checked++;
+  }
+  assert.deepEqual(axis.domain,translate([16,48]));assert.deepEqual(axis.fullDomain,translate([0,64]));
+  for(const factor of [0,-1,NaN,Infinity,-Infinity])
+   assert.throws(()=>zoomViewport(axis,factor),{name:'RangeError',message:'Invalid zoom factor or anchor'});
+  for(const anchor of [-.25,1.25,NaN,Infinity])
+   assert.throws(()=>zoomViewport(axis,2,anchor),{name:'RangeError',message:'Invalid zoom factor or anchor'});
+  for(const delta of [NaN,Infinity,-Infinity])
+   assert.throws(()=>panViewport(axis,delta),{name:'RangeError',message:'Invalid pan delta'});
+ }
+ assert.equal(checked,114);
+});
+
+test('explicit viewport retains offscreen vertices and exact hit provenance across horizontal and vertical updates',()=>{
+ const points=[{x:0,y:2,size:1},{x:4,y:4,size:2},{x:8,y:6,size:3},{x:12,y:8,size:4},{x:16,y:10,size:5}];
+ for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const make=window=>config({width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},orientation,
+   xAxis:{domain:[0,16],viewport:window},yAxis:{domain:[0,16],viewport:[0,16]},
+   series:[{id:'a',kind:'line',style:{stroke:'blue',lineWidth:2},data:points}]});
+  let renders=0,updates=0;
+  const chart=createChartEngine(make([4,12]),{render(){renders++;},destroy(){}});chart.on('update',()=>updates++);
+  function verify(scene,index,window,category){
+   const physical=points.map((p,i)=>horizontal?[32+8*p.y,category[i]]:[category[i],160-8*p.y]);
+   const hits=points.map((point,i)=>({source:{kind:'cartesian',seriesId:'a',pointIndex:i,point},
+    geometry:{kind:'point',x:physical[i][0],y:physical[i][1]}}));
+   assert.deepEqual(scene.navigation.x,{kind:'linear',fullDomain:[0,16],domain:window,range:[32,160]});
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.deepEqual(scene.marks,[{type:'polyline',color:'blue',lineWidth:2,coordinates:Float64Array.from(physical.flat())}]);
+   assert.deepEqual(scene.hitTargets,hits);
+   const scale=horizontal?scene.yScale:scene.xScale;
+   assert.deepEqual(scale.domain,window);
+   for(const [i,p] of points.entries()){
+    const [x,y]=physical[i];
+    if(p.x>=window[0]&&p.x<=window[1]){
+     assert.equal(scale.map(p.x),category[i]);
+     assert.deepEqual(index.hitTest(x,y,0),{...hits[i],distance:0});
+    }else{
+     assert.throws(()=>scale.map(p.x),{name:'RangeError',message:'Value outside scale domain'});
+     assert.equal(index.hitTest(x,y,0),undefined);
+    }
+   }
+  }
+  try{
+   const first=chart.getScene(),oldIndex=createHitIndex(first),oldFrame=chart.getFrame();
+   verify(first,chart,[4,12],[-32,32,96,160,224]);
+   assert.equal(chart.getHitTargetCount(),5);
+   assert.throws(()=>chart.update(make([12,4])),{name:'RangeError',message:'Viewport must ascend within the full domain'});
+   assert.equal(chart.getFrame(),oldFrame);assert.deepEqual([renders,updates],[1,0]);
+   chart.update(make([0,8]));
+   verify(chart.getScene(),chart,[0,8],[32,96,160,224,288]);
+   verify(first,oldIndex,[4,12],[-32,32,96,160,224]);
+   assert.deepEqual([renders,updates],[2,1]);
+  }finally{chart.destroy();}
+ }
+});

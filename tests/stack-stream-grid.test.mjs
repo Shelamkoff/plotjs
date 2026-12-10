@@ -131,3 +131,101 @@ test('seeded synchronous and asynchronous changes preserve exact scene, grid mem
   if(t%3===0){const idx=f.index();compare(idx,f.built.scene);for(const s of cfg.series){const g=f.grid(s.id)?.stream;if(g)inspect(g,f.built.scene.plot);}}
  }
 });
+
+test('streamed stack buckets retain exactly the live absolute ordinals and independent signed rectangle geometry',()=>{
+ // Integer data and power-of-two plot dimensions make all category
+ // centers, signed stack endpoints and cell calculations exact.
+ const n=256,colors=['red','green','blue'],values=[2,3,-2];
+ const point=(i,j)=>({x:i+1,y:(i+j)%11===0?null:values[j],size:i*3+j});
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const rings=colors.map((_,j)=>{const ring=new RingBuffer(n,{snapshotStorage});ring.appendMany(Array.from({length:n},(_,i)=>point(i,j)));return ring;});
+  let rows=colors.map((_,j)=>Array.from({length:n},(_,i)=>point(i,j))),base=[0,0,0],cursor=n;
+  const make=()=>spec(rings.map((ring,j)=>series(String(j),ring.snapshot(),{style:{barWidth:4,fill:colors[j]}})),{
+   width:horizontal?192:4160,height:horizontal?4160:192,
+   insets:{left:32,right:32,top:32,bottom:32},orientation,
+   xAxis:{domain:[0,512],viewport:[0,512]},yAxis:{domain:[-8,8],viewport:[-8,8]}
+  });
+  const f=fixture(make()),history=[];
+  const plot={x:32,y:32,width:horizontal?128:4096,height:horizontal?4096:128};
+  function expected(input){
+   const maps=input.map(list=>new Map(list.map(p=>[p.x,p.y])));
+   return input.map((list,j)=>list.flatMap((point,pointIndex)=>{
+    if(point.y===null)return [];
+    const negative=point.y<0;
+    let from=0;
+    for(let k=0;k<j;k++){
+     const y=maps[k].get(point.x);
+     if(y!=null&&(y<0)===negative)from+=y;
+    }
+    const to=from+point.y,category=32+8*point.x-2,span=Math.abs(to-from)*8;
+    const geometry=horizontal?
+     {kind:'rect',x:96+8*Math.min(from,to),y:category,width:span,height:4}:
+     {kind:'rect',x:category,y:96-8*Math.max(from,to),width:4,height:span};
+    return [{source:{kind:'cartesian',seriesId:String(j),pointIndex,point},geometry}];
+   }));
+  }
+  function verify(built,index,grids,input,bases){
+   const wanted=expected(input),all=wanted.flat();
+   assert.deepEqual(built.scene.plot,plot);
+   assert.deepEqual(built.scene.hitTargets,all);
+   assert.deepEqual(built.scene.marks,wanted.map((hits,j)=>({type:'rects',color:colors[j],
+    coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))})));
+   for(const [j,g] of grids.entries()){
+    assert.equal(g.base,bases[j]);
+    assert.equal(g.targets.length,wanted[j].length);
+    const bins=Array.from({length:g.n*g.n},()=>[]),spill=[];
+    // Use the fixture's independent rectangles and integer-scaled
+    // endpoints, not buildPackedGrid/coverage from production.
+    const cell=(p,start,span)=>Math.min(g.n-1,Math.max(0,Math.floor((p-start)*g.n/span)));
+    for(const [i,target] of wanted[j].entries()){
+     assert.deepEqual(g.targets.at(i),target);
+     const r=target.geometry,l=cell(r.x,plot.x,plot.width),right=cell(r.x+r.width,plot.x,plot.width),
+      t=cell(r.y,plot.y,plot.height),bottom=cell(r.y+r.height,plot.y,plot.height);
+     if((right-l+1)*(bottom-t+1)>64)spill.push(bases[j]+i);
+     else for(let y=t;y<=bottom;y++)for(let x=l;x<=right;x++)bins[y*g.n+x].push(bases[j]+i);
+    }
+    assert.equal(g.bins.length,bins.length);
+    for(const [i,ids] of bins.entries())assert.deepEqual(Array.from(g.bins[i]??[]),ids,'bucket '+i);
+    assert.deepEqual(Array.from(g.spill),spill);
+    assert.equal(g.memberships,bins.reduce((sum,ids)=>sum+ids.length,spill.length));
+   }
+   // Closed rectangle edges and equal-distance ties are resolved by
+   // later paint order. Query each visible member and old/new categories.
+   function pick(x,y,tolerance){
+    if(x<plot.x||x>plot.x+plot.width||y<plot.y||y>plot.y+plot.height)return undefined;
+    let best;
+    for(const target of all){
+     const g=target.geometry,dx=Math.max(g.x-x,0,x-(g.x+g.width)),dy=Math.max(g.y-y,0,y-(g.y+g.height));
+     const distance=Math.hypot(dx,dy);
+     if(distance<=tolerance&&(!best||distance<=best.distance))best={...target,distance};
+    }
+    return best;
+   }
+   const categories=[1,2,3,input[0][0].x,input[0][1].x,input[0].at(-1).x];
+   for(const x of categories)for(const y of [-3,-2,0,2,3,5,6]){
+    const category=32+8*x,value=horizontal?96+8*y:96-8*y;
+    const [px,py]=horizontal?[value,category]:[category,value];
+    for(const tolerance of [0,2,16])assert.deepEqual(index.hitTest(px,py,tolerance),pick(px,py,tolerance));
+   }
+   assert.equal(index.hitTest(plot.x-1,plot.y,100),undefined);
+   checked++;
+  }
+  function save(){
+   const index=f.index(),grids=colors.map((_,j)=>f.grid(String(j)).stream);
+   assert.ok(grids.every(Boolean),'expected three reusable streaming grids');
+   const frame=[f.built,index,grids,rows,base];
+   verify(...frame);history.push(frame);
+  }
+  save();
+  for(const count of [1,3,7]){
+   base=base.map((b,j)=>b+rows[j].slice(0,count).filter(p=>p.y!==null).length);
+   const added=rings.map((ring,j)=>{const batch=Array.from({length:count},(_,i)=>point(cursor+i,j));ring.appendMany(batch);return batch;});
+   rows=rows.map((list,j)=>list.slice(count).concat(added[j]));cursor+=count;
+   f.update(make());save();
+  }
+  for(const frame of history)verify(...frame);
+ }
+ assert.equal(checked,32);
+});

@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stack-stream-ignore-expired-ordinal-base","path":"src/hit.ts","before":"base=old.base+removed;n=old.n;","after":"base=old.base;n=old.n;","tests":["stack-stream-grid.test.mjs"]},
+  {"id":"viewport-zoom-ignore-requested-anchor","path":"src/viewport.ts","before":"return zoomViewportAt(axis,factor,anchor,anchor);","after":"return zoomViewportAt(axis,factor,anchor,.5);","tests":["viewport.test.mjs"]},
   {"id":"packed-contour-forward-locality-stale","path":"src/hit-storage.ts","before":"if(i>=end&&i<ends[last+1]!)return this.#last=last+1;","after":"if(i>=end&&i<ends[last+1]!)return this.#last=last;","tests":["packed-contour-mutation-witness.test.mjs"]},
   {"id":"exact-edge-cross-product-sign","path":"src/affine-fallback.ts","before":"const cross=subtract(multiply(du,dy),multiply(dv,dx));","after":"const cross=add(multiply(du,dy),multiply(dv,dx));","tests":["exact-geometry-fast-path.test.mjs"]},
   {"id":"segmented-run-include-gap-end","path":"src/ring-segments.ts","before":"if(start>=0){visit(start,index,ascending);start=-1;}","after":"if(start>=0){visit(start,index+1,ascending);start=-1;}","tests":["segmented-runs.test.mjs"]},
