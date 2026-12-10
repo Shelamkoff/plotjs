@@ -8,6 +8,13 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"hit-list-route-global-ordinal","path":"src/hit-storage.ts","before":"return this.#ranges[j]!.at(i-(this.#ends[j-1]??0));","after":"return this.#ranges[j]!.at(i);","tests":["hit-list-witness.test.mjs"]},
+  {"id":"hit-window-geometry-ignore-offset","path":"src/hit-storage.ts","before":"geometryAt:i=>range.geometryAt(start+i)","after":"geometryAt:i=>range.geometryAt(i)","tests":["hit-list-witness.test.mjs"]},
+  {"id":"hit-list-slice-drop-leading-offset","path":"src/hit-storage.ts","before":"Math.max(0,start-first),Math.min(last,end)-first","after":"Math.max(0,start-first-1),Math.min(last,end)-first","tests":["hit-list-witness.test.mjs"]},
+  {"id":"hit-list-materialize-no-cache","path":"src/hit-storage.ts","before":"return this.#materialized=Object.freeze(hits);","after":"return Object.freeze(hits);","tests":["hit-list-witness.test.mjs"]},
+  {"id":"hit-list-materialize-publish-partial","path":"src/hit-storage.ts","before":"const hits:HitTarget[]=[];\n    for(const range of this.#ranges)","after":"const hits:HitTarget[]=[];this.#materialized=hits;\n    for(const range of this.#ranges)","tests":["hit-list-witness.test.mjs"]},
+  {"id":"engine-inspection-eager-count","path":"src/engine.ts","before":"return current!.hits?.length??scene.hitTargets!.length;","after":"return scene.hitTargets!.length;","tests":["hit-list-witness.test.mjs"]},
+  {"id":"engine-inspection-eager-record","path":"src/engine.ts","before":"if(hits)return i<hits.length?hits.at(i):undefined;","after":"if(hits)return i<hits.length?hits.materialize()[i]:undefined;","tests":["hit-list-witness.test.mjs"]},
   {"id":"row-mask-rank-include-current-bit","path":"src/row-mask.ts","before":"this.#words[word]!&(0xffffffff>>>(32-bit))","after":"this.#words[word]!&(0xffffffff>>>(31-bit))","tests":["row-mask-boundary-witness.test.mjs"]},
   {"id":"row-mask-select-ignore-cursor-offset","path":"src/row-mask.ts","before":"mask=this.#words[word]!&(-1<<(start%32));","after":"mask=this.#words[word]!;","tests":["row-mask-boundary-witness.test.mjs"]},
   {"id":"row-mask-shift-sign-extension","path":"src/row-mask.ts","before":"(low>>>shift)|((this.#words[whole+i+1]??0)<<(32-shift))","after":"(low>>shift)|((this.#words[whole+i+1]??0)<<(32-shift))","tests":["row-mask-boundary-witness.test.mjs"]},

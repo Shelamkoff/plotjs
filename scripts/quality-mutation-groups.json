@@ -121,6 +121,7 @@
   "grouped-slot-ignore-gap grouped-slot-center-incorrectly grouped-columns-ignore-baseline-extent grouped-columns-ignore-baseline-value grouped-accept-lost-gap grouped-accept-lost-width",
   "lttb-segmented-centroid-omit-last lttb-segmented-candidate-omit-last lttb-stale-selected-y lttb-constant-axis-last-candidate sampling-round-bucket-boundaries-up",
   "row-mask-rank-include-current-bit row-mask-select-ignore-cursor-offset row-mask-shift-sign-extension row-mask-shift-drop-next-word row-mask-signed-length-limit row-mask-sparse-signed-rank row-mask-sparse-signed-rebase",
+  "hit-list-route-global-ordinal hit-window-geometry-ignore-offset hit-list-slice-drop-leading-offset hit-list-materialize-no-cache hit-list-materialize-publish-partial engine-inspection-eager-count engine-inspection-eager-record",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
