@@ -207,3 +207,35 @@ test('unrelated, reversed and cleared snapshots cannot publish a chronological r
   }finally{chart.destroy();}
  }
 });
+
+
+test('step mode changes invalidate exact identity and equal-stride FIFO projections independently',()=>{
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(1024,{snapshotStorage});ring.appendMany(rows(0,1024));
+  const initial=config(ring.snapshot(),orientation,'step-line','before'),r=recorder(initial),{chart}=r;
+  let cfg=initial,source=rows(0,1024);
+  function verify(){verifyMarks(r.scene,oracle(source,orientation,'step-line',cfg.series[0].step));verifyHits(chart,source);}
+  function change(step,data){
+   const old=r.scene.marks.slice(),saved=old.map(m=>m.coordinates.slice());
+   cfg={...cfg,series:[{...cfg.series[0],step,data}]};
+   chart.update(cfg);verify();
+   assert.ok(r.scene.marks.every(mark=>!old.includes(mark)&&proofOf(mark)===undefined));
+   for(const [i,mark] of old.entries())assert.deepEqual(mark.coordinates,saved[i]);
+  }
+  try{
+   verify();
+   // Before and after have identical vertex counts, but different
+   // corner locations. No source change is needed to invalidate.
+   change('after',cfg.series[0].data);
+   const current=r.scene.marks.slice();chart.update(cfg);
+   for(const [i,mark] of r.scene.marks.entries())assert.equal(mark,current[i]);
+   // A real chronological overlap cannot authorize copying corners
+   // generated under a different mode, even at the same stride.
+   ring.appendMany(rows(1024,1031));source=rows(7,1031);
+   change('before',ring.snapshot());
+   change('middle',cfg.series[0].data);
+   change('after',cfg.series[0].data);
+   assert.equal(r.updates,5);
+  }finally{chart.destroy();}
+ }
+});
