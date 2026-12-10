@@ -14,10 +14,9 @@ function source(rows,mode,label,reads){
 const other={id:'other',kind:'line',data:[{x:0,y:1}]};
 function config(data){return {width:400,height:300,series:[{id:'a',kind:'line',data},other]};}
 
-test('bounded mixed and immutable-column appends copy exactly the retained rows from both inputs',()=>{
- let checked=0;
+test('bounded appends preserve the ownership and retained rows of every input storage pairing',()=>{
+ let checked=0,shared=0;
  for(const a of modes)for(const b of modes){
-  if(a==='rows'&&b==='rows')continue; // ordinary row arrays deliberately share their records
   for(const maxPoints of [0,1,4,5,6,9,11,12,undefined]){
    const reads=[],before=structuredClone(oldRows),added=structuredClone(incomingRows);
    const old=source(before,a,'old',reads),incoming=source(added,b,'incoming',reads),cfg=config(old),originalSeries=cfg.series;
@@ -27,22 +26,40 @@ test('bounded mixed and immutable-column appends copy exactly the retained rows 
     const fromOld=i<oldRows.length,mode=fromOld?a:b;
     if(mode==='rows')for(const key of ['x','y','size'])expectedReads.push([fromOld?'old':'incoming',fromOld?i:i-oldRows.length,key]);
    }
-   const actual=appendSeriesData(cfg,'a',incoming,maxPoints===undefined?{}:{maxPoints});
-   assert.ok(actual.series[0].data instanceof ColumnarData);
-   assert.deepEqual(reads,expectedReads,'retained getter observations '+a+' '+b+' '+maxPoints);
-   assert.equal(actual.series[0].data.length,length);
-   assert.deepEqual(Array.from(actual.series[0].data),expected);
+   const actual=appendSeriesData(cfg,'a',incoming,maxPoints===undefined?{}:{maxPoints}),result=actual.series[0].data;
+   assert.equal(result.length,length);
    assert.equal(cfg.series,originalSeries);assert.equal(cfg.series[0].data,old);assert.equal(cfg.series[1],other);assert.equal(actual.series[1],other);
    assert.deepEqual(before,oldRows);assert.deepEqual(added,incomingRows);
-   if(a!=='rows')assert.deepEqual(Array.from(old),oldRows);
-   if(b!=='rows')assert.deepEqual(Array.from(incoming),incomingRows);
-   // The mixed path owns its copied values even when the caller's row getter changes later.
-   before.forEach(row=>row.x=99);added.forEach(row=>row.y=99);
-   assert.deepEqual(Array.from(actual.series[0].data),expected);
-   checked++;
+   if(a==='rows'&&b==='rows'){
+    // Ordinary row arrays have a different documented ownership
+    // contract: no scalar reads during append, retained records shared,
+    // a new frozen array independent of later array edits.
+    assert.deepEqual(reads,[]);
+    assert.ok(Array.isArray(result)&&Object.isFrozen(result));
+    assert.notEqual(result,old);assert.notEqual(result,incoming);
+    const retained=old.concat(incoming).slice(first);
+    for(const [i,row] of retained.entries())assert.equal(result[i],row);
+    const readRows=list=>list.map(({x,y,size})=>size===undefined?{x,y}:{x,y,size});
+    assert.deepEqual(readRows(result),expected);
+    old.length=0;incoming.length=0;
+    assert.equal(result.length,length);
+    before.forEach(row=>row.x=99);added.forEach(row=>row.y=99);
+    assert.deepEqual(readRows(result),before.concat(added).slice(first));
+    shared++;
+   }else{
+    assert.ok(result instanceof ColumnarData);
+    assert.deepEqual(reads,expectedReads,'retained getter observations '+a+' '+b+' '+maxPoints);
+    assert.deepEqual(Array.from(result),expected);
+    if(a!=='rows')assert.deepEqual(Array.from(old),oldRows);
+    if(b!=='rows')assert.deepEqual(Array.from(incoming),incomingRows);
+    // The mixed path owns its copied values even when the caller's row getter changes later.
+    before.forEach(row=>row.x=99);added.forEach(row=>row.y=99);
+    assert.deepEqual(Array.from(result),expected);
+    checked++;
+   }
   }
  }
- assert.equal(checked,135);
+ assert.deepEqual([checked,shared,checked+shared],[135,9,144]);
 });
 
 test('malformed discarded old rows do not prevent mixed append, but a retained invalid row rejects without mutation',()=>{

@@ -72,6 +72,7 @@ on:
       - 'tests/canvas-prefix-region.test.mjs'
       - 'tests/canvas-raster-dedup.test.mjs'
       - 'tests/nice-ticks.test.mjs'
+      - 'tests/mixed-append-witness.test.mjs'
       - 'tests/calendar-grid-witness.test.mjs'
       - 'tests/adaptive-grid.test.mjs'
       - 'tests/axis-label-layout.test.mjs'

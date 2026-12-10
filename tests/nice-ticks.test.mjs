@@ -39,13 +39,17 @@ test('nice ticks stay finite, strictly increasing and bounded across extreme bin
  const next=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state;};
  const buf=new DataView(new ArrayBuffer(8));
  const random=()=>{buf.setUint32(0,next());buf.setUint32(4,next());return buf.getFloat64(0);};
- let cases=0;
+ let cases=0,rejected=0;
  for(let i=0;i<3000;i++){
-  const a=random(),b=random();if(!Number.isFinite(a)||!Number.isFinite(b)||a===b)continue;
-  const domain=[Math.min(a,b),Math.max(a,b)];
-  assertInvariants(domain,2+next()%50);cases++;
+  const a=random(),b=random(),domain=[Math.min(a,b),Math.max(a,b)];
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a===b){
+   const message=!Number.isFinite(a)||!Number.isFinite(b)?'Expected a finite number':'Domain must ascend and range must not be constant';
+   assert.throws(()=>niceLinearTicks(domain),{name:'RangeError',message});rejected++;
+  }else{
+   assertInvariants(domain,2+next()%50);cases++;
+  }
  }
- assert.ok(cases>2900);
+ assert.equal(cases+rejected,3000);assert.ok(cases>2900);
 });
 
 test('nice ticks honor viewport, logical orientation, named value axes and custom formatters',()=>{

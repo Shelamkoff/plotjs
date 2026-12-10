@@ -36,19 +36,26 @@ test('shared-edge nearest queries preserve complete scan distances and tolerance
       const cfg=config(n,{startAngle:origin}),data=cfg.data.map(d=>({...d,value:1+9*random()}));
       const scene=buildRadialScene({...cfg,data}),[fast,oracle]=pair(scene);
       const {x:cx,y:cy,innerRadius:r,outerRadius:R}=scene.hitTargets[0].geometry;
-      let positive=0;
+      let positive=0,zero=0,outside=0;
       for(let i=0;i<100;i++){
         const a=random()*tau;
         const radius=i%2?r*random():R*(1+random()*.35);
         const x=cx+radius*Math.cos(a),y=cy+radius*Math.sin(a),expected=oracle.hitTest(x,y,M);
         assert.deepEqual(fast.hitTest(x,y,M),expected);
-        if(!expected||expected.distance===0)continue;
-        positive++;
-        for(const t of [0,6,expected.distance,next(expected.distance,-1),next(expected.distance,1)]){
-          assert.deepEqual(fast.hitTest(x,y,t),oracle.hitTest(x,y,t));
+        if(!expected){
+          outside++;
+          for(const t of [0,6])assert.equal(fast.hitTest(x,y,t),undefined);
+        }else if(expected.distance===0){
+          zero++;
+          for(const t of [0,6])assert.deepEqual(fast.hitTest(x,y,t),expected);
+        }else{
+          positive++;
+          for(const t of [0,6,expected.distance,next(expected.distance,-1),next(expected.distance,1)]){
+            assert.deepEqual(fast.hitTest(x,y,t),oracle.hitTest(x,y,t));
+          }
         }
       }
-      assert.ok(positive>=30);
+      assert.equal(positive+zero+outside,100);assert.ok(positive>=30);
     }
   }
 });

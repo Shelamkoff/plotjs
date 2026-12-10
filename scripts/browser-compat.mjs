@@ -218,11 +218,51 @@ try{
       const c=rgb(value).map(v=>{const x=v/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});
       return .2126*c[0]+.7152*c[1]+.0722*c[2];
      }
-     const contrast=controls.map(n=>{const style=getComputedStyle(n),a=luminance(style.color),b=luminance(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);});
+     const ratio=(foreground,background)=>{
+      const a=luminance(foreground),b=luminance(background);
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+     };
+     const contrast=controls.map(n=>{const style=getComputedStyle(n);return ratio(style.color,style.backgroundColor);});
+     // Axe may report SVG text/background contrast as incomplete.
+     // Independently inspect the actual resolved solid paint colors in
+     // this demo, not the library theme object or axe's decision.
+     const svg=document.querySelector('#vector'),background=svg.querySelector('[data-plotjs-role="background"]');
+     const paint=node=>{const style=getComputedStyle(node);return {
+      color:style.fill.toLowerCase()==='currentcolor'?style.color:style.fill,
+      opaque:Number(style.opacity)===1&&Number(style.fillOpacity)===1
+     };};
+     const bg=paint(background),text=[...svg.querySelectorAll('[data-plotjs-role="axes"] text')];
+     const labels=text.map(n=>({label:n.textContent,...paint(n)}));
+     const textContrast=labels.map(n=>ratio(n.color,bg.color));
+     const table=document.querySelector('[data-plotjs-role="source-table"] table');
+     const headerCells=[...table.tHead.rows[0].cells],headers=headerCells.filter(n=>getComputedStyle(n).display!=='none');
+     const bodyRows=[...table.tBodies[0].rows];
+     const columns=headers.map(n=>({name:n.textContent,scope:n.scope,tag:n.tagName}));
+     // Check the visible native table structure and physical column
+     // alignment even when axe cannot decide header association.
+     let misaligned=0,invalidCells=0;
+     for(const row of bodyRows){
+      const cells=[...row.cells];
+      if(cells.length!==headers.length){invalidCells++;continue;}
+      for(const [i,cell] of cells.entries()){
+       if(cell.tagName!=='TD'||cell.colSpan!==1||cell.rowSpan!==1)invalidCells++;
+       const a=cell.getBoundingClientRect(),b=headers[i].getBoundingClientRect();
+       if(Math.abs(a.left-b.left)>.5||Math.abs(a.right-b.right)>.5||a.width<=0||b.width<=0)misaligned++;
+      }
+     }
      return {violations:r.violations.map(details),incomplete:r.incomplete.map(details),
-      controlCount:controls.length,minControlContrast:Math.min(...contrast),horizontalOverflow:document.documentElement.scrollWidth>innerWidth};
+      controlCount:controls.length,minControlContrast:Math.min(...contrast),horizontalOverflow:document.documentElement.scrollWidth>innerWidth,
+      svgLabels:{count:labels.length,minContrast:labels.length?Math.min(...textContrast):null,opaque:bg.opaque&&labels.every(n=>n.opaque)},
+      sourceTable:{caption:table.caption.textContent,columns,rows:bodyRows.length,misaligned,invalidCells}};
     });
     assert.ok(result.controlCount>0&&result.minControlContrast>=4.5,'Control text contrast '+JSON.stringify({width,kind,dark,hidden,ratio:result.minControlContrast}));
+    const radial=kind==='pie'||kind==='donut',labels=result.svgLabels;
+    assert.ok(labels.opaque,'Expected opaque SVG text and background');
+    if(radial)assert.equal(labels.count,0);
+    else assert.ok(labels.count>0&&labels.minContrast>=4.5,'SVG label paint contrast '+JSON.stringify({width,kind,dark,hidden,labels}));
+    const names=['ID','Label','Visibility','Source row',...(radial?['Value']:['X','Y','Size'])];
+    assert.deepEqual(result.sourceTable,{caption:'Original observations',
+     columns:names.map(name=>({name,scope:'col',tag:'TH'})),rows:Math.min(25,sourceExpected[kind]),misaligned:0,invalidCells:0});
     scans.push({width,kind,dark,hidden,...result});console.log('PLOTJS_A11Y '+JSON.stringify(scans.at(-1)));
    }
    assert.deepEqual(scans.flatMap(x=>x.violations),[],'Automated accessibility violations');

@@ -97,10 +97,14 @@ test('seeded finite-bit differential projection and tick audit agrees with alpha
  state=SEED;let checked=0,rejected=0;
  for(let i=0;i<12000;i++){
   const domain=[randomFinite(),randomFinite()].sort((a,b)=>a-b),range=[randomFinite(),randomFinite()];
-  if(domain[0]===domain[1]||range[0]===range[1]){rejected++;continue;}
-  const values=[...domain,between(...domain),randomFinite(),randomFinite()];
-  const positions=[...range,between(...range),randomFinite(),randomFinite()];
-  check(domain,range,values,positions,2+next()%11);checked++;
+  if(domain[0]===domain[1]||range[0]===range[1]){
+   assert.throws(()=>new LinearScale(domain,range),{name:'RangeError',message:'Domain must ascend and range must not be constant'});
+   rejected++;
+  }else{
+   const values=[...domain,between(...domain),randomFinite(),randomFinite()];
+   const positions=[...range,between(...range),randomFinite(),randomFinite()];
+   check(domain,range,values,positions,2+next()%11);checked++;
+  }
  }
  assert.equal(checked+rejected,12000);assert.ok(checked>11900);
 });
