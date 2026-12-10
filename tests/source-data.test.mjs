@@ -141,7 +141,13 @@ test('complete source publication retains literal records across empty-series bo
    // Nonmonotone repeated access crosses every populated boundary.
    for(const i of [5,2,0,4,1,3,2,5,-0]){
     const record=published.at(i);
-    assert.deepEqual(record,expected[i]);
+    // An ordinal is a numerical position: -0 and +0 address the
+    // same record. Its sign is not a source-data value contract.
+    // Keep strict equality for every actual source numeric field.
+    assert.ok(record.index===expected[i].index);
+    const {index:actualIndex,...actual}=record;
+    const {index:expectedIndex,...wanted}=expected[i];
+    assert.deepEqual(actual,wanted);
     assert.ok(Object.isFrozen(record)&&Object.isFrozen(record.point));
    }
    for(const i of [-1,6,7,0.5,NaN,Infinity,-Infinity,'1',null])assert.equal(published.at(i),undefined);

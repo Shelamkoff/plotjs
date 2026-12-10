@@ -110,3 +110,63 @@ test('fixed inset truncation preserves geometric and hit-test state',()=>{
  assert.deepEqual(s.plot,plain.plot);assert.deepEqual(s.navigation,plain.navigation);assert.deepEqual(s.marks,plain.marks);assert.deepEqual(s.hitTargets,plain.hitTargets);
  assert.deepEqual(s.xTicks.map(t=>t.label),plain.xTicks.map(t=>t.label));
 });
+
+test('numeric label budgets admit exact measured boundaries without splitting grapheme clusters',()=>{
+ const first='e\u0301',second='👩🏽‍💻',original=first+second+'X';
+ // Explicit nonuniform metrics, independent of the production
+ // segmentation and prefix search. Only complete graphemes can fit.
+ const widths=new Map([[original,22],['…',5],[first+'…',8],[first+second+'…',17]]);
+ const cases=[[0,'',false],[4,'',false],[5,'…',true],[7,'…',true],
+  [8,first+'…',true],[16,first+'…',true],[17,first+second+'…',true],
+  [21,first+second+'…',true],[22,original,true],[23,original,true]];
+ let checked=0;
+ for(const orientation of ['vertical','horizontal'])for(const [cap,expected,visible] of cases){
+  const observed=[],formats=[];
+  const measure=label=>{
+   if(label===original||label.includes('…')){
+    assert.ok(widths.has(label),'measured a split grapheme: '+label);
+    observed.push(label);
+    return {width:widths.get(label),height:12};
+   }
+   return {width:2,height:12};
+  };
+  const scene=buildScene({...base,orientation,
+   xAxis:{scale:'category',categories:['category'],format:i=>{formats.push(i);return original;},labelMaxWidth:cap},
+   axisLabelLayout:{measure}});
+  const [tick]=scene.xTicks;
+  assert.equal(scene.xTicks.length,1);assert.deepEqual(formats,[0]);
+  assert.equal(tick.value,0);assert.equal(tick.label,original);
+  assert.equal(tick.displayLabel,expected===original?undefined:expected);
+  assert.equal(tick.labelVisible!==false,visible);
+  assert.equal(observed[0],original);assert.equal(observed.filter(x=>x===original).length,1);
+  if(visible){assert.ok(observed.includes(expected));assert.ok(widths.get(expected)<=cap);}
+  if(cap>=22)assert.deepEqual(observed,[original]);
+  checked++;
+ }
+ assert.equal(checked,20);
+});
+
+test('measurement rejection during shortening preserves the committed frame and exact error identity',()=>{
+ const config=category(['Long name','Another name'],40);
+ let renders=0,updates=0;
+ const chart=createChartEngine(config,{render(){renders++;},destroy(){}});
+ chart.on('update',()=>updates++);
+ const committed=chart.getFrame(),scene=chart.getScene(),failure=Error('ellipsis measurement rejected');
+ let attempts=0;
+ try{
+  assert.throws(()=>chart.update({...config,axisLabelLayout:{measure(label){
+   if(label==='…'){attempts++;throw failure;}
+   return measure(label);
+  }}}),error=>error===failure);
+  assert.equal(attempts,1);
+  assert.equal(chart.getFrame(),committed);assert.deepEqual(chart.getScene(),scene);
+  assert.deepEqual([renders,updates],[1,0]);
+  chart.update({...config,xAxis:{...config.xAxis,labelMaxWidth:10}});
+  assert.notEqual(chart.getFrame(),committed);
+  const current=chart.getScene();
+  assert.deepEqual(current.xTicks.map(t=>t.label),['Long name','Another name']);
+  assert.deepEqual(current.xTicks.map(t=>t.displayLabel),['…','…']);
+  assert.deepEqual([renders,updates],[2,1]);
+  assert.deepEqual(scene.xTicks.map(t=>t.displayLabel),['Lon…','Ano…']);
+ }finally{chart.destroy();}
+});

@@ -57,3 +57,54 @@ test('unrepresentable sector midpoint outside the selected primitive hides the h
  for(const [g,f] of cases)assert.equal(datumMarker(g,f),undefined);
  assert.equal(at('sector',{x:200,y:140,innerRadius:10,outerRadius:100,startAngle:6,sweep:m}),undefined);
 });
+
+test('rectangle marker anchors are the exact centers of clipped positive-area intersections',()=>{
+ // The plot is [50,350] x [20,260]. Each expected position is
+ // worked from the visible interval endpoints, not the marker helper.
+ const cases=[
+  [{x:40,y:100,width:30,height:40},[60,120]],
+  [{x:340,y:100,width:30,height:40},[345,120]],
+  [{x:100,y:10,width:40,height:30},[120,30]],
+  [{x:100,y:250,width:40,height:30},[120,255]],
+  [{x:40,y:10,width:30,height:30},[60,30]],
+  [{x:340,y:250,width:30,height:30},[345,255]],
+  [{x:50,y:20,width:300,height:240},[200,140]],
+  [{x:60,y:30,width:2,height:4},[61,32]]
+ ];
+ for(const [rectangle,[x,y]] of cases){
+  assert.deepEqual(at('rect',rectangle),{position:{x,y},radius:5});
+ }
+ for(const rectangle of [
+  {x:40,y:30,width:10,height:20},{x:350,y:30,width:10,height:20},
+  {x:60,y:10,width:20,height:10},{x:60,y:260,width:20,height:10}
+ ])assert.equal(at('rect',rectangle),undefined);
+});
+
+test('marker radius is independently limited by each plot dimension and point centers are never clamped',()=>{
+ const plots=[
+  [{x:10,y:20,width:2,height:80},.5],
+  [{x:10,y:20,width:80,height:2},.5],
+  [{x:10,y:20,width:12,height:16},3],
+  [{x:10,y:20,width:16,height:12},3],
+  [{x:10,y:20,width:20,height:24},5],
+  [{x:10,y:20,width:24,height:20},5]
+ ];
+ let checked=0;
+ for(const [plot,radius] of plots){
+  const f={width:200,height:200,plot},right=plot.x+plot.width,bottom=plot.y+plot.height;
+  for(const [x,y] of [[plot.x,plot.y],[right,bottom],[plot.x,bottom],[right,plot.y]]){
+   const expected={position:{x,y},radius};
+   assert.deepEqual(datumMarker({kind:'point',x,y},f),expected);
+   assert.deepEqual(datumMarker({kind:'circle',x,y,radius:100},f),expected);
+   checked+=2;
+  }
+  for(const [x,y] of [[plot.x-.25,plot.y],[right+.25,bottom],[plot.x,plot.y-.25],[right,bottom+.25]]){
+   assert.equal(datumMarker({kind:'point',x,y},f),undefined);
+   // A circle overlapping the plot is not a visible center.
+   assert.equal(datumMarker({kind:'circle',x,y,radius:100},f),undefined);
+  }
+  assert.deepEqual(datumMarker({kind:'rect',x:0,y:0,width:200,height:200},f),
+   {position:{x:plot.x+plot.width/2,y:plot.y+plot.height/2},radius});
+ }
+ assert.equal(checked,48);
+});
