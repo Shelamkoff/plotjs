@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"dense-equal-count-stale-mark","path":"src/stream-geometry.ts","before":"if(prior.before===0&&current.before===current.total&&prior.total===current.total)return [mark];","after":"if(prior.total===current.total)return [mark];","tests":["stream-scatter.test.mjs"]},
+  {"id":"bubble-explicit-mapping-drawable-ordinal","path":"src/series.ts","before":"if(pointIndices)pointIndices[i/3]=index;","after":"if(pointIndices)pointIndices[i/3]=i/3;","tests":["bubble-direct-selection.test.mjs"]},
   {"id":"axis-label-numeric-cap-exclusive","path":"src/axis-label-layout.ts","before":"metric=>metric.width<=maxWidth","after":"metric=>metric.width<maxWidth","tests":["axis-label-truncation.test.mjs"]},
   {"id":"datum-highlight-ignore-height-radius-limit","path":"src/datum-highlight.ts","before":"const radius=Math.min(5,p.width/4,p.height/4);","after":"const radius=Math.min(5,p.width/4);","tests":["datum-highlight.test.mjs"]},
   {"id":"source-duplicate-empty-series","path":"src/source-data.ts","before":"if(ids.has(id))throw new TypeError('Duplicate series ID: '+id);","after":"if(ids.has(id)&&series.data.length>0)throw new TypeError('Duplicate series ID: '+id);","tests":["source-data.test.mjs"]},

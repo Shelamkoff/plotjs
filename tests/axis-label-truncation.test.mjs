@@ -133,8 +133,11 @@ test('numeric label budgets admit exact measured boundaries without splitting gr
   const scene=buildScene({...base,orientation,
    xAxis:{scale:'category',categories:['category'],format:i=>{formats.push(i);return original;},labelMaxWidth:cap},
    axisLabelLayout:{measure}});
-  const [tick]=scene.xTicks;
-  assert.equal(scene.xTicks.length,1);assert.deepEqual(formats,[0]);
+  // Scene tick arrays are physical: logical X is vertical in a
+  // horizontal chart. Inspect that axis rather than the primary Y.
+  const ticks=orientation==='horizontal'?scene.yTicks:scene.xTicks;
+  const [tick]=ticks;
+  assert.equal(ticks.length,1);assert.deepEqual(formats,[0]);
   assert.equal(tick.value,0);assert.equal(tick.label,original);
   assert.equal(tick.displayLabel,expected===original?undefined:expected);
   assert.equal(tick.labelVisible!==false,visible);

@@ -85,16 +85,47 @@ test('ring Bubble changes storage density without stale source indices or geomet
  assert.ok(!(rangeOf(b).mask instanceof RowMask));assert.equal(first.rowAt(0),2000);
 });
 test('public registry and custom Bubble wrappers retain explicit mapping and defensive ownership',()=>{
- const rows=[{x:10,y:20,size:30},{x:20,y:null,size:-1},{x:30,y:40,size:0},{x:40,y:50,size:15}],data=columns(rows);
- const native=createRegistry().get('bubble');let raw;
- const registry=new SeriesRegistry().register('bubble',{measure:native.measure,build(s,c){raw=native.build(s,c);return raw;}});
- const spec=cfg(data),r=renderer(),chart=createChartEngine(spec,r,registry);
- assert.ok(raw[0].pointIndices instanceof Uint32Array);assert.deepEqual([...raw[0].pointIndices],[0,3]);
- const saved=chart.getScene();raw[0].coordinates.fill(0);raw[0].pointIndices.fill(0);
- assert.deepEqual(chart.getScene(),saved);assert.deepEqual(saved,buildScene(spec));
- chart.destroy();
- const explicit=trace(()=>buildScene(spec));assert.ok(explicit.allocations.some(n=>n===2));
- assert.deepEqual(explicit.value,buildScene(cfg(rows)));
+ const rows=[{x:2,y:4,size:16},{x:4,y:null,size:-1},{x:6,y:8,size:0},{x:8,y:10,size:4}],data=columns(rows);
+ for(const orientation of ['vertical','horizontal']){
+  const native=createRegistry().get('bubble');let raw;
+  const registry=new SeriesRegistry().register('bubble',{measure:native.measure,build(s,c){raw=native.build(s,c);return raw;}});
+  const spec=cfg(data,{width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]},orientation},
+   {sizeDomainMax:16,style:{radius:4,fill:'red'}});
+  // sqrt(16/16)=1, sqrt(4/16)=1/2. Neither missing Y nor
+  // zero size produces a disk. Projection is an exact 8 px/unit.
+  const positions=orientation==='horizontal'?[[64,48],[112,96]]:[[48,128],[96,80]];
+  const targets=[0,3].map((pointIndex,i)=>{
+   const [x,y]=positions[i];
+   return {source:{kind:'cartesian',seriesId:'a',pointIndex,point:rows[pointIndex]},geometry:{kind:'circle',x,y,radius:i===0?4:2}};
+  });
+  const marks=[{type:'circles',color:'red',coordinates:Float64Array.from(targets.flatMap(({geometry:g})=>[g.x,g.y,g.radius]))}];
+  const verify=scene=>{assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});assert.deepEqual(scene.marks,marks);assert.deepEqual(scene.hitTargets,targets);};
+  const r=renderer(),chart=createChartEngine(spec,r,registry);
+  try{
+   assert.ok(raw[0].pointIndices instanceof Uint32Array);assert.deepEqual([...raw[0].pointIndices],[0,3]);
+   const saved=chart.getScene(),oldIndex=createHitIndex(saved);
+   verify(saved);
+   // Mutating borrowed extension output must not affect the committed
+   // renderer geometry, indexed inspection or a subsequently built index.
+   raw[0].coordinates.fill(0);raw[0].pointIndices.fill(0);
+   verify(chart.getScene());verify(r.scene);verify(saved);
+   assert.equal(chart.getHitTargetCount(),2);
+   for(const [i,target] of targets.entries()){
+    const {x,y,radius}=target.geometry;
+    assert.deepEqual(chart.getHitTargetAt(i),target);
+    for(const index of [chart,oldIndex]){
+     assert.deepEqual(index.hitTest(x,y,0),{...target,distance:0});
+     assert.deepEqual(index.hitTest(x+radius,y,0),{...target,distance:0});
+     assert.equal(index.hitTest(x+radius+1,y,0),undefined);
+    }
+   }
+   assert.equal(chart.getHitTargetAt(2),undefined);
+  }finally{chart.destroy();}
+  const explicit=trace(()=>buildScene(spec));assert.ok(explicit.allocations.some(n=>n===2));
+  verify(explicit.value);
+  verify(buildScene({...spec,series:[{...spec.series[0],data:rows}]}));
+ }
 });
 test('direct selection is transactional for validation, renderer and projection failure',()=>{
  const ring=new RingBuffer(3000);ring.appendMany(Array.from({length:3000},(_,i)=>({x:i%100,y:i%100,size:i%31})));

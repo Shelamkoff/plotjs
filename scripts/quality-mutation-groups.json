@@ -189,5 +189,6 @@
   "middle-step-first-corner-value log-exterior-upper-span-direction",
   "segmented-bubble-expiry-without-hits scale-affine-ignore-terminal-origin",
   "source-duplicate-empty-series inspection-disabled-invalid-ordinal-precedence",
-  "axis-label-numeric-cap-exclusive datum-highlight-ignore-height-radius-limit"
+  "axis-label-numeric-cap-exclusive datum-highlight-ignore-height-radius-limit",
+  "dense-equal-count-stale-mark bubble-explicit-mapping-drawable-ordinal"
 ]

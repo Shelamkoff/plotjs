@@ -33,13 +33,57 @@ test('ring scatter projects only new nonmissing rows and preserves one dense dot
  }
 });
 test('gap-only eviction/appending can reuse the mark but never stale source indices; all missing and fresh recovery',()=>{
- const ring=new RingBuffer(5);ring.appendMany([{x:1,y:null},{x:2,y:4,size:-0},{x:3,y:5},{x:4,y:null},{x:5,y:null}]);
- const r=recorder(),initial=config(ring.snapshot()),chart=createChartEngine(initial,r),old=r.scene;
- ring.append({x:6,y:null});const next=config(ring.snapshot());chart.update(next);
- assert.equal(r.scene.marks[0],old.marks[0]);assert.equal(old.hitTargets[0].source.pointIndex,1);assert.equal(r.scene.hitTargets[0].source.pointIndex,0);
- assert.ok(Object.is(r.scene.hitTargets[0].source.point.size,-0));equivalent(chart,next);
- for(const p of [{x:7,y:null},{x:8,y:null},{x:9,y:2},{x:10,y:2}]){ring.append(p);const cfg=config(ring.snapshot());chart.update(cfg);equivalent(chart,cfg);}
- chart.destroy();
+ const points=[{x:1,y:null},{x:2,y:4,size:-0},{x:3,y:5},{x:4,y:null},{x:5,y:null},
+  {x:6,y:null},{x:7,y:null},{x:8,y:null},{x:9,y:2},{x:10,y:2},{x:11,y:3},{x:12,y:null},{x:13,y:6}];
+ // Fixed, independently enumerated FIFO membership. The last update
+ // expires a drawable row and appends a different one at equal count.
+ const selected=[[1,2],[0,1],[0],[],[4],[3,4],[2,3,4],[1,2,3],[1,2,4]];
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
+  const ring=new RingBuffer(5,{snapshotStorage});ring.appendMany(points.slice(0,5));
+  const make=()=>config(ring.snapshot(),{
+   width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},orientation,hitTesting,
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]}
+  },{style:{radius:2,fill:'red'}});
+  const position=p=>orientation==='horizontal'?[32+8*p.y,32+8*p.x]:[32+8*p.x,160-8*p.y];
+  function verify(scene,index,step){
+   const wanted=selected[step].map(pointIndex=>{
+    const point=points[step+pointIndex],[x,y]=position(point);
+    return {source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry:{kind:'circle',x,y,radius:2}};
+   });
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   const marks=wanted.length?[{type:'dots',color:'red',radius:2,coordinates:Float64Array.from(wanted.flatMap(({geometry:g})=>[g.x,g.y]))}]:[];
+   assert.deepEqual(scene.marks,marks);
+   assert.deepEqual(scene.hitTargets,hitTesting?wanted:undefined);
+   if(hitTesting){
+    for(const point of points.filter(p=>p.y!==null)){
+     const [x,y]=position(point),target=wanted.find(t=>t.source.point.x===point.x);
+     assert.deepEqual(index.hitTest(x,y,0),target?{...target,distance:0}:undefined);
+     assert.deepEqual(index.hitTest(x+2,y,0),target?{...target,distance:0}:undefined);
+     assert.equal(index.hitTest(x+3,y,0),undefined);
+    }
+   }
+   return wanted;
+  }
+  const r=recorder(),chart=createChartEngine(make(),r),history=[];
+  try{
+   const firstMark=r.scene.marks[0];
+   for(let step=0;step<selected.length;step++){
+    if(step){ring.append(points[step+4]);chart.update(make());}
+    assert.deepEqual([...ring.snapshot()],points.slice(step,step+5));
+    const scene=chart.getScene(),wanted=verify(scene,chart,step);
+    if(step===1)assert.equal(r.scene.marks[0],firstMark,'gap-only update reuses the unchanged mark');
+    if(hitTesting){
+     assert.equal(chart.getHitTargetCount(),wanted.length);
+     for(const [i,target] of wanted.entries())assert.deepEqual(chart.getHitTargetAt(i),target);
+     assert.equal(chart.getHitTargetAt(wanted.length),undefined);
+    }
+    history.push([scene,hitTesting?createHitIndex(scene):undefined,step]);checked++;
+   }
+   for(const [scene,index,step] of history)verify(scene,index,step);
+  }finally{chart.destroy();}
+ }
+ assert.equal(checked,72);
 });
 test('non-ring immutable scatter has compact mappings without changing standalone or custom builder semantics',()=>{
  const points=[{x:10,y:15},{x:20,y:null},{x:30,y:0,size:-0},{x:10,y:15}];
