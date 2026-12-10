@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"geometry-key-ignore-radius","path":"src/geometry-cache.ts","before":"style.stroke,style.fill,style.lineWidth,style.radius,style.barWidth,","after":"style.stroke,style.fill,style.lineWidth,undefined,style.barWidth,","tests":["geometry-cache.test.mjs"]},
+  {"id":"geometry-key-ignore-picking-mode","path":"src/geometry-cache.ts","before":"horizontal,hitTesting,bubbleDomain,composedOffset,stackLineage","after":"horizontal,undefined,bubbleDomain,composedOffset,stackLineage","tests":["geometry-cache.test.mjs"]},
   {"id":"stream-contour-retained-vertex-offset","path":"src/stream-geometry.ts","before":"if(prior)coordinates.set(prior.coordinates.subarray(from*stride,from*stride+coordinateLength(retained)));","after":"if(prior)coordinates.set(prior.coordinates.subarray((from+1)*stride,from*stride+coordinateLength(retained)));","tests":["stream-area.test.mjs","stream-step.test.mjs"]},
   {"id":"stream-area-wrong-baseline-closure","path":"src/stream-geometry.ts","before":"areaPolygon(coordinates,projectedBase,horizontal)","after":"areaPolygon(coordinates,0,horizontal)","tests":["stream-area.test.mjs"]},
   {"id":"stream-step-wrong-tail-mode","path":"src/stream-geometry.ts","before":"out=writeStep(coordinates,out,mode,x0,y0,x,y);","after":"out=writeStep(coordinates,out,mode==='before'?'after':mode==='after'?'before':mode,x0,y0,x,y);","tests":["stream-step.test.mjs"]},

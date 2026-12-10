@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildScene,createChartEngine,createRegistry,ColumnarData,ChartEventError} from '../dist/index.js';
+import {buildScene,createChartEngine,createHitIndex,createRegistry,ColumnarData,ChartEventError} from '../dist/index.js';
 
 const columns=(ys=[1,2,3],xs=[1,2,3],sizes)=>new ColumnarData({x:Float64Array.from(xs),y:Float64Array.from(ys),...(sizes?{size:Float64Array.from(sizes)}:{})});
 const line=(id,data,extra={})=>({id,kind:'line',data,...extra});
 const spec=(series,extra={})=>({width:640,height:360,xAxis:{domain:[0,10]},yAxis:{domain:[0,10]},hitTesting:true,series,...extra});
-function recorder(){return {scene:undefined,fail:false,render(scene){this.scene=scene;if(this.fail)throw Error('render failed');},destroy(){}};}
+function recorder(){return {scene:undefined,fail:false,failure:Error('render failed'),render(scene){this.scene=scene;if(this.fail)throw this.failure;},destroy(){}};}
 function equivalent(chart,next,registry){assert.deepEqual(chart.getScene(),buildScene(next,registry));}
 
 test('unchanged independent series reuse committed marks and hit values',()=>{
@@ -53,11 +53,32 @@ test('rows, custom definitions and stacked bars rebuild; unchanged grouped colum
 });
 test('failed render or build cannot replace the last committed cache; observer failure can',()=>{
  const a=line('a',columns()),initial=spec([a]),r=recorder(),c=createChartEngine(initial,r),first=r.scene;
- const changed=spec([line('a',columns([4,5,6]))]);r.fail=true;assert.throws(()=>c.update(changed),/render failed/);r.fail=false;
- c.update(initial);assert.equal(r.scene.marks[0],first.marks[0]);
- assert.throws(()=>c.update(spec([a,line('bad',columns([2,3,4],[3,2,1]),{kind:'area'})])),/nondecreasing/);
- c.update(initial);assert.equal(r.scene.marks[0],first.marks[0]);
- const off=c.on('update',()=>{throw Error('observer')});assert.throws(()=>c.update(changed),ChartEventError);const committed=r.scene;off();c.update(changed);assert.equal(r.scene.marks[0],committed.marks[0]);equivalent(c,changed);c.destroy();
+ const changed=spec([line('a',columns([4,5,6]))]),old=c.getScene(),oldIndex=createHitIndex(old);
+ const {x,y}=old.hitTargets[0].geometry,oldHit={...old.hitTargets[0],distance:0};
+ let updates=0;c.on('update',()=>updates++);
+ try{
+  assert.deepEqual(c.hitTest(x,y,0),oldHit);
+  const frame=c.getFrame();r.fail=true;
+  assert.throws(()=>c.update(changed),e=>e===r.failure);
+  assert.notEqual(r.scene,first,'the renderer observed a rejected candidate');
+  assert.equal(c.getFrame(),frame);assert.deepEqual(c.getScene(),old);
+  assert.deepEqual(c.hitTest(x,y,0),oldHit);assert.equal(updates,0);
+  r.fail=false;c.update(initial);assert.equal(r.scene.marks[0],first.marks[0]);
+  const recovered=c.getFrame();
+  assert.throws(()=>c.update(spec([a,line('bad',columns([2,3,4],[3,2,1]),{kind:'area'})])),{name:'RangeError',message:'Area requires nondecreasing X order within a segment'});
+  assert.equal(c.getFrame(),recovered);assert.deepEqual(c.getScene(),old);
+  assert.deepEqual(c.hitTest(x,y,0),oldHit);assert.equal(updates,1);
+  c.update(initial);assert.equal(r.scene.marks[0],first.marks[0]);
+  const observer=Error('observer'),off=c.on('update',()=>{throw observer;});
+  assert.throws(()=>c.update(changed),error=>{
+   assert.ok(error instanceof ChartEventError);assert.equal(error.eventType,'update');
+   assert.deepEqual(error.errors,[observer]);assert.equal(error.errors[0],observer);return true;
+  });
+  const committed=r.scene;assert.notEqual(c.getFrame(),recovered);assert.equal(updates,3);
+  assert.equal(c.hitTest(x,y,0),undefined);assert.deepEqual(oldIndex.hitTest(x,y,0),oldHit);
+  equivalent(c,changed);off();c.update(changed);
+  assert.equal(r.scene.marks[0],committed.marks[0]);assert.equal(updates,4);equivalent(c,changed);
+ }finally{c.destroy();}
 });
 test('standalone scenes stay independent, including buffers',()=>{
  const s=spec([line('a',columns())]),a=buildScene(s),b=buildScene(s);assert.notEqual(a.marks[0],b.marks[0]);a.marks[0].coordinates.fill(0);assert.notDeepEqual(a.marks,b.marks);
@@ -102,4 +123,65 @@ test('scalar option snapshots invalidate in-place mutations; signed-zero changes
   const previous=r.scene;mutate();c.update(cfg);assert.notEqual(r.scene.marks[0],previous.marks[0]);equivalent(c,cfg);
  }
  c.destroy();
+});
+
+test('radius and picking changes invalidate committed geometry while current paint order and detached indexes stay exact',()=>{
+ const rows=[{x:4,y:4},{x:12,y:12}],data=columns([4,12],[4,12]);
+ const a=line('a',data,{kind:'scatter',style:{radius:2,fill:'red'}}),
+  b=line('b',data,{kind:'scatter',style:{radius:4,fill:'blue'}});
+ for(const orientation of ['vertical','horizontal']){
+  // Fixed 128px plot, both axes explicitly [0,16]. Changing radius
+  // cannot affect these projections, so a stale cache is observable.
+  a.style.radius=2;a.style.fill='red';
+  const horizontal=orientation==='horizontal',insets={left:32,right:32,top:32,bottom:32};
+  const cfg=(series,hitTesting=true)=>({width:192,height:192,insets,orientation,hitTesting,
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]},series});
+  const center=point=>horizontal?[32+8*point.y,32+8*point.x]:[32+8*point.x,160-8*point.y];
+  const initial=cfg([a,b]),r=recorder(),chart=createChartEngine(initial,r);
+  function wanted(series){
+   return series.flatMap(s=>rows.map((point,pointIndex)=>{
+    const [x,y]=center(point);
+    return {source:{kind:'cartesian',seriesId:s.id,pointIndex,point},geometry:{kind:'circle',x,y,radius:s.style.radius}};
+   }));
+  }
+  function verify(series,hitTesting=true){
+   const scene=chart.getScene(),hits=wanted(series);
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.deepEqual(scene.marks,series.map(s=>({type:'dots',color:s.style.fill,radius:s.style.radius,coordinates:Float64Array.from(rows.flatMap(center))})));
+   assert.deepEqual(scene.hitTargets,hitTesting?hits:undefined);
+   assert.equal(chart.getFrame().hitTesting,hitTesting);
+   if(hitTesting){
+    assert.equal(chart.getHitTargetCount(),hits.length);
+    for(const [i,t] of hits.entries())assert.deepEqual(chart.getHitTargetAt(i),t);
+    for(const [i,point] of rows.entries()){
+     const [x,y]=center(point);
+     for(const d of [0,2,3,4,5,8,9]){
+      const winner=hits.filter(h=>h.source.pointIndex===i).findLast(h=>h.geometry.radius>=d);
+      assert.deepEqual(chart.hitTest(x+d,y,0),winner?{...winner,distance:0}:undefined);
+     }
+    }
+   }else{
+    for(const fn of [()=>chart.getHitTargetCount(),()=>chart.getHitTargetAt(0),()=>chart.hitTest(...center(rows[0]),0)])
+     assert.throws(fn,{name:'Error',message:'Hit testing is disabled'});
+   }
+   return hits;
+  }
+  try{
+   const first=verify([a,b]),oldScene=chart.getScene(),oldIndex=createHitIndex(oldScene),marks=r.scene.marks;
+   chart.update(cfg([b,a]));verify([b,a]);
+   assert.equal(r.scene.marks[0],marks[1]);assert.equal(r.scene.marks[1],marks[0]);
+   // In-place option mutation must not mutate the cached key.
+   a.style.radius=8;chart.update(cfg([b,a]));verify([b,a]);
+   assert.equal(r.scene.marks[0],marks[1]);assert.notEqual(r.scene.marks[1],marks[0]);
+   const [x,y]=center(rows[0]);
+   assert.deepEqual(oldIndex.hitTest(x+3,y,0),{...first[2],distance:0});
+   assert.equal(oldIndex.hitTest(x+5,y,0),undefined);
+   assert.deepEqual(oldScene.hitTargets,first);
+   a.style.fill='green';chart.update(cfg([b,a]));verify([b,a]);
+   chart.update(cfg([b,a],false));verify([b,a],false);
+   chart.update(cfg([b,a]));verify([b,a]);
+   chart.update(cfg([a]));verify([a]);
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...first[2],distance:0});
+  }finally{chart.destroy();}
+ }
 });

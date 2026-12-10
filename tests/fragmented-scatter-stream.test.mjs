@@ -83,3 +83,54 @@ test('fragmented scatter projection invalidation and renderer failure keep commi
  }
  chart.destroy();
 });
+
+test('fragmented scatter snapshots preserve exact row masks, geometry and old index ownership after block crossings',()=>{
+ const count=4099,insets={left:64,right:64,top:64,bottom:64},radius=1/32;
+ const rows=Array.from({length:count+1061},(_,id)=>({x:id,y:id%2?null:id%6===0?-0:id%13-6,size:id}));
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal',ring=new RingBuffer(count,{snapshotStorage});
+  const config=data=>({width:1152,height:1152,insets,orientation,hitTesting:true,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:[{id:'a',kind:'scatter',data,style:{radius,fill:'red'}}]});
+  function verify(b,index,expectedRows){
+   const expected=[];
+   for(const [pointIndex,point] of expectedRows.entries()){
+    if(point.y===null)continue;
+    const c=64+point.x/8,v=horizontal?576+16*point.y:576-16*point.y;
+    expected.push({source:{kind:'cartesian',seriesId:'a',pointIndex,point},
+     geometry:{kind:'circle',x:horizontal?v:c,y:horizontal?c:v,radius}});
+   }
+   const range=hits(b);
+   assert.ok(range instanceof MaskedScatterHitRange);
+   assert.equal(range.length,expected.length);
+   for(const [i,t] of expected.entries()){
+    assert.equal(range.rowAt(i),t.source.pointIndex);assert.deepEqual(range.at(i),t);
+   }
+   let rank=0;
+   for(let i=0;i<=expectedRows.length;i++){
+    assert.equal(range.rowRank(i),rank);if(i<expectedRows.length&&expectedRows[i].y!==null)rank++;
+   }
+   assert.deepEqual(b.scene.hitTargets,expected);
+   assert.deepEqual(b.scene.marks,[{type:'dots',color:'red',radius,coordinates:Float64Array.from(expected.flatMap(t=>[t.geometry.x,t.geometry.y]))}]);
+   for(const t of [expected[0],expected[Math.floor(expected.length/2)],expected.at(-1)]){
+    const {x,y}=t.geometry,q=horizontal?[x,y+3/64]:[x+3/64,y];
+    assert.deepEqual(index.hitTest(x,y,0),{...t,distance:0});
+    assert.equal(index.hitTest(...q,1/128),undefined);
+    assert.deepEqual(index.hitTest(...q,1/64),{...t,distance:1/64});
+   }
+   return expected;
+  }
+  ring.appendMany(rows.slice(0,count));
+  let current=rows.slice(0,count),f=fixture(config(ring.snapshot())),index=f.index();
+  verify(f.built,index,current);
+  for(const end of [count+31,count+1061]){
+   const old=f.built,oldIndex=index,oldRows=current,start=oldRows.at(-1).x+1;
+   ring.appendMany(rows.slice(start,end));current=rows.slice(end-count,end);
+   f.update(config(ring.snapshot()));index=f.index();
+   verify(f.built,index,current);
+   const expired=verify(old,oldIndex,oldRows)[0],{x,y}=expired.geometry;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
+ }
+});

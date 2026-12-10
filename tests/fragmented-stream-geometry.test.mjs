@@ -76,3 +76,37 @@ test('direct fragmented matching rejects inconsistent prior mark layout and vali
  assert.throws(()=>fragmentedLineHits(source,'a',marks.slice(1)),/fragmented contour/);
  assert.throws(()=>fragmentedLineHits(source,'a',marks,3),/fragmented contour/);
 });
+
+test('fragmented contour matcher projects precisely the appended real rows in either retained-count lane',()=>{
+ const n=2051;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const horizontal of [false,true])for(const batch of [31,1061]){
+  const ring=new RingBuffer(n,{snapshotStorage}),rows=Array.from({length:n},(_,i)=>row(i));
+  ring.appendMany(rows);const source=ring.snapshot();
+  assert.equal(columnarSummary(source).runs,undefined);
+  const built=buildCachedScene(cfg(source,'line',{},horizontal?'horizontal':'vertical'),createRegistry()),old=built.geometry.get('a');
+  // Identity projections use an independently constructed prior mark
+  // sequence, not the coordinates from the native scene builder.
+  function marks(input){
+   const result=[];let run=[];
+   function flush(){
+    if(!run.length)return;
+    const coordinates=Float64Array.from(run.flatMap(p=>horizontal?[p.y,p.x]:[p.x,p.y]));
+    result.push(run.length===1?{type:'dots',coordinates,color:'red',radius:2}:
+     {type:'polyline',coordinates,color:'blue',lineWidth:1});run=[];
+   }
+   for(const p of input){if(p.y===null)flush();else run.push(p);}
+   flush();return result;
+  }
+  const prior=marks(rows),saved=prior.map(m=>m.coordinates.slice());
+  assert.equal(old.markStart,0);assert.equal(old.markEnd,prior.length);
+  const tail=Array.from({length:batch},(_,i)=>row(n+i));
+  ring.appendMany(tail);const data=ring.snapshot(),expected=rows.slice(batch).concat(tail);
+  const xs=[],ys=[],context={x:{map(x){xs.push(x);return x;}},y:{map(y){ys.push(y);return y;}},
+   style:{stroke:'blue',fill:'red',radius:2,lineWidth:1}};
+  const actual=tryExtendLine(data,[data,...old.key.slice(1)],old,{...built.scene,marks:prior},context,horizontal);
+  assert.deepEqual(actual,marks(expected));
+  const visible=tail.filter(p=>p.y!==null);
+  assert.deepEqual(xs,visible.map(p=>p.x));assert.deepEqual(ys,visible.map(p=>p.y));
+  assert.deepEqual(prior.map(m=>m.coordinates),saved);
+ }
+});
