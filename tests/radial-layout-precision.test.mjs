@@ -105,3 +105,43 @@ test('unrepresentable fitted rings reject atomically and old standalone picking 
   assert.equal(index.hitTest(cx+r,cy,0)?.distance,0);
  }finally{chart.destroy();}
 });
+
+test('asymmetric radial layout and hidden slices preserve literal geometry, closed seams and detached provenance',()=>{
+ const data=[{id:'a',label:'A',color:'red',value:1},{id:'hidden',label:'H',color:'gray',value:9},
+  {id:'zero',label:'Z',color:'green',value:0},{id:'b',label:'B',color:'blue',value:1}];
+ const spec={kind:'donut',width:40,height:32,insets:{left:4,right:8,top:2,bottom:6},innerRadiusRatio:.5,startAngle:0,
+  hitTesting:true,data,hiddenIds:['hidden']};
+ // Exact plot [4,32] x [2,26], center (18,14), outer radius
+ // 12 and inner radius 6. Only a and b contribute equal half turns.
+ const target=(i,start,sweep)=>({source:{kind:'radial',datumIndex:i,datum:{...data[i]}},
+  geometry:{kind:'sector',x:18,y:14,innerRadius:6,outerRadius:12,startAngle:start,sweep}});
+ const a=target(0,0,Math.PI),b=target(3,Math.PI,Math.PI);
+ function verify(scene,index,targets){
+  assert.deepEqual(scene.plot,{x:4,y:2,width:28,height:24});
+  assert.deepEqual(scene.hitTargets,targets);
+  assert.deepEqual(scene.marks,targets.map(({source,geometry:g})=>({type:'sector',color:source.datum.color,
+   coordinates:Float64Array.of(18,14,6,12,g.startAngle,g.sweep)})));
+  maximal(scene);
+  for(const t of targets)for(const obj of [t,t.source,t.source.datum,t.geometry])assert.ok(Object.isFrozen(obj));
+  const seam=targets.at(-1),first=targets[0];
+  for(const [x,y,t] of [[24,14,seam],[30,14,seam],[6,14,seam],[18,20,first],[18,26,first],[18,8,seam],[18,2,seam]])
+   assert.deepEqual(index.hitTest(x,y,0),{...t,distance:0});
+  assert.equal(index.hitTest(18,14,0),undefined);
+  assert.equal(index.hitTest(18,14,5),undefined);
+  assert.deepEqual(index.hitTest(18,14,6),{...seam,distance:6});
+  for(const x of [23,31]){
+   assert.equal(index.hitTest(x,14,.5),undefined);
+   assert.deepEqual(index.hitTest(x,14,1),{...seam,distance:1});
+  }
+ }
+ const chart=createRadialChartEngine(spec,{render(){},destroy(){}});
+ try{
+  const old=chart.getScene(),oldIndex=createHitIndex(old);
+  assert.deepEqual(old.slices.map(s=>[s.id,s.visible,s.startAngle,s.sweep]),
+   [['a',true,0,Math.PI],['hidden',false,Math.PI,0],['zero',true,Math.PI,0],['b',true,Math.PI,Math.PI]]);
+  verify(old,oldIndex,[a,b]);verify(old,chart,[a,b]);
+  chart.update({...spec,hiddenIds:['hidden','b']});
+  verify(chart.getScene(),chart,[target(0,0,tau)]);
+  verify(old,oldIndex,[a,b]);
+ }finally{chart.destroy();}
+});

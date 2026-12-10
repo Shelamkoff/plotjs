@@ -80,11 +80,14 @@ test('rounded bounding-box contact cannot admit an entirely clipped primitive',(
 test('overflowing center distances and exact radial gap rounding remain finite when representable',()=>{
  const g=disk(-M,0,M),p={x:0,y:0,width:M/2,height:M};
  assert.equal(Math.hypot(M,M/2),Infinity);
- const expected=exactRadialGap(0,M/2,-M,0,M,false);
- assert.ok(Number.isFinite(expected)&&expected>0);
- assert.ok(Math.abs(expected/M-.25/(Math.sqrt(1.25)+1))<2e-16);
+ // Independent Decimal calculation (250 significant digits):
+ // sqrt(M^2+(M/2)^2)-M rounds to 0x1.e3779b97f4a7bp+1020.
+ // The adjacent lower encoding must not admit the hit.
+ const expected=2.1218889125610177e307,below=2.1218889125610175e307;
+ assert.equal(exactRadialGap(0,M/2,-M,0,M,false),expected);
  every(g,p,index=>{
   assert.equal(index.hitTest(0,M/2,expected).distance,expected);
+  assert.equal(index.hitTest(0,M/2,below),undefined);
   assert.equal(index.hitTest(0,M/2,expected/2),undefined);
  });
  assert.equal(exactRadialGap(M,0,-M,0,M,false),M);
@@ -97,10 +100,13 @@ test('annular radial boundaries use the same exact side and rounded-distance pol
  // The squared-distance oracle, not the host approximation, defines
  // the expected side and residual.
  assert.ok(Math.abs(Math.hypot(x,y)-R)<=1);
- const gap=exactRadialGap(x,y,0,0,R,true);
- assert.ok(gap>0);assert.ok(Math.abs(gap-(2**28-2)/(2*R))<1e-22);
+ // Independent Decimal calculation of R-sqrt(x^2+y^2):
+ // 0x1.ffffffc000000p-27, with the exact preceding encoding.
+ const gap=1.4901161082825354e-8,below=1.4901161082825352e-8;
+ assert.equal(exactRadialGap(x,y,0,0,R,true),gap);
  every(g,p,index=>{
   assert.equal(index.hitTest(x,y,0),undefined);
+  assert.equal(index.hitTest(x,y,below),undefined);
   assert.equal(index.hitTest(x,y,gap).distance,gap);
   assert.equal(index.hitTest(R,0,0).distance,0);
  });
@@ -124,19 +130,25 @@ test('custom geometry preserves corrected clipping and later-drawn ties through 
  assert.deepEqual(chart.getScene(),buildScene(clipped,registry));chart.destroy();
 });
 test('native FIFO scatter and fresh indexes agree at the exact disk boundary',()=>{
- const ring=new RingBuffer(256),row={x:R,y:128};
- ring.appendMany(Array.from({length:256},()=>row));
+ const ring=new RingBuffer(256),row=size=>({x:R,y:128,size});
+ ring.appendMany(Array.from({length:256},(_,i)=>row(i)));
  const cfg=()=>({width:128,height:128,insets:{top:0,right:0,bottom:0,left:0},hitTesting:true,
   xAxis:{domain:[0,R],viewport:[0,128]},yAxis:{domain:[0,128],viewport:[0,128]},
   series:[{kind:'scatter',id:'p',style:{radius:R},data:ring.snapshot()}]});
  const chart=createChartEngine(cfg(),{render(){},destroy(){}});
- for(let i=0;i<4;i++){
-  const fresh=createHitIndex(buildScene(cfg()));
-  assert.equal(chart.hitTest(0,1,0),undefined);
-  const hit=chart.hitTest(0,1,2**-54);
-  assert.equal(hit.source.pointIndex,255);assert.equal(hit.distance,2**-54);
-  assert.deepEqual(hit,fresh.hitTest(0,1,2**-54));
-  ring.append(row);chart.update(cfg());
- }
- chart.destroy();
+ const old=chart.getScene(),oldIndex=createHitIndex(old),geometry=disk(R,0,R);
+ const wanted=size=>({source:{kind:'cartesian',seriesId:'p',pointIndex:255,point:row(size)},geometry,distance:2**-54});
+ try{
+  for(let i=0;i<4;i++){
+   const fresh=createHitIndex(buildScene(cfg())),expected=wanted(255+i);
+   for(const index of [chart,fresh]){
+    assert.equal(index.hitTest(0,1,0),undefined);
+    assert.equal(index.hitTest(0,1,2**-55),undefined);
+    assert.deepEqual(index.hitTest(0,1,2**-54),expected);
+    assert.deepEqual(index.hitTest(0,0,0),{...expected,distance:0});
+   }
+   assert.deepEqual(oldIndex.hitTest(0,1,2**-54),wanted(255));
+   ring.append(row(256+i));chart.update(cfg());
+  }
+ }finally{chart.destroy();}
 });

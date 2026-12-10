@@ -14,7 +14,7 @@ function indexes(g,plot=box){
  const items=Array.from({length:n},(_,i)=>target(i===n-1?g:{kind:'point',x:-M,y:-M},i)),range=arrayHits(items);
  return [indexTargets(single,plot),indexTargets(range,plot),indexTargets(range,plot,0)];
 }
-function all(g,plot,fn){for(const index of indexes(g,plot))fn(index);}
+function all(g,plot,fn){for(const [i,index] of indexes(g,plot).entries())fn(index,target(g,i===0?0:4999));}
 const close=(a,b,tol=1e-12)=>assert.ok(Math.abs(a-b)<=tol,JSON.stringify({a,b,tol}));
 test('angular classification retains a small displacement that atan2 rounds to a cardinal boundary',()=>{
  assert.equal(Math.atan2(1,-R),Math.PI);
@@ -51,8 +51,9 @@ test('radial edges preserve finite distances when point-minus-center overflows',
  all(g,p,index=>{
   // The left half lies wholly offscreen, but its conservative circle
   // box touches the plot. Nearest points are on the vertical edges.
-  const expected=exactSectorEdgeGap(M/2,1,-M,0,0,1,0,M);
-  assert.equal(expected,Infinity);
+  // Every point of either vertical segment has x=-M, so its
+  // horizontal separation alone is 3M/2, beyond binary64.
+  assert.equal(exactSectorEdgeGap(M/2,1,-M,0,0,1,0,M),Infinity);
   assert.equal(index.hitTest(M/2,1,M),undefined);
  });
  // A major sector ends on the positive X axis. The point just above
@@ -132,4 +133,46 @@ test('ordinary radial picking remains consistent for generated sectors, paint-or
  const index=createHitIndex(two),g=two.hitTargets[0].geometry,r=g.outerRadius/2;
  assert.equal(index.hitTest(g.x+r,g.y,0).source.datum.id,'b');
  assert.equal(index.hitTest(g.x-r,g.y,0).source.datum.id,'b');
+});
+
+test('closed cardinal annular sectors preserve exact Pythagorean edge distances at normal and subnormal scales',()=>{
+ const bits=new DataView(new ArrayBuffer(8));
+ function previous(value){bits.setFloat64(0,value);bits.setBigUint64(0,bits.getBigUint64(0)-1n);return bits.getFloat64(0);}
+ for(const exponent of [-1060,-1020,-400,0,400,900]){
+  const scale=2**exponent,g=sector({innerRadius:4*scale,outerRadius:8*scale,startAngle:0,sweep:Math.PI/2});
+  const p={x:-16*scale,y:-16*scale,width:32*scale,height:32*scale};
+  // Axis-aligned interior projection, inner endpoint (3-4-5
+  // triangle), and outer endpoint (6-8-10 triangle). Power-of-two
+  // coordinates make these distances exact in binary64.
+  const cases=[[6,-1,1],[1,-4,5],[16,-6,10],[-1,6,1],[-4,1,5],[-6,16,10],[0,0,4],
+   [4,0,0],[8,0,0],[0,4,0],[0,8,0]];
+  all(g,p,(index,wanted)=>{
+   for(const [x,y,d] of cases){
+    const distance=d*scale,q=[x*scale,y*scale];
+    assert.deepEqual(index.hitTest(...q,distance),{...wanted,distance},JSON.stringify({exponent,x,y,d}));
+    if(d){
+     assert.equal(index.hitTest(...q,previous(distance)),undefined);
+     assert.equal(index.hitTest(...q,0),undefined);
+    }
+   }
+  });
+ }
+});
+
+test('exact finite segment projection uses the norm of observed nonunit rays and clamps both endpoints',()=>{
+ // The ray (3,4) has norm 5. Its finite segment runs from
+ // (6,8) to (18,24), and (16,13) is five units perpendicular
+ // to the interior point (12,16). No production projection
+ // or reference distance routine supplies the expected result.
+ const cases=[[3,4,5],[16,13,5],[21,28,5],[12,16,0],[6,8,0],[18,24,0]];
+ for(const exponent of [-1060,-1020,-400,0,400,900]){
+  const scale=2**exponent;
+  for(const [x,y,d] of cases){
+   assert.equal(exactSectorEdgeGap(x*scale,y*scale,0,0,3,4,2*scale,6*scale),d*scale);
+   assert.equal(exactSectorEdgeGap(y*scale,x*scale,0,0,4,3,2*scale,6*scale),d*scale);
+  }
+  assert.equal(exactRaySide(16*scale,13*scale,0,0,3,4),-1);
+  assert.equal(exactRaySide(8*scale,19*scale,0,0,3,4),1);
+  assert.equal(exactRaySide(12*scale,16*scale,0,0,3,4),0);
+ }
 });

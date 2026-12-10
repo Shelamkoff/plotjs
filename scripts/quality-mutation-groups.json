@@ -171,5 +171,6 @@
   "geometry-key-ignore-radius geometry-key-ignore-picking-mode",
   "bubble-cache-invalid-prefix-precedence",
   "stack-negative-start-signed-zero stack-clear-retains-numeric-pages",
-  "time-ticks-double-rounding viewport-time-double-rounding"
+  "time-ticks-double-rounding viewport-time-double-rounding",
+  "sector-edge-outer-endpoint-clamp sector-center-hole-distance"
 ]
