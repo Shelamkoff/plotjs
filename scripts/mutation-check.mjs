@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"hit-grid-spill-exact-64","path":"src/hit.ts","before":"if((r-l+1)*(b-t+1)>64)return 1;","after":"if((r-l+1)*(b-t+1)>=64)return 1;","tests":["grid-ordinal-boundary-witness.test.mjs"]},
+  {"id":"hit-stream-reject-last-uint32","path":"src/hit.ts","before":"old.base+removed+targets.length<=UINT32_MAX+1","after":"old.base+removed+targets.length<UINT32_MAX+1","tests":["grid-ordinal-boundary-witness.test.mjs"]},
+  {"id":"hit-stream-permit-ordinal-wrap","path":"src/hit.ts","before":"old.base+removed+targets.length<=UINT32_MAX+1","after":"old.base+removed+targets.length<=UINT32_MAX+2","tests":["grid-ordinal-boundary-witness.test.mjs"]},
+  {"id":"hit-stream-expire-retained-bucket-end","path":"src/hit.ts","before":"const expired=bucket[bucket.length-1]!<base?bucket.length:lowerBound(bucket,base);","after":"const expired=bucket[bucket.length-1]!<=base?bucket.length:lowerBound(bucket,base);","tests":["grid-ordinal-boundary-witness.test.mjs"]},
+  {"id":"hit-stream-detached-drop-spill-expiry","path":"src/hit.ts","before":"if(old.spill.length&&old.spill[0]!<base)editFor(-1);","after":"if(old.spill.length&&old.spill[0]!<base&&Boolean(0))editFor(-1);","tests":["grid-ordinal-boundary-witness.test.mjs"]},
   {"id":"hit-partition-drop-leading-span","path":"src/hit.ts","before":"if(cursor<hitStart)grids.push(indexTargets(targets.slice(cursor,hitStart),plot));","after":"if(cursor!==0&&cursor<hitStart)grids.push(indexTargets(targets.slice(cursor,hitStart),plot));","tests":["hit-partition-boundary-witness.test.mjs"]},
   {"id":"hit-partition-drop-trailing-span","path":"src/hit.ts","before":"if(cursor<targets.length)grids.push(indexTargets(targets.slice(cursor,targets.length),plot));","after":"if(cursor<targets.length&&Boolean(0))grids.push(indexTargets(targets.slice(cursor,targets.length),plot));","tests":["hit-partition-boundary-witness.test.mjs"]},
   {"id":"hit-partition-reject-exact-minimum","path":"src/hit.ts","before":"if(entry.hitEnd-entry.hitStart>=MIN_REUSABLE_TARGETS){","after":"if(entry.hitEnd-entry.hitStart>MIN_REUSABLE_TARGETS){","tests":["hit-partition-boundary-witness.test.mjs"]},

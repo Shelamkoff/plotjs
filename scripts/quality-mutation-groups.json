@@ -112,6 +112,7 @@
   "svg-fifo-exact-retained-boundary svg-budget-reject-exact-fit svg-budget-truncate-overflow-blocks svg-fifo-polygon-lose-baseline-head svg-fifo-polyline-lose-move-command",
   "path-proof-publish-on-predecessor rect-proof-bind-wrong-token path-proof-expired-step-edges geometry-key-ignore-fill geometry-key-ignore-step",
   "hit-partition-drop-leading-span hit-partition-drop-trailing-span hit-partition-reject-exact-minimum hit-partition-reject-exact-maximum hit-partition-keep-earlier-tie",
+  "hit-grid-spill-exact-64 hit-stream-reject-last-uint32 hit-stream-permit-ordinal-wrap hit-stream-expire-retained-bucket-end hit-stream-detached-drop-spill-expiry",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
