@@ -20,7 +20,9 @@ function contiguous(scene){
       assert.equal(mark.coordinates[5],s.sweep);
       assert.equal(hit.geometry.startAngle,s.startAngle);
       assert.equal(hit.geometry.sweep,s.sweep);
-      assert.equal(hit.source.datumIndex,i);
+      assert.deepEqual(hit.source,{kind:'radial',datumIndex:i,datum:{id:s.id,label:s.label,color:s.color,value:s.value}});
+      assert.equal(mark.color,s.color);
+      assert.deepEqual([...mark.coordinates.slice(0,4)],[hit.geometry.x,hit.geometry.y,hit.geometry.innerRadius,hit.geometry.outerRadius]);
       if(s.sweep===tau)full++;
       assert.ok(edge+s.sweep>edge);
     }
@@ -115,4 +117,31 @@ test('unreachable tiny sector endpoint rounds down by an exact encoding step',()
   const predecessor=buffer.getFloat64(0);
   assert.equal(s.slices[1].sweep,predecessor);
   assert.ok(s.slices[2].startAngle<planned);
+});
+
+test('equal visible weights with interleaved hidden and zero rows retain literal quarter turns and source order',()=>{
+  // The actual slice source order includes omitted rows, but only
+  // the four visible unit weights contribute to the angular total.
+  const values=[1,99,0,1,0,1,101,1],hiddenIds=['1','6'],quarter=Math.PI/2;
+  for(const kind of ['pie','donut'])for(const origin of [0,quarter]){
+    const data=values.map((value,i)=>({id:String(i),label:'row '+i,color:['red','blue'][i%2],value}));
+    const config=spec(values,origin,{kind,hiddenIds,data,width:32,height:32,insets:{left:0,right:0,top:0,bottom:0},...(kind==='donut'?{innerRadiusRatio:.5}:{})});
+    const scene=buildRadialScene(config),inner=kind==='donut'?8:0,ids=[0,3,5,7];
+    const starts=[0,1,1,1,2,2,3,3].map(i=>origin+i*quarter);
+    const sweeps=[quarter,0,0,quarter,0,quarter,0,quarter];
+    assert.deepEqual(scene.slices.map(s=>s.startAngle),starts);
+    assert.deepEqual(scene.slices.map(s=>s.sweep),sweeps);
+    assert.deepEqual(scene.slices.map(s=>s.visible),[true,false,true,true,true,true,false,true]);
+    const wanted=ids.map(i=>({source:{kind:'radial',datumIndex:i,datum:data[i]},
+      geometry:{kind:'sector',x:16,y:16,innerRadius:inner,outerRadius:16,startAngle:starts[i],sweep:quarter}}));
+    assert.deepEqual(scene.hitTargets,wanted);
+    assert.deepEqual(scene.marks,wanted.map(t=>({type:'sector',color:t.source.datum.color,
+      coordinates:Float64Array.of(16,16,inner,16,t.geometry.startAngle,quarter)})));
+    const cardinal=[[28,16],[16,28],[4,16],[16,4]],index=createHitIndex(scene);
+    for(let i=0;i<4;i++){
+      const point=cardinal[(i+(origin===0?0:1))%4],ordinal=i===0?3:i;
+      assert.deepEqual(index.hitTest(...point,0),{...wanted[ordinal],distance:0});
+    }
+    contiguous(scene);
+  }
 });

@@ -173,5 +173,6 @@
   "stack-negative-start-signed-zero stack-clear-retains-numeric-pages",
   "time-ticks-double-rounding viewport-time-double-rounding",
   "sector-edge-outer-endpoint-clamp sector-center-hole-distance",
-  "radial-center-wrong-paint-order"
+  "radial-center-wrong-paint-order",
+  "radial-point-wrong-center-axis"
 ]

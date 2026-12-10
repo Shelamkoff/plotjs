@@ -57,21 +57,23 @@ test('a range containing the query direction must retain later nearly coincident
   for(let i=257;i<=263;i++)angles[i]=Math.PI/2+(i-256)*2**-50;
   const scene={...base,hitTargets:base.hitTargets.map((t,i)=>({...t,geometry:{...t.geometry,startAngle:angles[i],sweep:angles[i+1]-angles[i]}}))};
   const {index,oracle}=measured(scene);
-  const hit=oracle.hitTest(0,.5,M);
-  assert.equal(hit.distance,.5);
-  assert.equal(hit.source.datumIndex,263);
+  const wanted={...scene.hitTargets[263],distance:.5};
+  assert.deepEqual(oracle.hitTest(0,.5,M),wanted);
   for(const t of [adjacent(.5,-1),.5,adjacent(.5,1),M]){
-    assert.deepEqual(index.hitTest(0,.5,t),oracle.hitTest(0,.5,t));
+    const expected=t<.5?undefined:wanted;
+    assert.deepEqual(index.hitTest(0,.5,t),expected);
+    assert.deepEqual(oracle.hitTest(0,.5,t),expected);
   }
 });
 test('the nearer of both range boundaries protects a later tie across a binary split',()=>{
   const scene=uniform(1024),{index,oracle}=measured(scene);
   const x=-.5,y=2**-50;
-  const hit=oracle.hitTest(x,y,M);
-  assert.equal(hit.distance,.5);
-  assert.equal(hit.source.datumIndex,512);
+  const wanted={...scene.hitTargets[512],distance:.5};
+  assert.deepEqual(oracle.hitTest(x,y,M),wanted);
   for(const t of [adjacent(.5,-1),.5,adjacent(.5,1),M]){
-    assert.deepEqual(index.hitTest(x,y,t),oracle.hitTest(x,y,t));
+    const expected=t<.5?undefined:wanted;
+    assert.deepEqual(index.hitTest(x,y,t),expected);
+    assert.deepEqual(oracle.hitTest(x,y,t),expected);
   }
 });
 test('near-center and extreme-scale queries retain the complete shared-edge fallback',()=>{
@@ -125,4 +127,28 @@ test('range search retains independent standalone and committed results across u
     const nextScan=measured(buildRadialScene(next)).oracle;
     for(const q of queries){assert.deepEqual(chart.hitTest(...q),nextScan.hitTest(...q));assert.deepEqual(old.hitTest(...q),oldScan.hitTest(...q));}
   }finally{chart.destroy();}
+});
+
+test('large radial search preserves independently known cardinal winners while pruning separated angular ranges',()=>{
+  for(const n of [512,8192]){
+    const base=uniform(n),scene={...base,plot:{x:-4,y:-4,width:8,height:8}};
+    const {index,oracle,stats,reset}=measured(scene);
+    // Cardinal rays have exact unit norm. At radius 1/2 or 5/2
+    // the nearest ring boundary is exactly 1/2 away. Adjacent
+    // sectors share a closed boundary, so the later ordinal wins.
+    for(const [u,v,ordinal] of [[1,0,n-1],[0,1,n/4],[-1,0,n/2],[0,-1,3*n/4]]){
+      for(const radius of [.5,2.5]){
+        const q=[u*radius,v*radius],wanted={...scene.hitTargets[ordinal],distance:.5};
+        reset();assert.deepEqual(index.hitTest(...q,.5),wanted);
+        assert.equal(stats.records,1);
+        assert.ok(stats.geometry<=Math.min(n/2,256),JSON.stringify({n,q,stats}));
+        assert.deepEqual(oracle.hitTest(...q,.5),wanted);
+        for(const tolerance of [0,adjacent(.5,-1),adjacent(.5,1),M]){
+          const expected=tolerance<.5?undefined:wanted;
+          assert.deepEqual(index.hitTest(...q,tolerance),expected);
+          assert.deepEqual(oracle.hitTest(...q,tolerance),expected);
+        }
+      }
+    }
+  }
 });

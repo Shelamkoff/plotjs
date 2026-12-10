@@ -71,16 +71,25 @@ test('exact leading prefix handles the raw total, hidden rows and nonzero angula
     assert.equal(s.hitTargets.filter(h=>h.geometry.sweep===tau).length,s.marks.length===1?1:0);
   }
 });
-test('exact arithmetic remains active after the former leading handoff threshold',async()=>{
-  const {createExactRadialBoundaries}=await import('../dist/affine-fallback.js');
-  const a=2**-42,values=[a,a,2*a,4*a,2*a,1],spec=cfg(values),scene=buildRadialScene(spec);
-  // Whole-scene exact arithmetic no longer hands off to an ordinary
-  // accumulator halfway through this skewed input. The independent
-  // full-scene Fraction oracle separately validates the kernel.
-  const next=createExactRadialBoundaries(spec.data.map(d=>({...d,visible:true})),0,tau);
-  for(const [i,value] of values.entries()){
-    const slice=scene.slices[i],target=next(value);
+test('exact arithmetic remains active after the former leading handoff threshold',()=>{
+  const a=2**-42,values=[a,a,2*a,4*a,2*a,1],scene=buildRadialScene(cfg(values));
+  // Independently computed with Python Fraction: the raw weights
+  // are [1,1,2,4,2,2^42], and TAU is its exact binary64 rational.
+  // Round each absolute prefix/total*TAU once to binary64.
+  // Unlike a production-kernel oracle this catches shared arithmetic bugs.
+  const ends=[1.4286309367810872e-12,2.8572618735621745e-12,5.714523747124349e-12,
+    1.1429047494248698e-11,1.4286309367810873e-11,6.283185307179586];
+  assert.equal(scene.marks.length,6);assert.equal(scene.hitTargets.length,6);
+  for(const [i,target] of ends.entries()){
+    const slice=scene.slices[i],start=i===0?0:ends[i-1];
+    assert.equal(slice.startAngle,start);
     assert.equal(slice.startAngle+slice.sweep,target);
+    assert.ok(slice.sweep>0&&slice.sweep<tau);
+    assert.equal(scene.hitTargets[i].source.datumIndex,i);
+    assert.equal(scene.hitTargets[i].source.datum.value,values[i]);
+    assert.deepEqual([...scene.marks[i].coordinates.slice(4)],[start,slice.sweep]);
+    assert.equal(scene.hitTargets[i].geometry.startAngle,start);
+    assert.equal(scene.hitTargets[i].geometry.sweep,slice.sweep);
   }
 });
 test('ordinary radial weights and provenance remain stable across hidden updates',()=>{
