@@ -7,6 +7,14 @@ import {carryStreamGrids,createCachedHitIndex,buildPackedGrid} from '../dist/hit
 
 const expected=(bins,base)=>Array.from({length:bins.length},(_,i)=>i).filter(i=>bins[i]?.length&&bins[i][0]<base);
 const found=(bins,directory,base)=>{const ids=[];visitExpiredBuckets(bins,directory,base,id=>ids.push(id));return ids;};
+function expectedMinima(bins){
+ // Independent block reduction over the first ordinal of every nonempty
+ // bucket. The internal directory policy uses 32 buckets per block.
+ return Uint32Array.from({length:Math.ceil(bins.length/32)},(_,block)=>{
+  const firsts=bins.slice(32*block,32*(block+1)).flatMap(bucket=>bucket?.length?[bucket[0]]:[]);
+  return Math.min(0xffffffff,...firsts);
+ });
+}
 test('expiry directory handles empty blocks, tail blocks and uint32 boundary ordinals',()=>{
  const bins=new Array(101);
  bins[0]=Uint32Array.of(0,7);bins[31]=Uint32Array.of(31,80);bins[32]=Uint32Array.of(0xfffffffe,0xffffffff);
@@ -24,9 +32,14 @@ test('directory skips untouched blocks and updates only changed blocks without m
  assert.deepEqual(found(proxy,directory,2),[7]);assert.equal(reads.length,DIRECTORY_BLOCK);
  assert.equal(refreshBucketDirectory(directory,bins,new Set()),directory);
  const next=bins.slice();next[7]=undefined;next[100]=Uint32Array.of(0,10000);
- const changed=refreshBucketDirectory(directory,next,new Set([0,Math.floor(100/DIRECTORY_BLOCK)]));
+ const accessed=[];
+ const tracked=new Proxy(next,{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))accessed.push(Number(key));return Reflect.get(target,key,receiver);}});
+ const changed=refreshBucketDirectory(directory,tracked,new Set([0,3]));
+ assert.deepEqual(accessed,[...Array.from({length:32},(_,i)=>i),...Array.from({length:32},(_,i)=>96+i)]);
  assert.deepEqual(directory,saved);assert.notEqual(changed,directory);
- assert.deepEqual(changed,buildBucketDirectory(next));assert.deepEqual(found(next,changed,2),[100]);
+ assert.deepEqual(changed,expectedMinima(next));assert.deepEqual(changed,buildBucketDirectory(next));
+ assert.equal(changed[0],1000);assert.equal(changed[3],0);
+ assert.deepEqual(found(next,changed,2),[100]);
 });
 test('seeded directories match a complete expiry scan through replacements and removals',()=>{
  let state=0x5ca153;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state;};
@@ -35,7 +48,7 @@ test('seeded directories match a complete expiry scan through replacements and r
   const next=bins.slice(),dirty=new Set();
   for(let i=0;i<20;i++){const id=rand()%bins.length;next[id]=rand()%5===0?undefined:Uint32Array.of(rand(),0xffffffff);dirty.add(Math.floor(id/DIRECTORY_BLOCK));}
   const previous=directory.slice(),newDirectory=refreshBucketDirectory(directory,next,dirty);
-  assert.deepEqual(directory,previous);assert.deepEqual(newDirectory,buildBucketDirectory(next));
+  assert.deepEqual(directory,previous);assert.deepEqual(newDirectory,expectedMinima(next));assert.deepEqual(newDirectory,buildBucketDirectory(next));
   for(const base of [0,rand(),0xffffffff])assert.deepEqual(found(next,newDirectory,base),expected(next,base));
   bins=next;directory=newDirectory;
  }
@@ -47,14 +60,14 @@ test('large current and detached grids maintain exact minima and complete packed
   const ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
   const registry=createRegistry(),cache=new WeakMap();let built=buildCachedScene(cfg(ring.snapshot(),kind),registry);
   let index=createCachedHitIndex(built,cache),key=built.geometry.get('a').key,old=cache.get(key).stream;
-  assert.ok(old.directory);assert.deepEqual(old.directory,buildBucketDirectory(old.bins));const saved=old.directory.slice(),before=built;
+  assert.ok(old.directory);assert.deepEqual(old.directory,expectedMinima(old.bins));const saved=old.directory.slice(),before=built;
   for(let i=0;i<4;i++){
    ring.appendMany(Array.from({length:5},(_,j)=>row(n+i*5+j)));const candidate=buildCachedScene(cfg(ring.snapshot(),kind),registry,built);
    carryStreamGrids(built,candidate,cache);built=candidate;key=built.geometry.get('a').key;
    assert.equal(cache.get(key).seed.directory,old.directory);
   }
   const next=createCachedHitIndex(built,cache),g=cache.get(key).stream,packed=buildPackedGrid(g.targets,built.scene.plot,g.n),cells=g.n*g.n;
-  assert.deepEqual(g.directory,buildBucketDirectory(g.bins));assert.deepEqual(old.directory,saved);
+  assert.deepEqual(g.directory,expectedMinima(g.bins));assert.deepEqual(old.directory,saved);
   for(let id=0;id<=cells;id++){
    const actual=id===cells?g.spill:g.bins[id];
    assert.deepEqual(actual??new Uint32Array(),Uint32Array.from(packed.ids.subarray(packed.offsets[id],packed.offsets[id+1]),v=>v+g.base));
@@ -62,5 +75,29 @@ test('large current and detached grids maintain exact minima and complete packed
   const p=built.scene.plot,q=[p.x+p.width*.42,p.y+p.height*.64,6];
   assert.deepEqual(next.hitTest(...q),createHitIndex(buildScene(cfg(ring.snapshot(),kind))).hitTest(...q));
   assert.deepEqual(index.hitTest(...q),createHitIndex(before.scene).hitTest(...q));
+ }
+});
+
+test('directory exact block boundaries and equality at the maximum ordinal',()=>{
+ assert.equal(DIRECTORY_BLOCK,32);
+ for(const length of [0,1,31,32,33,63,64,65]){
+  const bins=new Array(length);
+  for(let i=0;i<length;i++){
+   if(i%3===0)bins[i]=Uint32Array.of(i,0xffffffff);
+   else if(i%3===1)bins[i]=Uint32Array.of(0xffffffff);
+  }
+  const previous=buildBucketDirectory(bins);
+  assert.deepEqual(previous,expectedMinima(bins));
+  for(const base of [0,1,31,32,33,64,65,0xffffffff]){
+   const want=expected(bins,base);
+   assert.deepEqual(found(bins,previous,base),want);
+   assert.deepEqual(found(bins,undefined,base),want);
+  }
+  const next=bins.slice(),dirty=new Set();
+  if(length){next[length-1]=Uint32Array.of(0);dirty.add(Math.floor((length-1)/32));}
+  const changed=refreshBucketDirectory(previous,next,dirty);
+  assert.deepEqual(changed,expectedMinima(next));
+  assert.deepEqual(previous,expectedMinima(bins));
+  if(length)assert.notEqual(changed,previous);else assert.equal(changed,previous);
  }
 });

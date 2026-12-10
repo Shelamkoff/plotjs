@@ -177,5 +177,6 @@
   "radial-point-wrong-center-axis",
   "column-summary-ignore-missing-x column-summary-equal-x-descending column-summary-run-limit-early",
   "native-mapping-use-source-row-as-vertex native-copy-borrowed-coordinate-alias",
-  "stream-detach-exclusive-threshold"
+  "stream-detach-exclusive-threshold",
+  "stream-grid-reject-exact-membership-budget directory-include-equal-expiry-ordinal"
 ]

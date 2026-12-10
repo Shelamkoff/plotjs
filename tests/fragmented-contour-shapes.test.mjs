@@ -44,12 +44,23 @@ function compare(index,scene){
  const p=scene.plot,oracle=createHitIndex(scene);
  for(const q of [[p.x,p.y,0],[p.x+p.width*.42,p.y+p.height*.64,6],[p.x+p.width/2,p.y+p.height/2,Number.MAX_VALUE],...[0,1,scene.hitTargets.length-1].flatMap(i=>{const g=scene.hitTargets[i]?.geometry;return g&&g.x>=p.x&&g.x<=p.x+p.width&&g.y>=p.y&&g.y<=p.y+p.height?[[g.x,g.y,0]]:[];})])assert.deepEqual(index.hitTest(...q),oracle.hitTest(...q));
 }
-function verifyGrid(g,plot){
+function verifyGrid(g,plot,rows){
  const packed=buildPackedGrid(g.targets,plot,g.n);assert.ok(packed);
  const cells=g.n**2;
  for(let i=0;i<=cells;i++)assert.deepEqual((i===cells?g.spill:g.bins[i])??new Uint32Array(),Uint32Array.from(packed.ids.subarray(packed.offsets[i],packed.offsets[i+1]),v=>v+g.base));
- const flags=Array.from({length:g.targets.length},(_,i)=>g.targets.geometryAt(i).kind==='circle');
+ // Real source rows, not generated marks, define singleton contours.
+ const ordinals=rows.flatMap((p,i)=>p.y===null?[]:[i]);
+ const flags=ordinals.map(i=>(i===0||rows[i-1].y===null)&&(i===rows.length-1||rows[i+1].y===null));
+ assert.equal(g.targets.length,ordinals.length);
+ for(const [i,row] of ordinals.entries()){
+  assert.equal(g.targets.rowAt(i),row);
+  assert.equal(g.targets.geometryAt(i).kind,flags[i]?'circle':'point');
+ }
  verifyShapes(g.contourShapes,flags);
+ for(const i of [0,1,31,32,Math.floor(ordinals.length/2),ordinals.length-1]){
+  const pointIndex=ordinals[i];
+  assert.deepEqual(g.targets.at(i).source,{kind:'cartesian',seriesId:'a',pointIndex,point:rows[pointIndex]});
+ }
 }
 test('large fragmented Line, Step Line and Area detach old geometry across skipped commits and singleton boundary changes',()=>{
  const n=84004;
@@ -61,7 +72,7 @@ test('large fragmented Line, Step Line and Area detach old geometry across skipp
   const cfg=data=>({width:800,height:450,xAxis:{domain:[0,100],viewport:[25,75]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind,data,...(kind==='step-line'?{step:'middle'}:{}),style:{radius:100}}]});
   let b=buildCachedScene(cfg(ring.snapshot()),registry),key=()=>b.geometry.get('a').key;
   const before=b,firstIndex=createCachedHitIndex(b,cache),first=cache.get(key()).stream;
-  assert.equal(columnarSummary(ring.snapshot()).runs,undefined);assert.ok(first.targets.length>=65536);verifyGrid(first,b.scene.plot);
+  assert.equal(columnarSummary(ring.snapshot()).runs,undefined);assert.ok(first.targets.length>=65536);verifyGrid(first,b.scene.plot,rows);
   for(const [batch,query] of [[1,true],[17,false],[31,false],[33,true],[1025,true]]){
    const old=b,cached=cache.get(key()),oldShapes=cached.seed?.shapes??cached.stream.contourShapes;
    const tail=Array.from({length:batch},(_,i)=>row(cursor+i));cursor+=batch;
@@ -71,7 +82,7 @@ test('large fragmented Line, Step Line and Area detach old geometry across skipp
    assert.equal(detached.stream,undefined);assert.equal(detached.index,undefined);
    if(query){
     const index=createCachedHitIndex(b,cache),g=cache.get(key()).stream;
-    assert.ok(g.base>0);verifyGrid(g,b.scene.plot);
+    assert.ok(g.base>0);verifyGrid(g,b.scene.plot,rows);
     if(batch===1){assert.equal(g.targets.geometryAt(0).kind,'circle');assert.equal(g.targets.geometryAt(g.targets.length-2).kind,'point');}
     compare(index,b.scene);
     // Compare against ordinary row build, independently of the shape map.

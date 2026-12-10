@@ -38,7 +38,8 @@ const plot={x:0,y:0,width:128,height:128};
 function fixture(n,fragmented=true,radius=3,invalid=false){
  const ring=new RingBuffer(n,{snapshotStorage:'segmented'});
  ring.appendMany(Array.from({length:n},(_,i)=>({x:i,y:fragmented&&i%7===6?null:1})));
- const data=ring.snapshot(),rows=Array.from(data).flatMap((p,i)=>p.y===null?[]:[i]);
+ const data=ring.snapshot(),rows=Array.from({length:n},(_,i)=>i).filter(i=>!fragmented||i%7!==6);
+ assert.equal(data.length,n);
  const geometry=rows.map((row,i)=>i%3===0?circle(row,invalid&&i===3?radius+1:radius):point(row));
  let reads=0;
  const targets={length:rows.length,rowAt:i=>rows[i],geometryAt(i){reads++;return geometry[i];},at:i=>({source:{kind:'cartesian',seriesId:'a',pointIndex:rows[i],point:data.at(rows[i])},geometry:geometry[i]})};
@@ -46,8 +47,31 @@ function fixture(n,fragmented=true,radius=3,invalid=false){
 }
 function verifyGrid(g,geometry,targets){
  const packed=buildPackedGrid(targets,plot,g.n),cells=g.n*g.n;
- assert.ok(packed);
- for(let i=0;i<=cells;i++)assert.deepEqual((i===cells?g.spill:g.bins[i])??new Uint32Array(),packed.ids.subarray(packed.offsets[i],packed.offsets[i+1]));
+ assert.ok(packed);assert.equal(g.base,0);
+ // Integer fixture coordinates/radii and a 128-pixel square make
+ // this cell oracle exact. Do not derive expected coverage from the
+ // production packed-grid builder, which shares the measured path.
+ const expected=Array.from({length:cells+1},()=>[]);
+ const cell=v=>Math.min(g.n-1,Math.floor(v*g.n/128));
+ let multi=false,total=0;
+ for(const [i,shape] of geometry.entries()){
+  const radius=shape.kind==='circle'?shape.radius:0;
+  const left=shape.x-radius,right=shape.x+radius,top=shape.y-radius,bottom=shape.y+radius;
+  if(right<0||left>128||bottom<0||top>128)continue;
+  const l=cell(Math.max(0,left)),r=cell(Math.min(128,right)),t=cell(Math.max(0,top)),b=cell(Math.min(128,bottom));
+  const size=(r-l+1)*(b-t+1);
+  if(size>64){expected[cells].push(i);total++;}
+  else{
+   multi||=size>1;total+=size;
+   for(let row=t;row<=b;row++)for(let col=l;col<=r;col++)expected[row*g.n+col].push(i);
+  }
+ }
+ assert.equal(g.memberships,total);assert.equal(g.hasMultiCell,multi);
+ for(let i=0;i<=cells;i++){
+  const want=Uint32Array.from(expected[i]),actual=(i===cells?g.spill:g.bins[i])??new Uint32Array();
+  assert.deepEqual(actual,want,'cell '+i);
+  assert.deepEqual(packed.ids.subarray(packed.offsets[i],packed.offsets[i+1]),want);
+ }
  checkProof(g.contourShapes,geometry);
 }
 test('large cold fragmented contour measures geometry once and includes clipped singleton shapes',()=>{
@@ -60,6 +84,8 @@ test('large cold fragmented contour measures geometry once and includes clipped 
  verifyGrid(indexed.stream,geometry,targets);
  assert.equal(indexed.stream.contourShapes.singletonRadius,3);
  assert.ok(indexed.stream.contourShapes.isSingleton(1));
+ assert.equal(indexed.stream.spill.includes(1),false);
+ assert.ok(indexed.stream.bins.every(bucket=>!bucket?.includes(1)));
 });
 test('coarsened grid attempts publish only the final complete proof',()=>{
  const {data,targets,geometry,reads}=fixture(80003,true,8);

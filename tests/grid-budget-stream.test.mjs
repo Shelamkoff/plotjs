@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {RingBuffer,ColumnarData,createRegistry,buildScene,createHitIndex} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
 import {indexStream,carryStreamGrids,createCachedHitIndex} from '../dist/hit.js';
+import {arrayHits} from '../dist/hit-storage.js';
 const config=(data,kind='scatter',radius=3)=>({width:320,height:240,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},hitTesting:true,series:[{id:'a',kind,data,...(kind==='bubble'?{sizeDomainMax:30}:{}),style:{radius,barWidth:3}}]});
 const countMemberships=g=>g.spill.length+g.bins.reduce((sum,b)=>sum+(b?.length??0),0);
 function compare(index,scene){
@@ -75,4 +76,54 @@ test('broad streaming queries bound temporary deduplication even for more than 6
  let actual;
  try{actual=indexed.index.hitTest(...q);}finally{Set.prototype.add=add;}
  assert.deepEqual(actual,expected);assert.equal(max,65536);
+});
+
+test('stream budget admits exact membership cost, coarsens one below it, and preserves FIFO winners',()=>{
+ const count=256,plot={x:0,y:0,width:128,height:128};
+ const rows=Array.from({length:count},(_,size)=>({x:size===255?32:16,y:size===255?32:16,size}));
+ const ring=new RingBuffer(count);ring.appendMany(rows);
+ const records=input=>input.map((point,pointIndex)=>({
+  source:{kind:'cartesian',seriesId:'a',pointIndex,point},
+  geometry:{kind:'circle',x:point.x,y:point.y,radius:1}
+ }));
+ function check(indexed,base,n,input){
+  const grid=indexed.stream;
+  assert.ok(grid);assert.equal(grid.base,base);assert.equal(grid.n,n);
+  const all=Uint32Array.from({length:count},(_,i)=>base+i);
+  assert.deepEqual(grid.bins[0],all);
+  for(let i=1;i<n*n;i++){
+   const wanted=n===4&&[1,4,5].includes(i)?Uint32Array.of(255):undefined;
+   assert.deepEqual(grid.bins[i],wanted,'cell '+i);
+  }
+  assert.equal(grid.memberships,n===4?259:256);
+  assert.equal(grid.hasMultiCell,n===4);
+  assert.deepEqual(grid.spill,new Uint32Array());
+  assert.equal(grid.targets.length,count);
+  assert.deepEqual(grid.targets.at(0),records(input)[0]);
+  assert.deepEqual(grid.targets.at(count-1),records(input).at(-1));
+ }
+ function query(index,input){
+  const ordinal=input.length-1-(input.at(-1).x===32?1:0),point=input[ordinal];
+  const wanted={source:{kind:'cartesian',seriesId:'a',pointIndex:ordinal,point},
+   geometry:{kind:'circle',x:16,y:16,radius:1},distance:2};
+  for(const tolerance of [0,1,1.9999999999999998,2,6,Number.MAX_VALUE])
+   assert.deepEqual(index.hitTest(19,16,tolerance),tolerance<2?undefined:wanted);
+  assert.equal(index.hitTest(-1,16,Number.MAX_VALUE),undefined);
+ }
+ const source=ring.snapshot(),targets=arrayHits(records(rows));
+ const exact=indexStream('scatter',source,targets,plot,undefined,259);
+ const coarser=indexStream('scatter',source,targets,plot,undefined,258);
+ const fallback=indexStream('scatter',source,targets,plot,undefined,255);
+ check(exact,0,4,rows);check(coarser,0,2,rows);
+ assert.equal(fallback.stream,undefined);
+ for(const indexed of [exact,coarser,fallback])query(indexed.index,rows);
+ const appended={x:16,y:16,size:256};ring.append(appended);
+ const nextRows=rows.slice(1).concat(appended),nextSource=ring.snapshot(),nextTargets=arrayHits(records(nextRows));
+ const advanced=indexStream('scatter',nextSource,nextTargets,plot,exact.stream,259);
+ const advancedCoarse=indexStream('scatter',nextSource,nextTargets,plot,coarser.stream,258);
+ check(advanced,1,4,nextRows);check(advancedCoarse,1,2,nextRows);
+ assert.deepEqual(advanced.stream.bins[1],Uint32Array.of(255));
+ assert.equal(advanced.stream.bins[1],exact.stream.bins[1]);
+ for(const indexed of [advanced,advancedCoarse])query(indexed.index,nextRows);
+ check(exact,0,4,rows);query(exact.index,rows);query(fallback.index,rows);
 });

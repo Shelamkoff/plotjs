@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stream-grid-reject-exact-membership-budget","path":"src/hit.ts","before":"total+=memberships;\n      if(total>limit)return undefined;","after":"total+=memberships;\n      if(total>=limit)return undefined;","tests":["grid-budget-stream.test.mjs"]},
+  {"id":"directory-include-equal-expiry-ordinal","path":"src/hit-directory.ts","before":"if(first!==undefined&&first<base)visit(id);","after":"if(first!==undefined&&first<=base)visit(id);","tests":["hit-directory.test.mjs"]},
   {"id":"stream-detach-exclusive-threshold","path":"src/hit.ts","before":"stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached","after":"stream.targets.length>DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached","tests":["detached-stream-seed.test.mjs"]},
   {"id":"native-mapping-use-source-row-as-vertex","path":"src/hit-storage.ts","before":"rows[j]=index;vertices[j++]=i;","after":"rows[j]=index;vertices[j++]=index;","tests":["native-buffer.test.mjs"]},
   {"id":"native-copy-borrowed-coordinate-alias","path":"src/series.ts","before":"return sealMark(mark,new Float64Array(source));","after":"return sealMark(mark,source);","tests":["native-buffer.test.mjs"]},
