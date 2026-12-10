@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stream-detach-exclusive-threshold","path":"src/hit.ts","before":"stream.targets.length>=DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached","after":"stream.targets.length>DETACH_STREAM_MIN?detachStream(stream,cached.plot)??cached:cached","tests":["detached-stream-seed.test.mjs"]},
   {"id":"native-mapping-use-source-row-as-vertex","path":"src/hit-storage.ts","before":"rows[j]=index;vertices[j++]=i;","after":"rows[j]=index;vertices[j++]=index;","tests":["native-buffer.test.mjs"]},
   {"id":"native-copy-borrowed-coordinate-alias","path":"src/series.ts","before":"return sealMark(mark,new Float64Array(source));","after":"return sealMark(mark,source);","tests":["native-buffer.test.mjs"]},
   {"id":"column-summary-ignore-missing-x","path":"src/data.ts","before":"x.add(xv);","after":"if(yv!==null)x.add(xv);","tests":["columnar-cache.test.mjs"]},

@@ -20,13 +20,38 @@ test('ring-backed native hit records are not materialized by initial build, fram
  assert.deepEqual(chart.getScene(),expected);chart.destroy();
 });
 test('compact public hit list is an ordinary stable frozen array of frozen records on demand',()=>{
- const ring=new RingBuffer(5);ring.appendMany([{x:1,y:1,size:-0},{x:2,y:null},{x:3,y:3},{x:4,y:4},{x:5,y:null}]);const r=recorder(),chart=createChartEngine(config(ring.snapshot()),r),old=r.scene;
+ const rows=[{x:1,y:1,size:-0},{x:2,y:null},{x:3,y:3},{x:4,y:4},{x:5,y:null}];
+ const ring=new RingBuffer(5);ring.appendMany(rows);
+ const spec=()=>config(ring.snapshot(),{width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},
+  xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]}},{style:{radius:2}});
+ const r=recorder(),chart=createChartEngine(spec(),r),old=r.scene;
+ const record=(pointIndex,point,geometry)=>({source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry});
+ const expected=[
+  record(0,rows[0],{kind:'circle',x:40,y:152,radius:2}),
+  record(2,rows[2],{kind:'point',x:56,y:136}),
+  record(3,rows[3],{kind:'point',x:64,y:128})
+ ];
+ assert.equal(countReads(()=>assert.equal(chart.getHitTargetCount(),3)),0);
+ for(let i=0;i<3;i++)assert.equal(countReads(()=>assert.deepEqual(chart.getHitTargetAt(i),expected[i])),1);
+ assert.equal(countReads(()=>assert.equal(chart.getHitTargetAt(3),undefined)),0);
  let list;assert.equal(countReads(()=>{list=old.hitTargets;}),3);
  assert.equal(countReads(()=>assert.equal(old.hitTargets,list)),0);
  assert.ok(Array.isArray(list));assert.ok(Object.isFrozen(list));assert.ok(Object.keys(old).includes('hitTargets'));
  for(const t of list)for(const obj of [t,t.source,t.source.point,t.geometry])assert.ok(Object.isFrozen(obj));
- assert.deepEqual(list.map(t=>t.source.pointIndex),[0,2,3]);
- ring.append({x:6,y:6});chart.update(config(ring.snapshot()));assert.equal(old.hitTargets,list);assert.equal(list[0].source.pointIndex,0);assert.deepEqual(chart.getScene(),buildScene(config(ring.snapshot())));chart.destroy();
+ assert.deepEqual(list,expected);
+ const oldIndex=createHitIndex(old),added={x:6,y:6};
+ ring.append(added);chart.update(spec());
+ const next=[
+  record(1,rows[2],{kind:'point',x:56,y:136}),
+  record(2,rows[3],{kind:'point',x:64,y:128}),
+  record(4,added,{kind:'circle',x:80,y:112,radius:2})
+ ];
+ assert.equal(countReads(()=>assert.equal(chart.hitTest(40,152,0),undefined)),0);
+ assert.equal(countReads(()=>assert.deepEqual(chart.hitTest(80,112,0),{...next[2],distance:0})),1);
+ assert.equal(old.hitTargets,list);assert.deepEqual(list,expected);
+ assert.deepEqual(oldIndex.hitTest(40,152,0),{...expected[0],distance:0});
+ assert.deepEqual(chart.getScene().hitTargets,next);
+ assert.deepEqual(chart.getScene(),buildScene(spec()));chart.destroy();
 });
 test('mixed ordinary and compact ranges, fallback partition limit, and renderer materialization agree with full builds',()=>{
  const ring=new RingBuffer(150);ring.appendMany(Array.from({length:150},(_,i)=>row(i)));const r=recorder();
@@ -108,8 +133,14 @@ test('mapped range copies mappings, drops only sentinel vertices, validates rows
  const {mappedHits}=await import('../dist/hit-storage.js'),{collectCartesianHits}=await import('../dist/hit.js');
  const data=new ColumnarData({x:Float64Array.of(1,2,3),y:Float64Array.of(-0,NaN,3),size:Float64Array.of(NaN,1,-0)});
  const mark={type:'polyline',coordinates:Float64Array.of(0,0,1,1,2,2,3,3,4,4,5,5),color:'red',lineWidth:1};
- const mapping=Uint32Array.of(0xffffffff,2,0xffffffff,0,2,0xffffffff),expected=[];
- collectCartesianHits(expected,mark,mapping,{id:'x',kind:'step-line',data});
+ const mapping=Uint32Array.of(0xffffffff,2,0xffffffff,0,2,0xffffffff);
+ const expected=[
+  {source:{kind:'cartesian',seriesId:'x',pointIndex:2,point:{x:3,y:3,size:-0}},geometry:{kind:'point',x:1,y:1}},
+  {source:{kind:'cartesian',seriesId:'x',pointIndex:0,point:{x:1,y:-0}},geometry:{kind:'point',x:3,y:3}},
+  {source:{kind:'cartesian',seriesId:'x',pointIndex:2,point:{x:3,y:3,size:-0}},geometry:{kind:'point',x:4,y:4}}
+ ];
+ const eager=[];collectCartesianHits(eager,mark,mapping,{id:'x',kind:'step-line',data});
+ assert.deepEqual(eager,expected);
  let range;assert.equal(countReads(()=>{range=mappedHits(data,'x',mark,mapping);}),0);
  mapping.fill(0xffffffff);
  assert.equal(range.length,3);assert.equal(countReads(()=>{for(let i=0;i<range.length;i++){assert.deepEqual(range.geometryAt(i),expected[i].geometry);assert.equal(range.rowAt(i),expected[i].source.pointIndex);}}),0);

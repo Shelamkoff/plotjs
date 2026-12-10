@@ -34,15 +34,19 @@ test('large contours carry scalar run metadata and reconstruct both singleton tr
  for(const [kind,extra] of kinds)for(const orientation of ['vertical','horizontal']){
   // First retained row loses its predecessor; last retained singleton gains
   // a successor. Both boundaries can change type during the same transition.
-  const make=i=>({x:50,y:i===2||i===n-2?null:50,size:i});
+  const make=i=>({x:64,y:i===2||i===n-2?null:64,size:i});
   const ring=ringOf(n,make);
-  const spec=()=>cfg(ring.snapshot(),kind,{orientation},{radius:undefined,...extra,style:{radius:1000}});
+  const spec=()=>cfg(ring.snapshot(),kind,{orientation,width:192,height:192,
+   insets:{left:32,right:32,top:32,bottom:32},
+   xAxis:{domain:[0,128],viewport:[0,128]},yAxis:{domain:[0,128],viewport:[0,128]}},
+   {...extra,style:{radius:1000}});
   const f=fixture(spec()),before=f.index(),old=f.cached.stream,previous=f.built.scene;
   const oldSource=old.source,oldLength=old.targets.length,oldBins=old.bins,oldSpill=old.spill;
-  ring.append({x:50,y:50,size:n});f.update(spec());
+  ring.append(make(n));f.update(spec());
   const s=f.cached.seed;
   assert.ok(s);assert.equal(s.kind,'line');assert.equal(s.position,snapshotPosition(oldSource));
   assert.equal(s.runs,columnarSummary(oldSource).runs);assert.equal(s.singletonRadius,1000);
+  assert.deepEqual(s.runs,[{start:0,end:2,ascending:true},{start:3,end:n-2,ascending:true},{start:n-1,end:n,ascending:true}]);
   assert.equal(s.length,oldLength);assert.equal(s.bins,oldBins);assert.equal(s.spill,oldSpill);
   assert.equal(f.cached.stream,undefined);assert.equal(f.cached.index,undefined);
   assert.deepEqual(Object.keys(s).sort(),['base','bins','directory','duplicates','hasMultiCell','kind','length','memberships','n','position','resolutionReference','runs','singletonRadius','spill']);
@@ -52,9 +56,26 @@ test('large contours carry scalar run metadata and reconstruct both singleton tr
   const original=old.targets.geometryAt;old.targets.geometryAt=()=>{throw Error('Historical geometry read');};
   let index;try{index=f.index();}finally{old.targets.geometryAt=original;}
   const grid=f.cached.stream;assert.equal(grid.base,1);
-  assert.equal(grid.targets.geometryAt(0).kind,'circle');
-  assert.equal(grid.targets.geometryAt(grid.targets.length-2).kind,'point');
-  assert.equal(grid.spill.length,1);
+  // Both logical axes map 64 to 96, irrespective of orientation.
+  // The old final singleton becomes a point; the first retained
+  // vertex becomes the only disk. All original point centers coincide.
+  const point={kind:'point',x:96,y:96},circle={kind:'circle',x:96,y:96,radius:1000};
+  const wanted=(pointIndex,absolute,geometry)=>({source:{kind:'cartesian',seriesId:'a',pointIndex,point:make(absolute)},geometry});
+  assert.equal(oldLength,n-2);assert.equal(grid.targets.length,n-2);
+  assert.deepEqual(grid.targets.at(0),wanted(0,1,circle));
+  assert.deepEqual(grid.targets.at(grid.targets.length-2),wanted(n-2,n-1,point));
+  assert.deepEqual(grid.targets.at(grid.targets.length-1),wanted(n-1,n,point));
+  assert.deepEqual(old.targets.at(oldLength-1),wanted(n-1,n-1,circle));
+  assert.deepEqual(old.spill,Uint32Array.of(n-3));
+  assert.deepEqual(grid.spill,Uint32Array.of(1));
+  assert.equal(grid.memberships,n-2);
+  const occupied=grid.bins.filter(Boolean);
+  assert.equal(occupied.length,1);
+  assert.deepEqual(occupied[0],Uint32Array.from({length:n-3},(_,i)=>i+2));
+  assert.deepEqual(index.hitTest(97,96,0),{...wanted(0,1,circle),distance:0});
+  assert.deepEqual(index.hitTest(96,96,0),{...wanted(n-1,n,point),distance:0});
+  assert.deepEqual(before.hitTest(97,96,0),{...wanted(n-1,n-1,circle),distance:0});
+  assert.deepEqual(before.hitTest(96,96,0),{...wanted(n-1,n-1,circle),distance:0});
   inspect(grid,f.built.scene.plot);compare(index,f.built.scene);compare(before,previous);
  }
 });

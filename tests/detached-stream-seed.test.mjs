@@ -62,7 +62,18 @@ test('large invariant grids carry only detached numerical seed metadata across u
   let index;
   try{index=f.index();}finally{old.targets.geometryAt=original;}
   const grid=f.cached.stream;
-  assert.ok(grid.base>0);assert.equal(grid.source,f.built.geometry.get('a').streamSource);
+  // Exactly 52 original rows were evicted, and none of those rows
+  // is a gap. Derive the new source records from insertion ordinals.
+  assert.equal(grid.base,52);assert.equal(grid.source,f.built.geometry.get('a').streamSource);
+  const records=Array.from({length:n},(_,i)=>({...row(52+i),size:30}))
+   .flatMap((point,pointIndex)=>point.y===null?[]:[{kind:'cartesian',seriesId:'a',pointIndex,point}]);
+  assert.equal(grid.targets.length,records.length);
+  for(const i of [0,1,44,45,1023,Math.floor(records.length/2),records.length-1]){
+   assert.equal(grid.targets.rowAt(i),records[i].pointIndex);
+   assert.deepEqual(grid.targets.at(i).source,records[i]);
+  }
+  assert.equal(old.targets.length,oldLength);
+  assert.deepEqual(old.targets.at(0).source,{kind:'cartesian',seriesId:'a',pointIndex:0,point:{...row(0),size:30}});
   assert.ok(grid.bins.some((bin,i)=>bin&&bin===oldBins[i]));inspect(grid,f.built.scene.plot);compare(index,f.built.scene);compare(before,previous);
  }
 });
@@ -139,4 +150,39 @@ test('destroyed retained chart relinquishes its grid cache, including on cleanup
  `;
  const run=spawnSync(process.execPath,['--expose-gc','--input-type=module','-e',script],{cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:30000});
  assert.equal(run.status,0,run.stderr||run.error?.message);
+});
+
+test('detachment starts at exactly 65536 visible targets and preserves the old and new winning FIFO records',()=>{
+ // This is the internal retention threshold, not a public data limit.
+ // Equal coordinates with distinct size tags make a stale record or
+ // wrong paint ordinal observable even though geometry is unchanged.
+ for(const count of [65535,65536]){
+  const ring=ringOf(count,i=>({x:8,y:8,size:i}));
+  const spec=()=>cfg(ring.snapshot(),'scatter',{width:192,height:192,
+   insets:{left:32,right:32,top:32,bottom:32},
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]}},{style:{radius:2}});
+  const f=fixture(spec()),before=f.index(),old=f.cached,stream=old.stream;
+  const wanted=size=>({source:{kind:'cartesian',seriesId:'a',pointIndex:count-1,point:{x:8,y:8,size}},
+   geometry:{kind:'circle',x:96,y:96,radius:2},distance:1});
+  assert.equal(stream.targets.length,count);
+  assert.deepEqual(before.hitTest(99,96,1),wanted(count-1));
+  assert.equal(before.hitTest(99,96,0),undefined);
+  ring.append({x:8,y:8,size:count});f.update(spec());
+  if(count===65535){
+   assert.equal(f.cached,old);assert.equal(f.cached.stream,stream);
+  }else{
+   const seed=f.cached.seed;
+   assert.ok(seed);assert.equal(f.cached.index,undefined);assert.equal(f.cached.stream,undefined);
+   assert.equal(seed.position,snapshotPosition(stream.source));assert.equal(seed.length,count);
+   assert.equal(seed.bins,stream.bins);assert.equal(seed.spill,stream.spill);
+   assert.equal(seed.duplicates,stream.duplicates);
+  }
+  const index=f.index(),grid=f.cached.stream;
+  assert.equal(grid.base,1);assert.equal(grid.targets.length,count);
+  assert.deepEqual(grid.duplicates.ranges,[1,count+1]);
+  assert.deepEqual(index.hitTest(99,96,1),wanted(count));
+  assert.equal(index.hitTest(99,96,0),undefined);
+  assert.deepEqual(before.hitTest(99,96,1),wanted(count-1));
+  assert.deepEqual(grid.targets.at(0).source,{kind:'cartesian',seriesId:'a',pointIndex:0,point:{x:8,y:8,size:1}});
+ }
 });
