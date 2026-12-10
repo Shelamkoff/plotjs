@@ -11,16 +11,16 @@ const declarations={
  'api.d.ts':"import type { Options } from './options.js'; export declare function make<T extends Options>(options: T): Handle<T>; export declare class Handle<T extends Options> { private cache; constructor(value: T); readonly value: T; update(next: T): void; }",
  'options.d.ts':"interface Detail { readonly id: string; } export interface Options { readonly detail: Detail; flag?: boolean; } export interface Unused { other: number; }"
 };
-function build(changes={}){
+function build(changes={},packageManifest=manifest){
  const root=mkdtempSync(join(tmpdir(),'plotjs-signatures-'));
  try{
   mkdirSync(join(root,'dist'));
-  writeFileSync(join(root,'package.json'),JSON.stringify(manifest));
+  writeFileSync(join(root,'package.json'),JSON.stringify(packageManifest));
   for(const [name,source] of Object.entries({...declarations,...changes})){
    const path=join(root,'dist',name);
    mkdirSync(dirname(path),{recursive:true});writeFileSync(path,source);
   }
-  return collectPublicSignatures(root,manifest);
+  return collectPublicSignatures(root,packageManifest);
  }finally{rmSync(root,{recursive:true,force:true});}
 }
 test('public declaration graph ignores unrelated internals, comments and private field details',()=>{
@@ -65,4 +65,42 @@ test('external declaration dependencies are terminal even inside the checkout',(
  assert.deepEqual(Object.keys(before.declarations),['dist/index.d.ts#ExternalOptions']);
  const after=build({...fixture,'../node_modules/remote-types/index.d.ts':"export interface Remote { value: string; }"});
  assert.deepEqual(declarationChanges(before,after),[]);
+});
+
+test('public subpath aliases preserve exact root identity and report retargeting even when signatures match',()=>{
+ const packageManifest={...manifest,exports:{...manifest.exports,
+  './extra':{types:'./dist/extra.d.ts',import:'./dist/extra.js'}}};
+ const api=declarations['api.d.ts']+' export declare function other<T extends Options>(options: T): Handle<T>;',
+  extra="export { make as create, other, Handle as PublicHandle } from './api.js';";
+ const fixture={'api.d.ts':api,'extra.d.ts':extra};
+ const before=build(fixture,packageManifest);
+ assert.deepEqual(before.roots,{
+  './extra:PublicHandle':'dist/api.d.ts#Handle',
+  './extra:create':'dist/api.d.ts#make',
+  './extra:other':'dist/api.d.ts#other',
+  '.:Handle':'dist/api.d.ts#Handle',
+  '.:Options':'dist/options.d.ts#Options',
+  '.:make':'dist/api.d.ts#make'
+ });
+ assert.deepEqual(before.declarations['dist/options.d.ts#Options'].references,['dist/options.d.ts#Detail']);
+ const after=build({...fixture,'extra.d.ts':extra.replace('make as create','other as create')},packageManifest);
+ assert.deepEqual(declarationChanges(before,after),[{category:'roots',key:'./extra:create',kind:'changed'}]);
+ const added=build({...fixture,'extra.d.ts':extra+" export { make as alias } from './api.js';"},packageManifest);
+ assert.deepEqual(declarationChanges(before,added),[{category:'roots',key:'./extra:alias',kind:'added'}]);
+ const removed=build({...fixture,'extra.d.ts':extra.replace('Handle as PublicHandle','')},packageManifest);
+ assert.deepEqual(declarationChanges(before,removed),[{category:'roots',key:'./extra:PublicHandle',kind:'removed'}]);
+});
+
+test('declaration comparison reports all root and reachable changes with exact category and kind',()=>{
+ const before={roots:{same:'stable',changed:'old',removed:'gone'},declarations:{stable:{parts:[1],references:[]},gone:{parts:[2],references:[]}}};
+ const after={roots:{same:'stable',changed:'new',added:'new'},declarations:{stable:{parts:[1],references:['new']},new:{parts:[3],references:[]}}};
+ assert.deepEqual(declarationChanges(before,after),[
+  {category:'roots',key:'added',kind:'added'},
+  {category:'roots',key:'changed',kind:'changed'},
+  {category:'roots',key:'removed',kind:'removed'},
+  {category:'declarations',key:'gone',kind:'removed'},
+  {category:'declarations',key:'new',kind:'added'},
+  {category:'declarations',key:'stable',kind:'changed'}
+ ]);
+ assert.deepEqual(declarationChanges(before,before),[]);
 });

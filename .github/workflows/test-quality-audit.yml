@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/test-quality-audit.yml'
       - 'scripts/test-audit-inventory.mjs'
+      - 'tests/quality-mutation-plan.test.mjs'
+      - 'tests/public-api-signatures.test.mjs'
+      - 'tests/mutation-targets.test.mjs'
+      - 'tests/html-modules.test.mjs'
       - 'tests/viewport-transformed-witness.test.mjs'
       - 'tests/scale-binade-witness.test.mjs'
       - 'scripts/test-run-reporter.mjs'
