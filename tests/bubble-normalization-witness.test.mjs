@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,createChartEngine,createHitIndex,buildScene} from '../dist/index.js';
-import {columnarBubbleVisibility} from '../dist/bubble-size.js';
+import {columnarBubbleSizes,columnarBubbleVisibility} from '../dist/bubble-size.js';
 
 const m=Number.MIN_VALUE;
 const insets={top:32,right:32,bottom:32,left:32};
@@ -121,4 +121,156 @@ test('automatic maximum eviction and growth renormalize every retained FIFO disk
   }finally{chart.destroy();}
  }
  assert.equal(checked,8);
+});
+
+
+// For exact square inputs k*k*2^e with even e, both square roots
+// and their power-of-two ratio are exactly represented. In this
+// fixture a radius of q*MIN_VALUE must round q*k/root to an integer
+// quantum; integer division and ties-to-even give the independent
+// result without sqrt, the production radius helper or a fresh build.
+function radiusQuanta(k,q,root){
+ const numerator=k*q,whole=Math.floor(numerator/root),remainder=numerator-whole*root;
+ return whole+Number(2*remainder>root||2*remainder===root&&whole%2===1);
+}
+const roots=[0,1,2,3,4,7,8,15,16,17,21,31,32,33,42,47,48,63,64];
+function squareRow(id,unit){
+ const block=Math.floor(id/1024)%4;
+ const options=block===0?[0,1,2,3,4,7,8]:block===1?[42,47,48,63,64]:block===2?roots:[0,31,32,33,64];
+ const k=options[id%options.length],missing=id%97===0;
+ return {k,point:{x:id%16,y:missing?null:Math.floor(id/16)%16,size:missing?-1:k===0&&id%2===0?-0:k*k*unit}};
+}
+function exactSummary(entries){
+ const sizes=[];
+ let invalid=false;
+ for(const {point:p} of entries){
+  if(p.y===null)continue;
+  if(typeof p.size!=='number'||!Number.isFinite(p.size)||p.size<0){invalid=true;break;}
+  if(p.size>0)sizes.push(p.size);
+ }
+ return {max:sizes.length?Math.max(...sizes):0,minPositive:sizes.length?Math.min(...sizes):Infinity,count:sizes.length,invalid};
+}
+test('blockwise Bubble visibility preserves exact half-quantum ties, selected row membership and FIFO rebasing',()=>{
+ const n=4099,parameters=[[1,64],[3,64],[3,128],[7,64],[2,128],[1,128],[1,64]];
+ let snapshots=0,frames=0,halfTies=0,visible=0,invisible=0;
+ for(const exponent of [-1000,0,1000])for(const snapshotStorage of ['contiguous','segmented']){
+  const unit=2**exponent,ring=new RingBuffer(n,{snapshotStorage});
+  let end=n,entries=Array.from({length:n},(_,i)=>squareRow(i,unit));
+  ring.appendMany(entries.map(e=>e.point));
+  let data=ring.snapshot(),priorData,oldScene;
+  for(const orientation of ['vertical','horizontal']){
+   let candidate=data,chart,priorMark;
+   try{
+    // Use a separate chart per orientation. A summary is immutable;
+    // visibility admission depends on the current radius and domain.
+    const make=([q,root])=>config(candidate,orientation,true,{fill:'red',radius:q*m},root*root*unit);
+    chart=createChartEngine(make(parameters[0]),{render(){},destroy(){}});
+    for(const [i,param] of parameters.entries()){
+     const [q,root]=param,rows=entries.map(e=>e.point);
+     const radii=entries.map(({k,point})=>point.y===null?0:radiusQuanta(k,q,root)*m);
+     if(i)chart.update(make(param));
+     const wanted=expected(rows,radii,orientation);
+     verify(chart.getScene(),wanted,true);
+     assert.equal(chart.getHitTargetCount(),wanted.hits.length);
+     for(const [j,t] of wanted.hits.entries())assert.deepEqual(chart.getHitTargetAt(j),t);
+     // At every distinct source center, use the known later retained
+     // row, independently of grid membership or row-mask rank.
+     const queries=[{x:0,y:0},{x:7,y:8},{x:15,y:15},{x:8,y:4}].map(p=>center(p,orientation));
+     query(chart,wanted.hits,queries);
+     const plan=columnarBubbleVisibility(candidate,root*2**(exponent/2),q*m);
+     assert.equal(plan.count,wanted.hits.length);
+     for(const [j,{k,point}] of entries.entries())if(point.y!==null){
+      assert.equal(point.size>plan.skipThrough,radii[j]>0);
+      if(k>0&&(k*q)%root===root/2)halfTies++;
+      if(radii[j]>0)visible++;else invisible++;
+     }
+     if(priorMark)assert.deepEqual(priorMark.scene.marks,priorMark.marks);
+     const scene=chart.getScene();priorMark={scene,marks:structuredClone(scene.marks)};frames++;
+    }
+    assert.deepEqual(columnarBubbleSizes(candidate),exactSummary(entries));
+    if(oldScene)assert.deepEqual(oldScene.scene.marks,oldScene.marks);
+    oldScene=priorMark;
+    // Exercise chronological growth and exact block-boundary eviction
+    // using the public engine at a fixed normalization, not merely
+    // changing parameters on the same immutable source.
+    for(const batch of [1,31,992,1,1024]){
+     const tail=Array.from({length:batch},(_,i)=>squareRow(end+i,unit));end+=batch;
+     priorData=candidate;
+     ring.appendMany(tail.map(e=>e.point));entries=entries.concat(tail).slice(-n);
+     candidate=ring.snapshot();data=candidate;
+     chart.update(make(parameters[0]));
+     const radii=entries.map(({k,point})=>point.y===null?0:radiusQuanta(k,1,64)*m);
+     const wanted=expected(entries.map(e=>e.point),radii,orientation);
+     verify(chart.getScene(),wanted,true);
+     assert.equal(chart.getHitTargetCount(),wanted.hits.length);
+     for(const [j,t] of wanted.hits.entries())assert.deepEqual(chart.getHitTargetAt(j),t);
+     assert.deepEqual(columnarBubbleSizes(candidate,priorData),exactSummary(entries));
+     assert.deepEqual(priorMark.scene.marks,priorMark.marks);
+     assert.deepEqual(oldScene.scene.marks,oldScene.marks);
+     snapshots++;frames++;
+    }
+   }finally{chart?.destroy();}
+  }
+ }
+ assert.equal(snapshots,60);assert.equal(frames,144);
+ assert.ok(halfTies>0&&visible>0&&invisible>0);
+});
+
+test('Bubble radii retain the documented arithmetic order across intermediate underflow and first-invalid blocks',()=>{
+ // The exact square-root ratios are powers of two. Forming size/domain
+ // first loses a positive radius; multiplying radius*sqrt(size) first
+ // loses the smallest representable radius at the other extreme.
+ const cases=[
+  {domain:2**1000,radius:4,sizes:[2**-1000,2**-500,1,2**1000],radii:[2**-998,2**-748,2**-498,4]},
+  {domain:2**-1000,radius:m,sizes:[2**-1004,2**-1002,2**-1000],radii:[0,0,m]},
+  {domain:2**1000,radius:m,sizes:[2**996,2**998,2**1000],radii:[0,0,m]}
+ ];
+ for(const {domain,radius,sizes,radii} of cases){
+  const rows=sizes.map((size,i)=>({x:2+4*i,y:4,size}));
+  for(const data of [rows,...sources(rows)])for(const orientation of ['vertical','horizontal']){
+   const cfg=config(data,orientation,true,{fill:'red',radius},domain),wanted=expected(rows,radii,orientation);
+   const chart=createChartEngine(cfg,{render(){},destroy(){}});
+   try{
+    current(chart,wanted,rows.map(p=>center(p,orientation)),true);
+    verify(buildScene(cfg),wanted,true);
+   }finally{chart.destroy();}
+  }
+ }
+ // The first invalid observation is in a later block, after a valid
+ // minimum and a maximum that may expire. Later invalid or enormous
+ // values must not enter the valid-prefix summary.
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const invalidRing=new RingBuffer(4099,{snapshotStorage});
+  const invalidRows=Array.from({length:4099},(_,i)=>({point:{x:i%16,y:4,size:i===1025?-1:i>1025?Number.MAX_VALUE:4}}));
+  invalidRing.appendMany(invalidRows.map(e=>e.point));
+  assert.deepEqual(columnarBubbleSizes(invalidRing.snapshot()),{max:4,minPositive:4,count:1025,invalid:true});
+  const ring=new RingBuffer(4099,{snapshotStorage});
+  let entries=Array.from({length:4099},(_,i)=>({point:{x:i%16,y:4,size:i===0?64:i===1024?1:16}}));
+  ring.appendMany(entries.map(e=>e.point));const first=ring.snapshot(),initial=columnarBubbleSizes(first);
+  assert.deepEqual(initial,{max:64,minPositive:1,count:4099,invalid:false});
+  const bad=[{point:{x:1,y:null,size:-1}},{point:{x:2,y:4,size:36}},
+   {point:{x:3,y:4}},{point:{x:4,y:4,size:Number.MAX_VALUE}}];
+  ring.appendMany(bad.map(e=>e.point));entries=entries.concat(bad).slice(-4099);
+  const next=ring.snapshot(),summary=columnarBubbleSizes(next,first);
+  assert.deepEqual(summary,exactSummary(entries));
+  assert.deepEqual(summary,{max:36,minPositive:1,count:4096,invalid:true});
+  assert.equal(columnarBubbleSizes(next),summary);
+  assert.deepEqual(columnarBubbleSizes(first),initial);
+  const chart=createChartEngine(config(first,'vertical',true,{fill:'red',radius:4},64),{render(){},destroy(){}});
+  try{
+   const frame=chart.getFrame(),scene=chart.getScene();
+   assert.throws(()=>chart.update(config(next,'vertical',true,{fill:'red',radius:4},35)),
+    {name:'RangeError',message:'Bubble size exceeds sizeDomainMax'});
+   assert.throws(()=>chart.update(config(next,'vertical',true,{fill:'red',radius:4},64)),
+    {name:'RangeError',message:'Bubble size must be finite and nonnegative'});
+   assert.equal(chart.getFrame(),frame);assert.deepEqual(chart.getScene(),scene);
+   ring.appendMany(Array.from({length:4099},(_,i)=>({x:i%16,y:4,size:4})));
+   const recovered=ring.snapshot();
+   assert.deepEqual(columnarBubbleSizes(recovered,next),{max:4,minPositive:4,count:4099,invalid:false});
+   chart.update(config(recovered,'vertical',true,{fill:'red',radius:4},64));
+   assert.equal(chart.getHitTargetCount(),4099);
+   assert.equal(chart.getHitTargetAt(0).geometry.radius,1);
+   assert.deepEqual(columnarBubbleSizes(next),summary);
+  }finally{chart.destroy();}
+ }
 });

@@ -8,6 +8,12 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"bubble-radius-reorder-product","path":"src/bubble-size.ts","before":"return radius*(Math.sqrt(size)/rootDomain);","after":"return (radius*Math.sqrt(size))/rootDomain;","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"bubble-radius-divide-before-root","path":"src/bubble-size.ts","before":"return radius*(Math.sqrt(size)/rootDomain);","after":"return radius*Math.sqrt(size/(rootDomain*rootDomain));","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"bubble-visibility-cache-ignore-radius","path":"src/bubble-size.ts","before":"if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached;","after":"if(cached?.rootDomain===rootDomain)return cached;","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"bubble-visibility-admit-mixed-block","path":"src/bubble-size.ts","before":"if(s.minPositive>=visibleMin)return s.count;","after":"if(s.max>=visibleMin)return s.count;","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"bubble-summary-ignore-block-minimum","path":"src/bubble-size.ts","before":"if(summary.minPositive<minPositive)minPositive=summary.minPositive;","after":"if(summary.max<minPositive)minPositive=summary.max;","tests":["bubble-normalization-witness.test.mjs"]},
+  {"id":"bubble-summary-continue-invalid-prefix","path":"src/bubble-size.ts","before":"if(summary.invalid){invalid=true;break;}","after":"if(summary.invalid){invalid=true;}","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"radial-exact-gate-exclusive","path":"src/radial.ts","before":"min/max<=total*2**-39","after":"min/max<total*2**-39","tests":["radial-tail.test.mjs"]},
   {"id":"radial-exact-gate-too-wide","path":"src/radial.ts","before":"min/max<=total*2**-39","after":"min/max<=total*2**-38","tests":["radial-tail.test.mjs"]},
   {"id":"radial-hidden-minimum-selects-exact","path":"src/radial.ts","before":"const visible=!hidden.has(id);\n    if(visible&&d.value>0)","after":"const visible=!hidden.has(id);\n    if(!visible&&d.value>0)min=Math.min(min,d.value);\n    if(visible&&d.value>0)","tests":["radial-tail.test.mjs"]},
