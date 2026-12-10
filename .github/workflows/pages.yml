@@ -40,9 +40,10 @@ jobs:
       - name: Stage demo at the project URL
         run: |
           mkdir "$RUNNER_TEMP/plotjs-pages-host"
-          node scripts/stage-pages.mjs "$RUNNER_TEMP/plotjs-pages-host/plotjs"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/stage-pages.mjs "$RUNNER_TEMP/plotjs-pages-host/plotjs" "$GITHUB_SHA"
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - name: Smoke-test the actual staged Pages artifact
         shell: bash
         run: |
@@ -55,13 +56,18 @@ jobs:
             sleep 0.25
           done
           curl -fsS http://127.0.0.1:8765/plotjs/ -o /dev/null
-          node scripts/pages-smoke.mjs http://127.0.0.1:8765/plotjs/
+          node scripts/check-pages-revision.mjs http://127.0.0.1:8765/plotjs/ "$GITHUB_SHA"
+          for engine in chromium firefox webkit; do
+            node scripts/pages-smoke.mjs http://127.0.0.1:8765/plotjs/ "$engine"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/plotjs-pages-host/plotjs
   deploy:
     if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/master'
     needs: build
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -78,3 +84,40 @@ jobs:
       - name: Deploy verified artifact
         id: deployment
         uses: actions/deploy-pages@v4
+  verify-live:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Confirm the deployed source revision
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PAGE_URL"
+          url="${PAGE_URL%/}/"
+          for i in {1..12}; do
+            if node scripts/check-pages-revision.mjs "$url" "$GITHUB_SHA"; then exit 0; fi
+            sleep 5
+          done
+          echo "Published site did not expose the expected revision" >&2
+          exit 1
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke-test the published site
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="${PAGE_URL%/}/"
+          node scripts/check-pages-revision.mjs "$url" "$GITHUB_SHA"
+          node scripts/pages-smoke.mjs "$url" chromium
