@@ -109,3 +109,107 @@ test('seeded ordered/unordered prefix changes match fresh exact endpoint buffers
   }
  }
 });
+
+
+test('stack prefix restoration preserves independently rounded signed endpoints across all replay strategies',()=>{
+ // These selected integer sequences make the compensation observable:
+ // 2^53 + 1 rounds to 2^53, but a further unit restores the lost bit.
+ // Inserting zero must preserve the positive correction; negative
+ // contributions use a separate lane. Scale each category by an exact
+ // power of two, including a subnormal quantum and large finite sums.
+ const n=2050,M=1n<<53n,scales=[Number.MIN_VALUE,2**-1000,2**-500,1,2**500,2**969];
+ const unit=x=>scales[(x%scales.length+scales.length)%scales.length];
+ function coefficient(member,x){
+  if((member===0&&x%19===3)||(member===1&&x%23===5)||
+     (member===2&&x%31===7)||(member===3&&x%37===9)||
+     (member===6&&x%41===11))return null;
+  const sign=x%2===0?1n:-1n;
+  return [sign*M,sign,-sign*M,-sign,0n,1n,-1n,0n,1n,-1n][member];
+ }
+ function memberRows(member,keys){
+  return keys.map(x=>{
+   const amount=coefficient(member,x);
+   return {amount,point:{x:x===0&&member%2===0?-0:x,
+    y:amount===null?null:amount===0n&&member===4?-0:Number(amount)*unit(x)}};
+  });
+ }
+ function input(rows){
+  return rows.map((entries,i)=>series('s'+i,columns(entries.map(e=>e.point))));
+ }
+ function oracle(rows){
+  const lanes=new Map(),endpoints=new Map();let min=Infinity,max=-Infinity;
+  for(const [member,entries] of rows.entries()){
+   const values=[];
+   for(const {amount,point} of entries){
+    if(amount===null)continue;
+    const x=point.x;
+    let sums=lanes.get(x);
+    if(!sums){sums=[0n,0n];lanes.set(x,sums);}
+    const lane=amount<0n?1:0;
+    const before=Number(sums[lane])*unit(x);
+    sums[lane]+=amount;
+    const after=Number(sums[lane])*unit(x);
+    values.push(before,after);
+    min=Math.min(min,before,after);max=Math.max(max,before,after);
+   }
+   endpoints.set('s'+member,Float64Array.from(values));
+  }
+  return {endpoints,extent:[min,max]};
+ }
+ function verify(plan,wanted){
+  for(const [id,endpoints] of wanted.endpoints){
+   const bar=plan.bars.get(id);assert.equal(bar.kind,'stacked-columns');
+   assert.deepEqual(bar.endpoints,endpoints,id);
+  }
+  assert.deepEqual(plan.yValues,new Map([['primary',wanted.extent]]));
+ }
+ const all=Array.from({length:n},(_,i)=>i);
+ const selected=[-1,0,15,16,31,32,1023,1024,1025,2047,2048,2049,n+1];
+ let scenarios=0,compensationWitnesses=0;
+ for(const mode of ['aligned','selective','ordered-full','unordered-full']){
+  const prefix=Array.from({length:5},(_,i)=>{
+   const keys=all.slice();
+   if(mode==='unordered-full'&&i===1){
+    for(let j=0;j+1<keys.length;j+=2)[keys[j],keys[j+1]]=[keys[j+1],keys[j]];
+   }else if(mode!=='aligned'&&i%2)keys.reverse();
+   return memberRows(i,keys);
+  });
+  const sparse=mode==='selective'||mode==='unordered-full';
+  const suffix=Array.from({length:5},(_,i)=>memberRows(5+i,sparse?(i%2?selected.slice().reverse():selected):all));
+  const rows=prefix.concat(suffix),wanted=oracle(rows),prefixInput=input(prefix);
+  const old=plan(prefixInput,new Map()),oldWanted=oracle(prefix);
+  verify(old,oldWanted);
+  const saved=prefixInput.map(s=>({id:s.id,buffer:old.bars.get(s.id).endpoints,copy:old.bars.get(s.id).endpoints.slice()}));
+  const nextInput=input(rows);
+  // Preserve exactly the immutable sources of the already committed
+  // prefix. The new suffix changes the plan's admission conditions.
+  nextInput.splice(0,prefixInput.length,...prefixInput);
+  const suffixCount=suffix.reduce((sum,entries)=>sum+entries.filter(e=>e.amount!==null).length,0);
+  const selectedKeys=new Set(suffix.flatMap(entries=>entries.filter(e=>e.amount!==null).map(e=>e.point.x)));
+  const restoreCount=prefix.reduce((sum,entries)=>sum+entries.filter(e=>e.amount!==null&&
+   (mode!=='selective'||selectedKeys.has(e.point.x))).length,0);
+  let next;
+  assert.equal(calls(()=>{next=plan(nextInput,old.stacks);}),restoreCount+suffixCount,mode);
+  verify(next,wanted);
+  for(const {id,buffer,copy} of saved){
+   assert.equal(next.bars.get(id).endpoints,buffer);
+   assert.deepEqual(buffer,copy,'committed prefix must not be modified');
+   assert.equal(next.bars.get(id).lineage,old.bars.get(id).lineage);
+  }
+  // At X=0 both signs have a lost unit in the unchanged prefix.
+  // The new positive and negative suffix restore their respective bits.
+  for(const [member,expected] of [[5,[Number(M)*unit(0),Number(M+2n)*unit(0)]],
+    [6,[-Number(M)*unit(0),-Number(M+2n)*unit(0)]]]){
+   const entries=rows[member].filter(e=>e.amount!==null);
+   const i=entries.findIndex(e=>e.point.x===0);assert.ok(i>=0);
+   assert.deepEqual(Array.from(next.bars.get('s'+member).endpoints.subarray(2*i,2*i+2)),expected);
+   compensationWitnesses++;
+  }
+  let repeated;
+  assert.equal(calls(()=>{repeated=plan(nextInput,next.stacks);}),0,'unchanged composition needs no replay');
+  verify(repeated,wanted);
+  for(const s of nextInput)assert.equal(repeated.bars.get(s.id).endpoints,next.bars.get(s.id).endpoints);
+  scenarios++;
+ }
+ assert.equal(scenarios,4);assert.equal(compensationWitnesses,8);
+});

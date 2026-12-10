@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stack-zero-discard-correction","path":"src/stack-totals.ts","before":"if(value===0){out[offset]=previous;out[offset+1]=previous;return;}","after":"if(value===0){page[lane+1]=0;out[offset]=previous;out[offset+1]=previous;return;}","tests":["stack-prefix.test.mjs"]},
+  {"id":"stack-prefix-aligned-shift-ordinal","path":"src/stack-prefix.ts","before":"if(y!==null)totals.append(undefined,y,scratch,0,i);","after":"if(y!==null)totals.append(undefined,y,scratch,0,Math.floor(i/2));","tests":["stack-prefix.test.mjs"]},
+  {"id":"stack-prefix-replay-negative-omission","path":"src/stack-prefix.ts","before":"if(y!==null)totals.append(data.xAt(i)!,y,scratch,0);","after":"if(y!==null&&y>=0)totals.append(data.xAt(i)!,y,scratch,0);","tests":["stack-prefix.test.mjs"]},
+  {"id":"stack-prefix-selective-repeat-restore","path":"src/stack-prefix.ts","before":"if(restored.has(x))return;","after":"if(restored.has(x)&&Boolean(0))return;","tests":["stack-prefix.test.mjs"]},
+  {"id":"stack-prefix-descending-search","path":"src/stack-prefix.ts","before":"if(descending?value>x:value<x)lo=mid+1;else hi=mid;","after":"if(value<x)lo=mid+1;else hi=mid;","tests":["stack-prefix.test.mjs"]},
   {"id":"bubble-radius-reorder-product","path":"src/bubble-size.ts","before":"return radius*(Math.sqrt(size)/rootDomain);","after":"return (radius*Math.sqrt(size))/rootDomain;","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"bubble-radius-divide-before-root","path":"src/bubble-size.ts","before":"return radius*(Math.sqrt(size)/rootDomain);","after":"return radius*Math.sqrt(size/(rootDomain*rootDomain));","tests":["bubble-normalization-witness.test.mjs"]},
   {"id":"bubble-visibility-cache-ignore-radius","path":"src/bubble-size.ts","before":"if(cached?.rootDomain===rootDomain&&cached.radius===radius)return cached;","after":"if(cached?.rootDomain===rootDomain)return cached;","tests":["bubble-normalization-witness.test.mjs"]},
