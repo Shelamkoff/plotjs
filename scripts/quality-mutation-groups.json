@@ -182,5 +182,6 @@
   "path-admission-exclusive-coordinate-boundary path-transition-ignore-expired-prefix",
   "axis-insets-ignore-secondary-offset axis-rotation-ignore-outward-sign svg-render-hidden-x-label",
   "viewport-repeat-candidate-preview prepared-layout-stays-busy-after-preview",
-  "grouped-columns-ignore-singleton-extent named-axis-default-offset-half"
+  "grouped-columns-ignore-singleton-extent named-axis-default-offset-half",
+  "stream-line-singleton-radius"
 ]

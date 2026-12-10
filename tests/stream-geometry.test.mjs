@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {RingBuffer,ColumnarData,LinearScale,buildScene,createChartEngine,createRegistry} from '../dist/index.js';
+import {RingBuffer,ColumnarData,LinearScale,buildScene,createChartEngine,createRegistry,createHitIndex} from '../dist/index.js';
 const row=i=>({x:i%100,y:(i*7)%100});
 const cfg=(data,extra={},series={})=>({width:640,height:360,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},series:[{id:'a',kind:'line',data,...series}],...extra});
 function recorder(){return {scene:undefined,fail:false,render(scene){if(this.fail)throw Error('failed render');this.scene=scene;},destroy(){}};}
@@ -90,15 +90,75 @@ test('streamed hit targets retain exact data and current local indices after evi
  assert.deepEqual(chart.getScene(),buildScene(next));chart.destroy();
 });
 test('streamed hit shape changes between singleton dot and polyline, and indices remain exact',()=>{
- for(const orientation of ['vertical','horizontal']){
-  const ring=new RingBuffer(5);ring.appendMany([{x:1,y:1},{x:2,y:2},{x:3,y:null},{x:4,y:4}]);
-  const options={hitTesting:true,orientation},r=recorder(),chart=createChartEngine(cfg(ring.snapshot(),options),r);
-  for(const p of [{x:5,y:5},{x:6,y:6},{x:7,y:null},{x:8,y:8},{x:9,y:null},{x:10,y:null},{x:11,y:null},{x:12,y:null},{x:13,y:null},{x:14,y:14}]){
-   const old=r.scene;ring.append(p);const next=cfg(ring.snapshot(),options);chart.update(next);
-   assert.deepEqual(chart.getScene(),buildScene(next));
-   for(const hit of old.hitTargets)assert.ok(Object.isFrozen(hit.source));
-  }chart.destroy();
+ // Explicit FIFO run membership, independent of both native builders.
+ const stages=[
+  {ids:[1,2,3,4],runs:[[1,2],[4]]},
+  {ids:[1,2,3,4,5],runs:[[1,2],[4,5]]},
+  {ids:[2,3,4,5,6],runs:[[2],[4,5,6]]},
+  {ids:[3,4,5,6,7],runs:[[4,5,6]]},
+  {ids:[4,5,6,7,8],runs:[[4,5,6],[8]]},
+  {ids:[5,6,7,8,9],runs:[[5,6],[8]]},
+  {ids:[6,7,8,9,10],runs:[[6],[8]]},
+  {ids:[7,8,9,10,11],runs:[[8]]},
+  {ids:[8,9,10,11,12],runs:[[8]]},
+  {ids:[9,10,11,12,13],runs:[]},
+  {ids:[10,11,12,13,14],runs:[[14]]}
+ ];
+ const missing=new Set([3,7,9,10,11,12,13]);
+ const point=i=>({x:i,y:missing.has(i)?null:i});
+ let checked=0;
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const ring=new RingBuffer(5,{snapshotStorage});
+  const position=i=>orientation==='horizontal'?[32+8*i,32+8*i]:[32+8*i,160-8*i];
+  const options={width:192,height:192,insets:{top:32,right:32,bottom:32,left:32},
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]},hitTesting:true,orientation};
+  const style={fill:'red',stroke:'blue',radius:4,lineWidth:2};
+  const make=()=>cfg(ring.snapshot(),options,{style});
+  function expected(stage){
+   const marks=stage.runs.map(run=>{
+    const coordinates=Float64Array.from(run.flatMap(position));
+    return run.length===1?{type:'dots',coordinates,color:'red',radius:4}:{type:'polyline',coordinates,color:'blue',lineWidth:2};
+   });
+   const hits=stage.runs.flatMap(run=>run.map(i=>{
+    const [x,y]=position(i);
+    const geometry=run.length===1?{kind:'circle',x,y,radius:4}:{kind:'point',x,y};
+    return {source:{kind:'cartesian',seriesId:'a',pointIndex:stage.ids.indexOf(i),point:point(i)},geometry};
+   }));
+   return {marks,hits};
+  }
+  function verify(scene,index,stage){
+   const {marks,hits}=expected(stage);
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.deepEqual(scene.marks,marks);
+   assert.deepEqual(scene.hitTargets,hits);
+   // Test both actual and absent centers and the closed singleton
+   // boundary; a stale singleton shape or a stale ordinal must fail.
+   for(let i=1;i<=14;i++){
+    const [x,y]=position(i),target=hits.find(t=>t.source.point.x===i);
+    assert.deepEqual(index.hitTest(x,y,0),target?{...target,distance:0}:undefined);
+    assert.deepEqual(index.hitTest(x+4,y,0),target?.geometry.kind==='circle'?{...target,distance:0}:undefined);
+    assert.equal(index.hitTest(x+5,y,0),undefined);
+   }
+   return hits;
+  }
+  ring.appendMany(stages[0].ids.map(point));
+  const r=recorder(),chart=createChartEngine(make(),r),saved=[];
+  try{
+   for(const [j,stage] of stages.entries()){
+    if(j){ring.append(point(stage.ids.at(-1)));chart.update(make());}
+    assert.deepEqual([...ring.snapshot()],stage.ids.map(point));
+    const scene=chart.getScene(),hits=verify(scene,chart,stage);
+    assert.equal(chart.getHitTargetCount(),hits.length);
+    for(const [i,target] of hits.entries())assert.deepEqual(chart.getHitTargetAt(i),target);
+    assert.equal(chart.getHitTargetAt(hits.length),undefined);
+    // Cold parity supplements, but does not define, the contract oracle.
+    assert.deepEqual(scene,buildScene(make()));
+    saved.push({scene,index:createHitIndex(scene),stage});checked++;
+   }
+   for(const {scene,index,stage} of saved)verify(scene,index,stage);
+  }finally{chart.destroy();}
  }
+ assert.equal(checked,44);
 });
 test('append without eviction preserves retained hit values and unchanged mark identity',()=>{
  const ring=new RingBuffer(12);ring.appendMany([{x:1,y:1},{x:2,y:null},{x:3,y:3},{x:4,y:4}]);

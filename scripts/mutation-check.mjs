@@ -8,6 +8,7 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stream-line-singleton-radius","path":"src/stream-geometry.ts","before":"mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.radius}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});","after":"mark=Object.freeze(length===1?{type:'dots',coordinates,color:context.style.fill,radius:context.style.lineWidth}:{type:'polyline',coordinates,color:context.style.stroke,lineWidth:context.style.lineWidth});","tests":["stream-geometry.test.mjs"]},
   {"id":"grouped-columns-ignore-singleton-extent","path":"src/bar-layout.ts","before":"if(count){\n        const y=columnarSummary(data).y!;","after":"if(count>1){\n        const y=columnarSummary(data).y!;","tests":["grouped-columns.test.mjs"]},
   {"id":"named-axis-default-offset-half","path":"src/scene.ts","before":"const offset = requested === undefined ? (autoSpacing?0:index*64) : requested;","after":"const offset = requested === undefined ? (autoSpacing?0:index*32) : requested;","tests":["multi-axis.test.mjs"]},
   {"id":"viewport-repeat-candidate-preview","path":"src/viewport.ts","before":"if(seen.some(domain=>sameBounds(domain,viewport)))break;","after":"if(Boolean(0)&&seen.some(domain=>sameBounds(domain,viewport)))break;","tests":["layout-pan.test.mjs","layout-zoom.test.mjs"]},
