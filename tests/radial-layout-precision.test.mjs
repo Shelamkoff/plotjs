@@ -122,7 +122,7 @@ test('asymmetric radial layout and hidden slices preserve literal geometry, clos
   assert.deepEqual(scene.marks,targets.map(({source,geometry:g})=>({type:'sector',color:source.datum.color,
    coordinates:Float64Array.of(18,14,6,12,g.startAngle,g.sweep)})));
   maximal(scene);
-  for(const t of targets)for(const obj of [t,t.source,t.source.datum,t.geometry])assert.ok(Object.isFrozen(obj));
+  for(const t of scene.hitTargets)for(const obj of [t,t.source,t.source.datum,t.geometry])assert.ok(Object.isFrozen(obj));
   const seam=targets.at(-1),first=targets[0];
   for(const [x,y,t] of [[24,14,seam],[30,14,seam],[6,14,seam],[18,20,first],[18,26,first],[18,8,seam],[18,2,seam]])
    assert.deepEqual(index.hitTest(x,y,0),{...t,distance:0});
