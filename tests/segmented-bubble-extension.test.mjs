@@ -35,29 +35,33 @@ test('ordered suffix producers validate bounds and order and cannot mutate compl
   }
  }
 });
-const positive=(p,root,radius)=>p.y!==null&&p.size>0&&radius*(Math.sqrt(p.size)/root)>0;
-function coords(rows,root,radius,horizontal){
- return Float64Array.from(rows.flatMap(p=>positive(p,root,radius)?[horizontal?p.y:p.x,horizontal?p.x:p.y,radius*(Math.sqrt(p.size)/root)]:[]));
+// The fixture admits only MAX_VALUE observations: their radius is the
+// configured radius exactly. MIN_VALUE sizes underflow to zero even
+// before reaching the smallest representable final radius. Missing
+// observations and both signs of zero never produce a disk.
+const positive=p=>p.y!==null&&p.size===Number.MAX_VALUE;
+function coords(rows,radius,horizontal){
+ return Float64Array.from(rows.flatMap(p=>positive(p)?[horizontal?p.y:p.x,horizontal?p.x:p.y,radius]:[]));
 }
 test('segmented Bubble FIFO count, compact hit selection and projection bypass scalar reads',()=>{
- const n=4099,domain=Number.MAX_VALUE,root=Math.sqrt(domain),radius=1e-100;
+ const n=4099,domain=Number.MAX_VALUE,radius=1e-100;
  for(const pattern of ['dense','sparse'])for(const horizontal of [false,true])for(const hitTesting of [false,true]){
   const row=i=>({x:i,y:i%19===0?null:i%31,size:i%19===0?-1:i%5===0?-0:pattern==='dense'&&i%3===0||i%997===3?domain:Number.MIN_VALUE});
   const ring=new RingBuffer(n,{snapshotStorage:'segmented'});
   let rows=Array.from({length:n},(_,i)=>row(i));ring.appendMany(rows);let source=ring.snapshot(),cursor=n;
-  let mark={type:'circles',coordinates:coords(rows,root,radius,horizontal),color:'red'};
+  let mark={type:'circles',coordinates:coords(rows,radius,horizontal),color:'red'};
   const context={x:{map:x=>x},y:{map:y=>y},style:{radius,fill:'red'},hitTesting};
-  const indices=rows.flatMap((p,i)=>positive(p,root,radius)?[i]:[]);
+  const indices=rows.flatMap((p,i)=>positive(p)?[i]:[]);
   let hits=hitTesting?new BubbleHitRange(source,'a',mark,collectRowSelection(n,indices.length,add=>indices.forEach(add))):undefined;
   if(hits)assert.equal(hits.mask instanceof RowMask,pattern==='dense');
   for(const batch of [1,31,1019,17,991]){
    const added=Array.from({length:batch},(_,i)=>row(cursor+i));cursor+=batch;ring.appendMany(added);
    const data=ring.snapshot(),expected=rows.concat(added).slice(-n),saved=mark.coordinates.slice(),old={key:[source],markStart:0,markEnd:1,hitStart:0,hitEnd:hits?.length??0};
    const next=withoutScalar(()=>tryExtendBubble(data,[data],old,{marks:[mark]},context,horizontal,domain,hits,'a'));
-   assert.ok(next,pattern+' '+horizontal+' '+hitTesting+' '+batch);assert.deepEqual(next.mark.coordinates,coords(expected,root,radius,horizontal));
+   assert.ok(next,pattern+' '+horizontal+' '+hitTesting+' '+batch);assert.deepEqual(next.mark.coordinates,coords(expected,radius,horizontal));
    assert.deepEqual(mark.coordinates,saved);
    if(hitTesting){
-    const selected=expected.flatMap((p,i)=>positive(p,root,radius)?[i]:[]);
+    const selected=expected.flatMap((p,i)=>positive(p)?[i]:[]);
     assert.equal(next.hits.length,selected.length);
     for(let i=0;i<selected.length;i++)assert.equal(next.hits.rowAt(i),selected[i]);
    }else assert.equal(next.hits,undefined);
@@ -69,29 +73,78 @@ test('segmented Bubble FIFO count, compact hit selection and projection bypass s
   assert.equal(tryExtendBubble(data,[data],old,{marks:[mark]},context,horizontal,domain,hits,'a'),undefined);
  }
 });
-test('segmented Bubble engine matches independent rows and preserves old hits, rejection and density transitions',()=>{
- const n=2051,domain=Number.MAX_VALUE,style={radius:1e-100};
+test('segmented Bubble engine preserves literal geometry, old hits, rejection and sparse/dense/sparse transitions',()=>{
+ const n=2051,domain=Number.MAX_VALUE,radius=1e-100,style={radius,fill:'red'};
+ let checked=0;
  for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
   const ring=new RingBuffer(n,{snapshotStorage:'segmented'});
   let rows=Array.from({length:n},(_,i)=>({x:i%100,y:i%7?i%31:null,size:i%251===0?domain:Number.MIN_VALUE}));
   ring.appendMany(rows);
-  const cfg=data=>({width:800,height:450,xAxis:{domain:[0,100]},yAxis:{domain:[0,31]},orientation,hitTesting,series:[{id:'a',kind:'bubble',sizeDomainMax:domain,style,data}]});
-  let fail=false;
-  const chart=createChartEngine(cfg(ring.snapshot()),{render(){if(fail)throw Error('device');},destroy(){}});
-  try{
-   for(let step=0;step<12;step++){
-    const batch=Array.from({length:197},(_,i)=>({x:i%100,y:i%13?i%31:null,size:step<4?domain:step<8?Number.MIN_VALUE:i%197===0?domain:0}));
-    const prior=chart.getScene(),saved=buildScene(cfg(rows));
-    ring.appendMany(batch);const candidate=cfg(ring.snapshot()),expected=rows.concat(batch).slice(-n);
-    if(step===3){fail=true;assert.throws(()=>chart.update(candidate),/device/);assert.deepEqual(chart.getScene(),saved);fail=false;}
-    chart.update(candidate);const fresh=buildScene(cfg(expected));assert.deepEqual(chart.getScene(),fresh);assert.deepEqual(prior,saved);
-    if(hitTesting){
-     const index=createHitIndex(fresh),p=fresh.plot;
-     for(const q of [[p.x,p.y,0],[p.x+p.width*.4,p.y+p.height*.6,5],[p.x+p.width/2,p.y+p.height/2,Number.MAX_VALUE]])assert.deepEqual(chart.hitTest(...q),index.hitTest(...q));
+  const cfg=data=>({width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},
+   xAxis:{domain:[0,128],viewport:[0,128]},yAxis:{domain:[0,32],viewport:[0,32]},
+   orientation,hitTesting,series:[{id:'a',kind:'bubble',sizeDomainMax:domain,style,data}]});
+  function expected(input){
+   return input.flatMap((point,pointIndex)=>{
+    if(!positive(point))return [];
+    const x=orientation==='horizontal'?32+4*point.y:32+point.x;
+    const y=orientation==='horizontal'?32+point.x:160-4*point.y;
+    return [{source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry:{kind:'circle',x,y,radius}}];
+   });
+  }
+  function verify(scene,index,input){
+   const hits=expected(input);
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.deepEqual(scene.marks,hits.length?[{type:'circles',color:'red',coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.radius]))}]:[]);
+   assert.deepEqual(scene.hitTargets,hitTesting?hits:undefined);
+   if(hitTesting){
+    assert.ok(hits.length>0);
+    for(const {geometry:{x,y}} of [hits[0],hits.at(-1),hits[Math.floor(hits.length/2)]]){
+     const winner=hits.findLast(t=>t.geometry.x===x&&t.geometry.y===y);
+     assert.deepEqual(index.hitTest(x,y,0),{...winner,distance:0});
+     // All other centers lie on integer physical coordinates.
+     assert.equal(index.hitTest(x+.5,y,0),undefined);
     }
-    rows=expected;
    }
-   const saved=chart.getScene();ring.append({x:1,y:2,size:-1});assert.throws(()=>chart.update(cfg(ring.snapshot())),/nonnegative/);assert.deepEqual(chart.getScene(),saved);
+   return hits;
+  }
+  const renderError=Error('device');let fail=false,renders=0,updates=0;
+  const chart=createChartEngine(cfg(ring.snapshot()),{render(){renders++;if(fail)throw renderError;},destroy(){}});
+  chart.on('update',()=>updates++);
+  const initialScene=chart.getScene(),initialRows=rows,initialIndex=hitTesting?createHitIndex(initialScene):undefined;
+  const threshold=Math.ceil(n/32)+Math.ceil(Math.ceil(n/32)/8)+1;
+  try{
+   assert.ok(verify(initialScene,chart,rows).length<threshold);
+   for(let step=0;step<16;step++){
+    // The final 12 batches contain only one drawable disk each.
+    // 12*197 exceeds capacity, so every dense row must expire.
+    const batch=Array.from({length:197},(_,i)=>({x:i%100,y:i%13?i%31:null,
+     size:step<4?domain:i===1?domain:i%2?Number.MIN_VALUE:-0}));
+    const prior=chart.getScene(),oldFrame=chart.getFrame(),priorIndex=hitTesting?createHitIndex(prior):undefined;
+    verify(prior,chart,rows);
+    ring.appendMany(batch);const snapshot=ring.snapshot(),candidate=cfg(snapshot),next=rows.concat(batch).slice(-n);
+    assert.deepEqual([...snapshot],next);
+    if(step===3){
+     fail=true;assert.throws(()=>chart.update(candidate),e=>e===renderError);
+     assert.equal(chart.getFrame(),oldFrame);verify(chart.getScene(),chart,rows);
+     assert.equal(updates,step);fail=false;
+    }
+    chart.update(candidate);assert.notEqual(chart.getFrame(),oldFrame);
+    const hits=verify(chart.getScene(),chart,next);
+    if(hitTesting){
+     assert.equal(chart.getHitTargetCount(),hits.length);
+     for(const [i,t] of hits.entries())assert.deepEqual(chart.getHitTargetAt(i),t);
+     assert.equal(chart.getHitTargetAt(hits.length),undefined);
+    }
+    verify(prior,priorIndex,rows);verify(initialScene,initialIndex,initialRows);
+    if(step===3)assert.ok(hits.length>threshold,'dense selection must be required');
+    if(step===15)assert.ok(hits.length<threshold,'dense source must have been fully evicted');
+    rows=next;checked++;
+   }
+   const frame=chart.getFrame();ring.append({x:1,y:2,size:-1});
+   assert.throws(()=>chart.update(cfg(ring.snapshot())),{name:'RangeError',message:'Bubble size must be finite and nonnegative'});
+   assert.equal(chart.getFrame(),frame);verify(chart.getScene(),chart,rows);
+   assert.deepEqual([renders,updates],[18,16]);
   }finally{chart.destroy();}
  }
+ assert.equal(checked,64);
 });

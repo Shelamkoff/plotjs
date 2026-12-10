@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"segmented-bubble-expiry-without-hits","path":"src/stream-geometry.ts","before":"if(segmented)visitDisks(source,0,overlap.offset,()=>{removed++;});","after":"if(segmented)visitDisks(source,0,overlap.offset,()=>{removed+=0;});","tests":["segmented-bubble-extension.test.mjs"]},
+  {"id":"scale-affine-ignore-terminal-origin","path":"src/scales.ts","before":"return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?1:0;","after":"return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?0:0;","tests":["scale-fast-path-parity.test.mjs"]},
   {"id":"middle-step-first-corner-value","path":"src/series.ts","before":"coordinates[out++]=mid;coordinates[out++]=y0;","after":"coordinates[out++]=mid;coordinates[out++]=y;","tests":["affine-fallback.test.mjs"]},
   {"id":"log-exterior-upper-span-direction","path":"src/viewport.ts","before":"const offset=logDelta(lower?a:b,value),signedSpan=lower?span:-span;","after":"const offset=logDelta(lower?a:b,value),signedSpan=span;","tests":["log-extrapolation.test.mjs"]},
   {"id":"bubble-summary-reuse-expired-block-prefix","path":"src/bubble-size.ts","before":"if(oldStart===original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","after":"if(oldStart<=original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","tests":["bubble-size-stream.test.mjs"]},

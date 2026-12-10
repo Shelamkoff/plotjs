@@ -59,7 +59,8 @@ function baseline(value,a,b,c,d){
 }
 const max=Number.MAX_VALUE,min=Number.MIN_VALUE,normal=2**-1022;
 const scratch=new DataView(new ArrayBuffer(8));
-let state=0xa98c4de1;
+const SEED=0xa98c4de1;
+let state=SEED;
 const next=()=>state=(Math.imul(state,1664525)+1013904223)>>>0;
 function randomFinite(){
  for(;;){scratch.setUint32(0,next());scratch.setUint32(4,next());const v=scratch.getFloat64(0);if(Number.isFinite(v))return v;}
@@ -83,6 +84,7 @@ function check(domain,range,values,positions,count){
  assert.deepEqual(scale.ticks(count),expected);
 }
 test('all affine modes preserve alpha.88 bit patterns, including signed zero and descending inverses',()=>{
+ state=SEED;
  const domains=[[-max,max],[-1,1],[0,max],[0,2],[-0,min],[min,5*min],[-5*min,-min],[normal,normal+min],[1,1+Number.EPSILON],[-max,-max/2],[-100,100],[1e-250,1e250]];
  const ranges=[[0,max],[max,0],[-max,max],[max,-max],[0,1],[1,-0],[-0,1],[-1,-0],[-0,-1],[min,5*min],[5*min,min],[16,468],[468,16],[normal,normal+min]];
  const probes=[-max,-1e250,-1,-normal,-min,-0,0,min,normal,1,1e250,max];
@@ -92,13 +94,15 @@ test('all affine modes preserve alpha.88 bit patterns, including signed zero and
  }
 });
 test('seeded finite-bit differential projection and tick audit agrees with alpha.88',()=>{
+ state=SEED;let checked=0,rejected=0;
  for(let i=0;i<12000;i++){
   const domain=[randomFinite(),randomFinite()].sort((a,b)=>a-b),range=[randomFinite(),randomFinite()];
-  if(domain[0]===domain[1]||range[0]===range[1])continue;
+  if(domain[0]===domain[1]||range[0]===range[1]){rejected++;continue;}
   const values=[...domain,between(...domain),randomFinite(),randomFinite()];
   const positions=[...range,between(...range),randomFinite(),randomFinite()];
-  check(domain,range,values,positions,2+next()%11);
+  check(domain,range,values,positions,2+next()%11);checked++;
  }
+ assert.equal(checked+rejected,12000);assert.ok(checked>11900);
 });
 test('scalar snapshots remain detached from caller arrays and preserve inclusive validation',()=>{
  const domain=[-100,100],range=[468,16],s=new LinearScale(domain,range);
@@ -148,4 +152,26 @@ test('optimized ordinary and exceptional projection produce the same cache and f
   }
  }
  chart.destroy();
+});
+
+test('linear and integral time mapping toward zero preserve a non-dyadic adjacent-endpoint residual',()=>{
+ // The last source interval is 2^-51 on [0,3], or one millisecond
+ // on [0,3*2^51]. Both represent the exact fraction 1/(3*2^51)
+ // of the full span. Multiplication by the output endpoint gives
+ // 2^49/3, a single correctly rounded division of exact integers.
+ const magnitude=2**100,wanted=2**49/3;
+ const cases=[[LinearScale,[0,3],3-2**-51],[TimeScale,[0,3*2**51],3*2**51-1]];
+ let checked=0;
+ for(const [Scale,domain,probe] of cases)for(const sign of [1,-1]){
+  const range=[sign*magnitude,sign*0],s=new Scale(domain,range);
+  assert.equal(s.map(domain[0]),range[0]);
+  assert.equal(s.map(domain[1]),range[1]);
+  assert.equal(s.map(probe),sign*wanted);
+  assert.ok(Math.abs(s.map(probe))>0);
+  assert.equal(s.invert(range[0]),domain[0]);
+  assert.equal(s.invert(range[1]),domain[1]);
+  assert.throws(()=>s.map(domain[1]+1),RangeError);
+  checked++;
+ }
+ assert.equal(checked,4);
 });
