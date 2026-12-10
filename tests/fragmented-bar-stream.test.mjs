@@ -125,3 +125,63 @@ test('fragmented sparse native bar selections retain exact rows as the density c
   for(const s of next.series){const range=hits(f.built,s.id);assert.ok(range instanceof MaskedBarHitRange);assert.ok(range.mask.byteLength<range.length*4);}
  }
 });
+
+test('fragmented grouped and overlay bars retain independent slot geometry and exact source rows through FIFO eviction',()=>{
+ const count=2051,insets={left:64,right:64,top:64,bottom:64},width=1/32,gap=1/32;
+ const make=(id,j)=>({x:id+16,y:(id+j)%2?null:id%11===0?-0:(id+j)%13-6,size:id});
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal'])for(const layout of ['overlay','grouped']){
+  const horizontal=orientation==='horizontal',members=layout==='grouped'?2:1;
+  const all=Array.from({length:members},(_,j)=>Array.from({length:count+1061},(_,id)=>make(id,j)));
+  const rs=all.map(()=>new RingBuffer(count,{snapshotStorage}));
+  rs.forEach((r,j)=>r.appendMany(all[j].slice(0,count)));
+  const cfg=()=>({width:1152,height:1152,insets,orientation,barLayout:layout,theme:{barGap:gap},hitTesting:true,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:rs.map((r,j)=>({id:String(j),kind:'bar',data:r.snapshot(),baseline:j===0?-0:2,style:{barWidth:width,fill:j===0?'red':'blue'}}))});
+  function expected(rows){
+   const marks=[],hitsBySeries=[];
+   for(const [j,points] of rows.entries()){
+    const records=[],offset=layout==='overlay'?-1/64:j===0?-3/64:1/64;
+    const project=y=>horizontal?576+16*y:576-16*y,base=project(j===0?0:2);
+    for(const [pointIndex,point] of points.entries()){
+     if(point.y===null)continue;
+     const c=64+point.x/8+offset,v=project(point.y),lo=Math.min(base,v),extent=Math.abs(base-v);
+     const geometry=horizontal?{kind:'rect',x:lo,y:c,width:extent,height:width}:{kind:'rect',x:c,y:lo,width,height:extent};
+     records.push({source:{kind:'cartesian',seriesId:String(j),pointIndex,point},geometry});
+    }
+    hitsBySeries.push(records);
+    marks.push({type:'rects',color:j===0?'red':'blue',coordinates:Float64Array.from(records.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))});
+   }
+   return {marks,hitsBySeries,hits:hitsBySeries.flat()};
+  }
+  function verify(b,index,rows){
+   const wanted=expected(rows);
+   assert.deepEqual(b.scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(b.scene.marks,wanted.marks);assert.deepEqual(b.scene.hitTargets,wanted.hits);
+   for(const [j,records] of wanted.hitsBySeries.entries()){
+    const range=hits(b,String(j));assert.ok(range instanceof MaskedBarHitRange);
+    assert.equal(range.length,records.length);
+    for(const [i,t] of records.entries()){assert.equal(range.rowAt(i),t.source.pointIndex);assert.deepEqual(range.at(i),t);}
+    let rank=0;
+    for(let i=0;i<=rows[j].length;i++){assert.equal(range.rowRank(i),rank);if(i<rows[j].length&&rows[j][i].y!==null)rank++;}
+    for(const t of [records[0],records[Math.floor(records.length/2)],records.at(-1)]){
+     const g=t.geometry,x=g.x+g.width/2,y=g.y+g.height/2;
+     assert.deepEqual(index.hitTest(x,y,0),{...t,distance:0});
+    }
+   }
+   return wanted;
+  }
+  let rows=all.map(points=>points.slice(0,count)),f=fixture(cfg()),index=f.index();
+  verify(f.built,index,rows);
+  for(const [start,end] of [[count,count+31],[count+31,count+1061]]){
+   const old=f.built,oldIndex=index,oldRows=rows;
+   rs.forEach((r,j)=>r.appendMany(all[j].slice(start,end)));
+   rows=all.map(points=>points.slice(end-count,end));
+   f.update(cfg());index=f.index();
+   verify(f.built,index,rows);
+   const historical=verify(old,oldIndex,oldRows),expired=historical.hits[0],g=expired.geometry;
+   const x=g.x+g.width/2,y=g.y+g.height/2;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
+ }
+});

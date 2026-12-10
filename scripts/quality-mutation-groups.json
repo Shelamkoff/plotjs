@@ -168,5 +168,6 @@
   "packed-contour-row-offset packed-contour-rank-prefix",
   "stream-dense-retained-copy-offset stream-bubble-retained-copy-offset",
   "stream-contour-retained-vertex-offset stream-area-wrong-baseline-closure stream-step-wrong-tail-mode",
-  "geometry-key-ignore-radius geometry-key-ignore-picking-mode"
+  "geometry-key-ignore-radius geometry-key-ignore-picking-mode",
+  "bubble-cache-invalid-prefix-precedence"
 ]

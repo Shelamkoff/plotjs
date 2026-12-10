@@ -119,3 +119,79 @@ test('changed projection or composition uses fresh compact masks and renderer fa
  }
  chart.destroy();
 });
+
+test('fragmented stacked FIFO rectangles match independent signed integer sums and current paint order',()=>{
+ const count=2051,insets={left:64,right:64,top:64,bottom:64},width=1/16;
+ const colors=['red','blue','green'];
+ const make=(id,j)=>({x:id+16,y:(id+j)%2?null:id%11===0?-0:(id%4===0?-1:1)*(j+1),size:id});
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const all=colors.map((_,j)=>Array.from({length:count+1061},(_,id)=>make(id,j)));
+  const rs=all.map(()=>new RingBuffer(count,{snapshotStorage}));
+  rs.forEach((r,j)=>r.appendMany(all[j].slice(0,count)));
+  let order=[0,1,2],hidden=[];
+  const cfg=()=>({width:1152,height:1152,insets,orientation,barLayout:'stacked',hitTesting:true,hiddenIds:hidden,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:order.map(j=>({id:String(j),kind:'bar',data:rs[j].snapshot(),style:{barWidth:width,fill:colors[j]}}))});
+  function expected(rows,order,hidden){
+   const visible=order.filter(j=>!hidden.includes(String(j))),marks=[],hits=[],bySeries=new Map();
+   const project=v=>horizontal?576+16*Number(v):576-16*Number(v);
+   for(const [position,j] of visible.entries()){
+    const records=[];
+    for(const [pointIndex,point] of rows[j].entries()){
+     if(point.y===null)continue;
+     // All members in this fixture share the same category X per
+     // logical row. Separate positive and negative lanes using exact
+     // BigInt sums over prior visible members, not cached endpoints.
+     let from=0n;
+     for(const k of visible.slice(0,position)){
+      const y=rows[k][pointIndex].y;
+      if(y!==null&&(y<0)===(point.y<0))from+=BigInt(y);
+     }
+     const a=project(from),b=project(from+BigInt(point.y)),c=64+point.x/8-1/32;
+     const lo=Math.min(a,b),extent=Math.abs(a-b);
+     const geometry=horizontal?{kind:'rect',x:lo,y:c,width:extent,height:width}:{kind:'rect',x:c,y:lo,width,height:extent};
+     records.push({source:{kind:'cartesian',seriesId:String(j),pointIndex,point},geometry});
+    }
+    bySeries.set(String(j),records);hits.push(...records);
+    marks.push({type:'rects',color:colors[j],coordinates:Float64Array.from(records.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))});
+   }
+   return {marks,hits,bySeries};
+  }
+  function verify(b,index,rows,order,hidden){
+   const wanted=expected(rows,order,hidden);
+   assert.deepEqual(b.scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(b.scene.marks,wanted.marks);assert.deepEqual(b.scene.hitTargets,wanted.hits);
+   for(const [id,records] of wanted.bySeries){
+    const range=hitRange(b,id);assert.ok(range instanceof MaskedBarHitRange);
+    assert.equal(range.length,records.length);
+    for(const [i,t] of records.entries()){assert.equal(range.rowAt(i),t.source.pointIndex);assert.deepEqual(range.at(i),t);}
+    const nonzero=records.filter(t=>t.geometry.width*t.geometry.height>0);
+    for(const t of [nonzero[0],nonzero[Math.floor(nonzero.length/2)],nonzero.at(-1)]){
+     const g=t.geometry,x=g.x+g.width/2,y=g.y+g.height/2;
+     assert.deepEqual(index.hitTest(x,y,0),{...t,distance:0});
+    }
+    const zero=records.find(t=>t.geometry.width*t.geometry.height===0),g=zero.geometry,x=g.x+g.width/2,y=g.y+g.height/2;
+    const winner=wanted.hits.findLast(({geometry:r})=>x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height);
+    assert.deepEqual(index.hitTest(x,y,0),{...winner,distance:0});
+   }
+   return wanted;
+  }
+  let rows=all.map(points=>points.slice(0,count)),f=fixture(cfg()),index=f.index();
+  verify(f.built,index,rows,order,hidden);
+  for(const [start,end] of [[count,count+31],[count+31,count+1061]]){
+   const old=f.built,oldIndex=index,oldRows=rows;
+   rs.forEach((r,j)=>r.appendMany(all[j].slice(start,end)));rows=all.map(points=>points.slice(end-count,end));
+   f.update(cfg());index=f.index();
+   verify(f.built,index,rows,order,hidden);
+   const historical=verify(old,oldIndex,oldRows,order,hidden);
+   const expired=historical.hits.find(t=>t.source.pointIndex<4&&t.geometry.width*t.geometry.height>0),g=expired.geometry,x=g.x+g.width/2,y=g.y+g.height/2;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
+  const old=f.built,oldIndex=index;
+  order=[2,1,0];f.update(cfg());verify(f.built,f.index(),rows,order,hidden);
+  hidden=['2'];f.update(cfg());verify(f.built,f.index(),rows,order,hidden);
+  verify(old,oldIndex,rows,[0,1,2],[]);
+ }
+});

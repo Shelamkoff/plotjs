@@ -45,26 +45,37 @@ test('immutable size cache is independent of series identity, style, domain and 
 });
 test('cached invalid prefix preserves first-error order for any explicit domain',()=>{
  const def=createRegistry().get('bubble');
+ // Literal valid-prefix maxima and nonmissing reads up to and
+ // including the first invalid observation. Later sizes must not
+ // influence error precedence. Both row and cached paths are tested
+ // against this independent specification, never against each other.
  const cases=[
-  [{x:1,y:1,size:9},{x:2,y:2,size:-1},{x:3,y:3,size:100}],
-  [{x:1,y:null,size:-1},{x:2,y:2},{x:3,y:3,size:100}],
-  [{x:1,y:1,size:0},{x:2,y:2,size:9},{x:3,y:3}],
-  [{x:1,y:1,size:-1},{x:2,y:2,size:9}],
+  {rows:[{x:1,y:1,size:9},{x:2,y:2,size:-1},{x:3,y:3,size:100}],prefix:9,reads:2},
+  {rows:[{x:1,y:null,size:-1},{x:2,y:2},{x:3,y:3,size:100}],prefix:0,reads:1},
+  {rows:[{x:1,y:1,size:0},{x:2,y:2,size:9},{x:3,y:3}],prefix:9,reads:3},
+  {rows:[{x:1,y:1,size:-1},{x:2,y:2,size:9}],prefix:0,reads:1}
  ];
- for(const rows of cases){
+ for(const {rows,prefix,reads} of cases){
   const data=columns(rows);
+  const base={id:'a',kind:'bubble'};
+  const invalid={name:'RangeError',message:'Bubble size must be finite and nonnegative'};
+  // A cold immutable summary stops exactly at the invalid observation.
+  assert.equal(countSizes(()=>assert.throws(()=>def.measure({...base,data},style),invalid)),reads);
   for(const limit of [undefined,1,8,9,10,100]){
-   const s={id:'a',kind:'bubble',...(limit===undefined?{}:{sizeDomainMax:limit})};
-   let expected;
-   try{def.measure({...s,data:rows},style);}catch(e){expected=e.message;}
-   assert.ok(expected);
-   assert.throws(()=>def.measure({...s,data},style),e=>e instanceof RangeError&&e.message===expected);
-   assert.equal(countSizes(()=>assert.throws(()=>def.measure({...s,data},style),e=>e.message===expected)),0);
+   const s={...base,...(limit===undefined?{}:{sizeDomainMax:limit})};
+   const expected=limit!==undefined&&prefix>limit?
+    {name:'RangeError',message:'Bubble size exceeds sizeDomainMax'}:invalid;
+   assert.throws(()=>def.measure({...s,data:rows},style),expected);
+   assert.equal(countSizes(()=>assert.throws(()=>def.measure({...s,data},style),expected)),0);
+   // Cold explicit-domain validation must preserve the same precedence.
+   assert.throws(()=>def.measure({...s,data:columns(rows)},style),expected);
   }
   // A cached Bubble failure must not make an otherwise valid Scatter source invalid.
-  assert.doesNotThrow(()=>buildScene(config(data,{kind:'scatter'})));
+  const scatter=buildScene(config(data,{kind:'scatter'}));
+  assert.deepEqual(scatter.hitTargets.map(t=>t.source.pointIndex),rows.flatMap((p,i)=>p.y===null?[]:[i]));
  }
- const bad=columns(cases[0]);assert.doesNotThrow(()=>buildScene(config(bad,{}, {hiddenIds:['a']})));
+ const bad=columns(cases[0].rows),hidden=buildScene(config(bad,{}, {hiddenIds:['a']}));
+ assert.deepEqual(hidden.marks,[]);assert.deepEqual(hidden.hitTargets,[]);
 });
 test('all-missing, signed zeros and tiny/huge sizes preserve binary64 radii and exact source indices',()=>{
  const rows=[{x:1,y:null,size:-100},{x:2,y:null},{x:3,y:-0,size:-0},{x:4,y:0,size:0},{x:5,y:1,size:Number.MIN_VALUE},{x:6,y:2,size:2**-1022},{x:7,y:3,size:1},{x:8,y:4,size:Number.MAX_VALUE}];
