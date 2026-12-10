@@ -34,10 +34,10 @@ test('ring scatter projects only new nonmissing rows and preserves one dense dot
 });
 test('gap-only eviction/appending can reuse the mark but never stale source indices; all missing and fresh recovery',()=>{
  const points=[{x:1,y:null},{x:2,y:4,size:-0},{x:3,y:5},{x:4,y:null},{x:5,y:null},
-  {x:6,y:null},{x:7,y:null},{x:8,y:null},{x:9,y:2},{x:10,y:2},{x:11,y:3},{x:12,y:null},{x:13,y:6}];
+  {x:6,y:null},{x:7,y:null},{x:8,y:null},{x:9,y:2},{x:10,y:2},{x:11,y:3},{x:12,y:null},{x:13,y:null},{x:14,y:6}];
  // Fixed, independently enumerated FIFO membership. The last update
  // expires a drawable row and appends a different one at equal count.
- const selected=[[1,2],[0,1],[0],[],[4],[3,4],[2,3,4],[1,2,3],[1,2,4]];
+ const selected=[[1,2],[0,1],[0],[],[4],[3,4],[2,3,4],[1,2,3],[0,1,2],[0,1,4]];
  let checked=0;
  for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
   const ring=new RingBuffer(5,{snapshotStorage});ring.appendMany(points.slice(0,5));
@@ -83,7 +83,7 @@ test('gap-only eviction/appending can reuse the mark but never stale source indi
    for(const [scene,index,step] of history)verify(scene,index,step);
   }finally{chart.destroy();}
  }
- assert.equal(checked,72);
+ assert.equal(checked,80);
 });
 test('non-ring immutable scatter has compact mappings without changing standalone or custom builder semantics',()=>{
  const points=[{x:10,y:15},{x:20,y:null},{x:30,y:0,size:-0},{x:10,y:15}];
