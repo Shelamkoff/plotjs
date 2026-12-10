@@ -8,6 +8,12 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"dense-bound-ignore-extended-extent","path":"src/hit-dense.ts","before":"if(r>maxX)maxX=r;if(b>maxY)maxY=b;","after":"if(x>maxX)maxX=x;if(y>maxY)maxY=y;","tests":["dense-refinement-witness.test.mjs"]},
+  {"id":"dense-bound-misalign-swapped-extents","path":"src/hit-dense.ts","before":"right[i]=right[j]!;bottom[i]=bottom[j]!;right[j]=r;bottom[j]=b;","after":"right[i]=right[j]!;bottom[i]=bottom[j]!;right[j]=Math.min(r,right[i]!);bottom[j]=Math.min(b,bottom[i]!);","tests":["dense-refinement-witness.test.mjs"]},
+  {"id":"dense-prune-inclusive-boundary","path":"src/hit-dense.ts","before":"if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>limit)return;","after":"if(gap>=MIN_NORMAL&&Number.isFinite(gap)&&gap>=limit)return;","tests":["dense-refinement-witness.test.mjs"]},
+  {"id":"dense-keep-original-search-limit","path":"src/hit-dense.ts","before":"if(distance<nearest){nearest=distance;limit=pad(distance);}","after":"if(distance<nearest){nearest=distance;limit=limit;}","tests":["dense-refinement-witness.test.mjs"]},
+  {"id":"dense-packed-ignore-later-zero-tie","path":"src/hit.ts","before":"if(nearest!==0||i>best)consider(i,treeDedup);","after":"if(nearest!==0)consider(i,treeDedup);","tests":["dense-refinement-witness.test.mjs"]},
+  {"id":"dense-stream-ignore-later-zero-tie","path":"src/hit.ts","before":"if(nearest!==0||id-base>best)consider(id,treeRepeat);","after":"if(nearest!==0)consider(id,treeRepeat);","tests":["dense-refinement-witness.test.mjs"]},
   {"id":"hit-grid-spill-exact-64","path":"src/hit.ts","before":"if((r-l+1)*(b-t+1)>64)return 1;","after":"if((r-l+1)*(b-t+1)>=64)return 1;","tests":["grid-ordinal-boundary-witness.test.mjs"]},
   {"id":"hit-stream-reject-last-uint32","path":"src/hit.ts","before":"old.base+removed+targets.length<=UINT32_MAX+1","after":"old.base+removed+targets.length<UINT32_MAX+1","tests":["grid-ordinal-boundary-witness.test.mjs"]},
   {"id":"hit-stream-permit-ordinal-wrap","path":"src/hit.ts","before":"old.base+removed+targets.length<=UINT32_MAX+1","after":"old.base+removed+targets.length<=UINT32_MAX+2","tests":["grid-ordinal-boundary-witness.test.mjs"]},
