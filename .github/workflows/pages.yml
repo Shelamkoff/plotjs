@@ -1,0 +1,78 @@
+name: Demo Pages
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'demo/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'LICENSE'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the verified demo (Pages must use GitHub Actions)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run clean
+      - run: npm run check
+      - run: npm run test:package
+      - run: node scripts/public-api-compat.mjs
+      - name: Stage demo at the project URL
+        run: |
+          mkdir "$RUNNER_TEMP/plotjs-pages-host"
+          node scripts/stage-pages.mjs "$RUNNER_TEMP/plotjs-pages-host/plotjs"
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke-test the actual staged Pages artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/plotjs-pages-host" > "$RUNNER_TEMP/plotjs-pages-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8765/plotjs/ -o /dev/null; then break; fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:8765/plotjs/ -o /dev/null
+          node scripts/pages-smoke.mjs http://127.0.0.1:8765/plotjs/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/plotjs-pages-host/plotjs
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: plotjs-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy verified artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
