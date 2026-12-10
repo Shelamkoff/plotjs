@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"radial-exact-gate-exclusive","path":"src/radial.ts","before":"min/max<=total*2**-39","after":"min/max<total*2**-39","tests":["radial-tail.test.mjs"]},
+  {"id":"radial-exact-gate-too-wide","path":"src/radial.ts","before":"min/max<=total*2**-39","after":"min/max<=total*2**-38","tests":["radial-tail.test.mjs"]},
+  {"id":"radial-hidden-minimum-selects-exact","path":"src/radial.ts","before":"const visible=!hidden.has(id);\n    if(visible&&d.value>0)","after":"const visible=!hidden.has(id);\n    if(!visible&&d.value>0)min=Math.min(min,d.value);\n    if(visible&&d.value>0)","tests":["radial-tail.test.mjs"]},
+  {"id":"radial-total-lose-compensation","path":"src/radial.ts","before":"const totalSum=accumulator();","after":"const totalSum={sum:0,add(value:number){return this.sum+=value;}};","tests":["radial-tail.test.mjs"]},
+  {"id":"radial-prefix-lose-compensation","path":"src/radial.ts","before":"const running=accumulator(),slices:","after":"const running={sum:0,add(value:number){return this.sum+=value;}},slices:","tests":["radial-tail.test.mjs"]},
   {"id":"radial-certify-terminal-continuity","path":"src/hit.ts","before":"if(last.startAngle!==boundary)return undefined;","after":"if(last.startAngle!==boundary&&Boolean(0))return undefined;","tests":["radial-search-contract-witness.test.mjs"]},
   {"id":"radial-certify-ignore-inner-radius","path":"src/hit.ts","before":"Object.is(g.innerRadius,first.innerRadius)&&Object.is(g.outerRadius,first.outerRadius)&&","after":"Object.is(g.outerRadius,first.outerRadius)&&","tests":["radial-search-contract-witness.test.mjs"]},
   {"id":"radial-certify-ignore-center-y","path":"src/hit.ts","before":"Object.is(g.x,first.x)&&Object.is(g.y,first.y)&&","after":"Object.is(g.x,first.x)&&","tests":["radial-search-contract-witness.test.mjs"]},

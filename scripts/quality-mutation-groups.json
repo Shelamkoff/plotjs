@@ -115,6 +115,7 @@
   "hit-grid-spill-exact-64 hit-stream-reject-last-uint32 hit-stream-permit-ordinal-wrap hit-stream-expire-retained-bucket-end hit-stream-detached-drop-spill-expiry",
   "dense-bound-ignore-extended-extent dense-bound-misalign-swapped-extents dense-prune-inclusive-boundary dense-keep-original-search-limit dense-packed-ignore-later-zero-tie dense-stream-ignore-later-zero-tie",
   "radial-certify-terminal-continuity radial-certify-ignore-inner-radius radial-certify-ignore-center-y radial-center-exclusive-hole radial-ignore-first-terminal-hit radial-linear-omit-first-terminal radial-pruned-omit-first-terminal",
+  "radial-exact-gate-exclusive radial-exact-gate-too-wide radial-hidden-minimum-selects-exact radial-total-lose-compensation radial-prefix-lose-compensation",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",

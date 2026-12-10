@@ -206,3 +206,118 @@ test('cached quotient matches independent rounding for seeded sequences with wid
   }
  }
 });
+
+
+// Each visible weight is specified separately from the normalized
+// arithmetic. Hidden extremes and signed-zero rows cannot enter the
+// sum, change the selected arithmetic mode, or borrow a sweep.
+function weightedFixture(weights,scale,origin,kind){
+ const values=[{value:Number.MAX_VALUE,hidden:true},{value:-0}];
+ for(const [i,w] of weights.entries()){
+  values.push({value:Number(w)*scale});
+  if(i===0)values.push({value:m,hidden:true},{value:0});
+ }
+ values.push({value:m,hidden:true},{value:-0});
+ const data=values.map(({value},i)=>({id:'s'+i,label:'Slice '+i,value,color:i%2?'red':'blue'}));
+ const hiddenIds=values.flatMap(({hidden},i)=>hidden?[data[i].id]:[]);
+ return {width:400,height:400,insets:{left:0,right:0,top:0,bottom:0},kind,
+  ...(kind==='donut'?{innerRadiusRatio:.5}:{}),startAngle:origin,hitTesting:true,data,hiddenIds};
+}
+function verifyReachableBoundaries(config,endpoints){
+ const scene=buildRadialScene(config),hidden=new Set(config.hiddenIds),origin=config.startAngle;
+ const inner=config.kind==='donut'?100:0;
+ let boundary=origin,ordinal=0;
+ const slices=[],hits=[],marks=[],legend=[];
+ for(const [i,datum] of config.data.entries()){
+  const visible=!hidden.has(datum.id),value=datum.value===0?0:datum.value;
+  const target=visible&&value>0?endpoints[ordinal++]:boundary;
+  const sweep=target-boundary;
+  // All fixtures in these tests have reachable boundaries and multiple
+  // distinct drawable sectors. No copy of encodeSweep's predecessor
+  // correction or full-turn dispatch is needed in this oracle.
+  assert.equal(boundary+sweep,target,'fixture requires reachable endpoint');
+  if(visible&&value>0)assert.ok(sweep>0&&sweep<tau);
+  else assert.equal(sweep,0);
+  slices.push({...datum,value,visible,startAngle:boundary,sweep});
+  legend.push({id:datum.id,label:datum.label,kind:config.kind,color:datum.color,visible});
+  if(sweep>0){
+   const geometry={kind:'sector',x:200,y:200,innerRadius:inner,outerRadius:200,startAngle:boundary,sweep};
+   hits.push({source:{kind:'radial',datumIndex:i,datum:{...datum,value}},geometry});
+   marks.push({type:'sector',coordinates:Float64Array.of(200,200,inner,200,boundary,sweep),color:datum.color});
+  }
+  boundary=target;
+ }
+ assert.equal(ordinal,endpoints.length);assert.equal(boundary,origin+tau);
+ assert.deepEqual(scene.slices,slices);
+ assert.deepEqual(scene.legend,legend);
+ assert.deepEqual(scene.marks,marks);
+ assert.deepEqual(scene.hitTargets,hits);
+ return scene;
+}
+
+test('the inclusive radial arithmetic threshold distinguishes raw-weight rounding from ordinary compensated boundaries',()=>{
+ const origins=[1,1.5,2,4.488436513122647];
+ let scenarios=0,different=0,exactCases=0,ordinaryCases=0;
+ for(const delta of [-1,0,1,2,4,8]){
+  // Max is a power of two; every normalized input and sum is exact.
+  // With min=1, the visible total is 2^39-delta, so the exact-mode
+  // admission inequality holds precisely when delta<=0.
+  const weights=[2n**38n,17n,2n**38n-18n-BigInt(delta),1n];
+  const total=weights.reduce((sum,w)=>sum+w,0n);
+  assert.equal(total,2n**39n-BigInt(delta));
+  for(const origin of origins){
+   let prefix=0n;
+   const exact=[],ordinary=[];
+   for(const w of weights){
+    prefix+=w;
+    exact.push(exactBoundary(origin,prefix,total));
+    ordinary.push(origin+(Number(prefix)/Number(total))*tau);
+   }
+   if(exact.some((target,i)=>target!==ordinary[i]))different++;
+   for(const scale of [m,2**-1022,1,2**980])for(const kind of ['pie','donut']){
+    const config=weightedFixture(weights,scale,origin,kind);
+    const scene=verifyReachableBoundaries(config,delta<=0?exact:ordinary);
+    assert.equal(scene.marks.length,4);assert.equal(scene.hitTargets.length,4);
+    if(delta<=0)exactCases++;else ordinaryCases++;
+    scenarios++;
+   }
+  }
+ }
+ assert.equal(scenarios,192);assert.equal(exactCases,64);assert.equal(ordinaryCases,128);
+ assert.equal(different,20,'must distinguish numerical modes rather than only checking invariants');
+});
+
+test('ordinary normalized radial sums preserve independently rounded total and prefix under accumulated low bits',()=>{
+ // Integer units of 2^-54 encode 1, 2^-37+2^-54, and 1/2.
+ // Each small addend is well above the skew threshold. Repeated
+ // ordinary addition loses low bits, but compensated sums in these
+ // selected sequences equal the independently rounded integer prefix.
+ let scenarios=0,totalWitnesses=0,prefixWitnesses=0;
+ for(const count of [4,8,16,24,32,64]){
+  const weights=[1n<<54n,...Array(count).fill((1n<<17n)+1n),1n<<53n];
+  const total=weights.reduce((sum,w)=>sum+w,0n);
+  const roundedTotal=Number(total),naiveTotal=weights.reduce((sum,w)=>sum+Number(w),0);
+  assert.notEqual(roundedTotal,naiveTotal);
+  assert.ok(Number((1n<<17n)+1n)>roundedTotal*2**-39);
+  for(const origin of [1,1.3,1.5,2,4.488436513122647]){
+   let prefix=0n,naive=0,wrongTotal=false,wrongPrefix=false;
+   const endpoints=weights.map(w=>{
+    prefix+=w;naive+=Number(w);
+    if(prefix===total)return origin+tau;
+    const target=origin+Number(prefix)/roundedTotal*tau;
+    wrongTotal||=target!==origin+Number(prefix)/naiveTotal*tau;
+    wrongPrefix||=target!==origin+naive/roundedTotal*tau;
+    return target;
+   });
+   totalWitnesses+=Number(wrongTotal);prefixWitnesses+=Number(wrongPrefix);
+   // All four scalings preserve every input bit, even when the small
+   // weight is subnormal. The normalized sums are identical.
+   for(const scale of [2**-1073,2**-554,2**-54,2**946]){
+    const config=weightedFixture(weights,scale,origin,'donut');
+    const scene=verifyReachableBoundaries(config,endpoints);
+    assert.equal(scene.marks.length,weights.length);scenarios++;
+   }
+  }
+ }
+ assert.equal(scenarios,120);assert.equal(totalWitnesses,30);assert.equal(prefixWitnesses,29);
+});
