@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"middle-step-first-corner-value","path":"src/series.ts","before":"coordinates[out++]=mid;coordinates[out++]=y0;","after":"coordinates[out++]=mid;coordinates[out++]=y;","tests":["affine-fallback.test.mjs"]},
+  {"id":"log-exterior-upper-span-direction","path":"src/viewport.ts","before":"const offset=logDelta(lower?a:b,value),signedSpan=lower?span:-span;","after":"const offset=logDelta(lower?a:b,value),signedSpan=span;","tests":["log-extrapolation.test.mjs"]},
   {"id":"bubble-summary-reuse-expired-block-prefix","path":"src/bubble-size.ts","before":"if(oldStart===original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","after":"if(oldStart<=original&&oldEnd===end+overlap.offset)summary=old!.blocks[block];","tests":["bubble-size-stream.test.mjs"]},
   {"id":"composed-summary-skip-reversal-uniqueness","path":"src/composed-summary.ts","before":"if(order==='unordered')order=fullOrder(data);","after":"if(order==='unordered')order='unordered';","tests":["composed-summary.test.mjs"]},
   {"id":"scalar-bubble-compact-source-ordinal","path":"src/series.ts","before":"select?.(index);","after":"select?.(i/3);","tests":["scalar-columnar.test.mjs"]},

@@ -185,5 +185,6 @@
   "grouped-columns-ignore-singleton-extent named-axis-default-offset-half",
   "stream-line-singleton-radius",
   "scalar-bubble-compact-source-ordinal segmented-visible-range-drop-last",
-  "bubble-summary-reuse-expired-block-prefix composed-summary-skip-reversal-uniqueness"
+  "bubble-summary-reuse-expired-block-prefix composed-summary-skip-reversal-uniqueness",
+  "middle-step-first-corner-value log-exterior-upper-span-direction"
 ]

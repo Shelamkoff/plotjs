@@ -68,3 +68,20 @@ test('middle-step fallback has finite symmetric midpoint and preserves ordinary 
   assert.ok(Object.is(c[0],a+(b-a)/2));
  }
 });
+
+test('middle-step writes exactly both corners and the real endpoint at a nonzero offset',()=>{
+ // These expected midpoints are representable binary64 values derived
+ // from the endpoint sums; the ordinary subnormal/zero cases retain
+ // the specified historical evaluation order.
+ const cases=[
+  [-M,M,0],[M,-M,0],[-M,M/2,-M/4],[M,-M/2,M/4],
+  [-0,-0,0],[m,2*m,m],[1,1+Number.EPSILON,1],
+  [-8,4,-2],[4,-8,-2]
+ ];
+ for(const [a,b,mid] of cases){
+  const storage=new Float64Array(10).fill(99);
+  const end=writeStep(storage,2,'middle',a,-3,b,7);
+  assert.equal(end,8);
+  assert.deepEqual(storage,Float64Array.of(99,99,mid,-3,mid,7,b,7,99,99));
+ }
+});

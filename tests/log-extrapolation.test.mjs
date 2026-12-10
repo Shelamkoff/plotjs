@@ -98,3 +98,70 @@ test('actual offscreen log geometry and FIFO updates remain identical to fresh s
  const layout=prepareViewportLayout(spec);assert.deepEqual(layout.preview([1,3]),previewChartLayout({...spec,xAxis:{...spec.xAxis,viewport:[1,3]}}));
  chart.destroy();
 });
+
+test('exterior logarithmic projection follows a power-of-two lattice with either physical range direction',()=>{
+ // log2(2**k) = k. Four exponent steps occupy the visible range;
+ // each exterior step continues by exactly one quarter of that span.
+ // The expected coordinates never use log, exp or a PlotJS scale.
+ const tolerance=128*256*Number.EPSILON;
+ let checked=0;
+ for(const base of [-1000,0,1000])for(const range of [[0,128],[128,0],[-64,64],[64,-64]]){
+  const full=[2**(base-2),2**(base+6)],domain=[2**base,2**(base+4)];
+  const {scale,projected}=projection(full,domain,range);
+  for(let k=-2;k<=6;k++){
+   const value=2**(base+k),wanted=range[0]+k*(range[1]-range[0])/4;
+   if(k===0||k===4)assert.equal(projected.map(value),wanted);
+   else close(projected.map(value),wanted,tolerance);
+   if(k<0||k>4)assert.throws(()=>scale.map(value),RangeError);
+   checked++;
+  }
+  for(const k of [-3,7])assert.throws(()=>projected.map(2**(base+k)),
+   {name:'RangeError',message:'Value outside full scale domain'});
+ }
+ assert.equal(checked,108);
+});
+
+test('public logarithmic FIFO line geometry extrapolates both ends and preserves original source ordinals',()=>{
+ const tolerance=128*256*Number.EPSILON;
+ let checked=0;
+ for(const base of [-1000,1000])for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const exponents=[-2,0,2,4,6,1],rows=exponents.map((k,i)=>({x:i+1,y:2**(base+k)}));
+  const ring=new RingBuffer(5,{snapshotStorage});ring.appendMany(rows.slice(0,5));
+  const make=()=>({width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},orientation,hitTesting:true,
+   xAxis:{domain:[0,8],viewport:[0,8]},yAxis:{scale:'log',domain:[2**(base-2),2**(base+6)],viewport:[2**base,2**(base+4)]},
+   series:[{id:'p',kind:'line',data:ring.snapshot(),style:{stroke:'blue',lineWidth:2}}]});
+  const position=i=>orientation==='horizontal'?[32+32*exponents[i],32+16*(i+1)]:[32+16*(i+1),160-32*exponents[i]];
+  function verify(scene,first,last){
+   assert.deepEqual(scene.plot,{x:32,y:32,width:128,height:128});
+   assert.equal(scene.marks.length,1);
+   const mark=scene.marks[0];
+   assert.equal(mark.type,'polyline');assert.equal(mark.color,'blue');assert.equal(mark.lineWidth,2);
+   assert.equal(mark.coordinates.length,(last-first)*2);
+   assert.equal(scene.hitTargets.length,last-first);
+   for(let i=first;i<last;i++){
+    const [x,y]=position(i),index=i-first,target=scene.hitTargets[index];
+    close(mark.coordinates[index*2],x,tolerance);close(mark.coordinates[index*2+1],y,tolerance);
+    assert.deepEqual(target.source,{kind:'cartesian',seriesId:'p',pointIndex:index,point:rows[i]});
+    assert.equal(target.geometry.kind,'point');close(target.geometry.x,x,tolerance);close(target.geometry.y,y,tolerance);
+   }
+  }
+  let renders=0,updates=0;
+  const chart=createChartEngine(make(),{render(){renders++;},destroy(){}});chart.on('update',()=>updates++);
+  try{
+   const saved=chart.getScene();verify(saved,0,5);
+   const oldHit=chart.hitTest(...position(2),tolerance);
+   assert.deepEqual(oldHit?.source,{kind:'cartesian',seriesId:'p',pointIndex:2,point:rows[2]});
+   ring.append(rows[5]);chart.update(make());
+   const current=chart.getScene();verify(current,1,6);verify(saved,0,5);
+   assert.equal(chart.getHitTargetCount(),5);
+   for(const i of [2,5]){
+    const hit=chart.hitTest(...position(i),tolerance);
+    assert.deepEqual(hit?.source,{kind:'cartesian',seriesId:'p',pointIndex:i-1,point:rows[i]});
+    assert.ok(hit.distance<=tolerance);
+   }
+   for(let i=0;i<5;i++)assert.deepEqual(chart.getHitTargetAt(i),current.hitTargets[i]);
+   assert.deepEqual([renders,updates],[2,1]);checked+=2;
+  }finally{chart.destroy();}
+ }
+ assert.equal(checked,16);
+});
