@@ -8,6 +8,11 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"lttb-segmented-centroid-omit-last","path":"src/sampling.ts","before":"visitSegmentedRows(data,start,end,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);});","after":"visitSegmentedRows(data,start,end-1,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);});","tests":["lttb-segment-witness.test.mjs"]},
+  {"id":"lttb-segmented-candidate-omit-last","path":"src/sampling.ts","before":"visitSegmentedRows(data,from,to,(i,rawX,rawY)=>{","after":"visitSegmentedRows(data,from,to-1,(i,rawX,rawY)=>{","tests":["lttb-segment-witness.test.mjs"]},
+  {"id":"lttb-stale-selected-y","path":"src/sampling.ts","before":"result[b+1]=chosen;ax=bx;ay=by;","after":"result[b+1]=chosen;ax=bx;ay=ay;","tests":["lttb-segment-witness.test.mjs"]},
+  {"id":"lttb-constant-axis-last-candidate","path":"src/sampling.ts","before":"for(let b=0;b<buckets;b++)result[b+1]=boundary(b);","after":"for(let b=0;b<buckets;b++)result[b+1]=boundary(b+1)-1;","tests":["lttb-segment-witness.test.mjs"]},
+  {"id":"sampling-round-bucket-boundaries-up","path":"src/sampling.ts","before":"(product-product%count)/count","after":"Math.ceil(product/count)","tests":["lttb-segment-witness.test.mjs"]},
   {"id":"grouped-slot-ignore-gap","path":"src/bar-layout.ts","before":"const next = span + gap;","after":"const next = span + gap*0;","tests":["grouped-projection-witness.test.mjs"]},
   {"id":"grouped-slot-center-incorrectly","path":"src/bar-layout.ts","before":"for (const slot of slots) slot.offset -= half;","after":"for (const slot of slots) slot.offset -= half+slot.width/2;","tests":["grouped-projection-witness.test.mjs"]},
   {"id":"grouped-columns-ignore-baseline-extent","path":"src/bar-layout.ts","before":"const min=Math.min(base,lo),max=Math.max(base,hi),bounds=extents.get(axis);","after":"const min=lo,max=hi,bounds=extents.get(axis);","tests":["grouped-projection-witness.test.mjs"]},

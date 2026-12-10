@@ -119,6 +119,7 @@
   "bubble-radius-reorder-product bubble-radius-divide-before-root bubble-visibility-cache-ignore-radius bubble-visibility-admit-mixed-block bubble-summary-ignore-block-minimum bubble-summary-continue-invalid-prefix",
   "stack-zero-discard-correction stack-prefix-aligned-shift-ordinal stack-prefix-replay-negative-omission stack-prefix-selective-repeat-restore stack-prefix-descending-search",
   "grouped-slot-ignore-gap grouped-slot-center-incorrectly grouped-columns-ignore-baseline-extent grouped-columns-ignore-baseline-value grouped-accept-lost-gap grouped-accept-lost-width",
+  "lttb-segmented-centroid-omit-last lttb-segmented-candidate-omit-last lttb-stale-selected-y lttb-constant-axis-last-candidate sampling-round-bucket-boundaries-up",
   "public-log-inverse-lower-overflow public-log-inverse-upper-overflow",
   "public-stack-axis-slots public-stack-cache-axis public-stack-tail-gap-ordinal",
   "public-label-collision-ordinal public-label-wrong-magnitude",
