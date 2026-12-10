@@ -218,3 +218,44 @@ test('ordinary SVG sectors remain in chart coordinates and local fallback is iso
   for(const path of all(svg,'path'))assert.equal(path.attrs.has('transform'),false);
  }finally{chart.destroy();}
 });
+
+test('SVG serializes independent literal geometry, rotated accessible labels and hidden tick grids without markup interpretation',()=>{
+ const svg=fixture(),base=buildScene({width:192,height:192,series:[],insets:{left:32,right:32,top:32,bottom:32},
+  xAxis:{domain:[0,16],ticks:3,format:v=>'X'+v},yAxis:{domain:[0,16],ticks:3,format:v=>'Y'+v}});
+ const xTicks=[
+  {...base.xTicks[0],label:'X0 <literal>',displayLabel:'X…',labelPlacement:{x:32,y:174,rotation:-90}},
+  {...base.xTicks[1],labelVisible:false},
+  base.xTicks[2]
+ ];
+ const marks=[
+  {type:'polygon',color:'red',coordinates:Float64Array.of(40,144,40,120,56,112,56,144)},
+  {type:'polyline',color:'blue',lineWidth:3,coordinates:Float64Array.of(40,120,56,112)},
+  {type:'dots',color:'green',radius:2,coordinates:Float64Array.of(80,80)},
+  {type:'circles',color:'purple',coordinates:Float64Array.of(96,96,3,120,88,4)},
+  {type:'rects',color:'orange',coordinates:Float64Array.of(100,110,6,8)}
+ ];
+ renderSvg(svg,{...base,xTicks,marks});
+ const byRole=role=>all(svg,'g').concat(all(svg,'path'),all(svg,'svg')).find(n=>n.attrs.get('data-plotjs-role')===role);
+ const plot=byRole('plot');
+ assert.deepEqual(Object.fromEntries(plot.attrs),{x:'32',y:'32',width:'128',height:'128',viewBox:'32 32 128 128',overflow:'hidden','data-plotjs-role':'plot'});
+ assert.deepEqual(plot.children.map(n=>n.tag),['path','path','path','path','rect']);
+ assert.deepEqual(plot.children.slice(0,4).map(n=>n.attrs.get('d')),[
+  'M40 144L40 120L56 112L56 144Z',
+  'M40 120L56 112',
+  'M78 80A2 2 0 1 1 82 80A2 2 0 1 1 78 80Z',
+  'M93 96A3 3 0 1 1 99 96A3 3 0 1 1 93 96ZM116 88A4 4 0 1 1 124 88A4 4 0 1 1 116 88Z'
+ ]);
+ assert.deepEqual(Object.fromEntries(plot.children[4].attrs),{x:'100',y:'110',width:'6',height:'8',fill:'currentColor'});
+ assert.equal(plot.children[1].attrs.get('stroke-width'),'3');
+ assert.equal(plot.children[1].attrs.get('stroke'),'currentColor');
+ assert.equal(plot.children[1].attrs.get('fill'),'none');
+ assert.deepEqual(plot.children.map(n=>n.style.color),['red','blue','green','purple','orange']);
+ assert.equal(byRole('grid').attrs.get('d'),'M32 32L32 160M96 32L96 160M160 32L160 160M32 160L160 160M32 96L160 96M32 32L160 32');
+ assert.equal(byRole('frame').attrs.get('d'),'M32 32L32 160M32 160L160 160');
+ const labels=all(svg,'text');
+ assert.deepEqual(labels.map(n=>n.textContent),['X…','X16','Y0','Y8','Y16']);
+ assert.deepEqual(Object.fromEntries(labels[0].attrs),{x:'32',y:'174','text-anchor':'middle','dominant-baseline':'central',transform:'rotate(-90 32 174)','aria-label':'X0 <literal>'});
+ assert.deepEqual(Object.fromEntries(labels[1].attrs),{x:'160',y:'166','text-anchor':'middle','dominant-baseline':'hanging'});
+ assert.deepEqual(Object.fromEntries(labels[2].attrs),{x:'26',y:'160','text-anchor':'end','dominant-baseline':'central'});
+ assert.equal(labels[1].attrs.has('aria-label'),false);
+});

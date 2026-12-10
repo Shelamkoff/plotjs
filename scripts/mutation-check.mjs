@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"axis-insets-ignore-secondary-offset","path":"src/axis-label-layout.ts","before":"const outward=offset+gap+(horizontal?height:width);","after":"const outward=gap+(horizontal?height:width);","tests":["auto-insets.test.mjs"]},
+  {"id":"axis-rotation-ignore-outward-sign","path":"src/axis-label-layout.ts","before":"const center=position+outward*(gap+(horizontal?height:width)/2);","after":"const center=position+(gap+(horizontal?height:width)/2);","tests":["axis-label-rotation.test.mjs"]},
+  {"id":"svg-render-hidden-x-label","path":"src/svg.ts","before":"for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap","after":"for(const tick of scene.xTicks){labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap","tests":["svg.test.mjs"]},
   {"id":"path-admission-exclusive-coordinate-boundary","path":"src/path-transition.ts","before":"mark.coordinates.length>=PATH_REUSE_MIN_COORDINATES","after":"mark.coordinates.length>PATH_REUSE_MIN_COORDINATES","tests":["renderer-path-admission.test.mjs"]},
   {"id":"path-transition-ignore-expired-prefix","path":"src/path-transition.ts","before":"expired+retained!==pathCoreCount(prior)","after":"expired+retained>pathCoreCount(prior)","tests":["renderer-path-admission.test.mjs"]},
   {"id":"stream-grid-reject-exact-membership-budget","path":"src/hit.ts","before":"total+=memberships;\n      if(total>limit)return undefined;","after":"total+=memberships;\n      if(total>=limit)return undefined;","tests":["grid-budget-stream.test.mjs"]},

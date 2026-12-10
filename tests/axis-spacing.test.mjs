@@ -111,3 +111,29 @@ test('measuring new bands is one pass, rejects exhausted plots atomically, and i
  assert.throws(()=>chart.update(config),RangeError);assert.equal(renders.length,3);assert.deepEqual(chart.getScene(),before);
  chart.destroy();
 });
+
+test('automatic secondary bands produce exact independent plot and axis coordinates in either orientation',()=>{
+ // No series means no mark padding. Measured sizes are constant
+ // per axis; each reserved band and physical range can be computed
+ // from the supplied dimensions without using any PlotJS scale.
+ const cases=[
+  {orientation:'vertical',plot:{x:106,y:25,width:568,height:553},positions:[106,674,809,904],
+   sides:['left','right','right','right'],x:[106,390,674],y:[578,301.5,25],logicalX:[106,674],logicalY:[578,25]},
+  {orientation:'horizontal',plot:{x:166,y:148,width:774,height:426},positions:[574,148,83,40],
+   sides:['bottom','top','top','top'],x:[166,553,940],y:[148,361,574],logicalX:[148,574],logicalY:[166,940]}
+ ];
+ for(const wanted of cases){
+  const scene=buildScene({...base,orientation:wanted.orientation,series:[],theme:{axisWidth:2},axisLabelLayout:auto});
+  assert.deepEqual(scene.plot,wanted.plot);
+  assert.deepEqual(scene.valueAxes.map(a=>a.id),['primary','A','B','C']);
+  assert.deepEqual(scene.valueAxes.map(a=>a.position),wanted.positions);
+  assert.deepEqual(scene.valueAxes.map(a=>a.side),wanted.sides);
+  assert.deepEqual(scene.xTicks.map(t=>t.position),wanted.x);
+  assert.deepEqual(scene.yTicks.map(t=>t.position),wanted.y);
+  assert.deepEqual(scene.navigation.x.domain,[0,8]);assert.deepEqual(scene.navigation.x.range,wanted.logicalX);
+  for(const axis of scene.navigation.yAxes){
+   assert.deepEqual(axis.domain,[0,8]);assert.deepEqual(axis.range,wanted.logicalY);
+  }
+  assert.deepEqual(scene.marks,[]);assert.deepEqual(scene.hitTargets,[]);
+ }
+});

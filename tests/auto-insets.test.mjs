@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,buildScene,createChartEngine,createRegistry} from '../dist/index.js';
+import {reserveAxisInsets,secondaryAxisBand} from '../dist/axis-label-layout.js';
 
 const measure=label=>label.startsWith('X')?{width:160,height:40}:label.startsWith('Y')?{width:120,height:24}:{width:150,height:80};
 const base={width:640,height:400,hitTesting:true,
@@ -126,4 +127,35 @@ test('randomized measured insets contain every candidate and match manually spec
   assertContained(scene,measure);
   assert.deepEqual(scene,buildScene({...config,insets:insetOf(scene),axisLabelLayout:{...config.axisLabelLayout,autoInsets:false}}));
  }
+});
+
+test('measured reservations use complete outward extent, half along-axis extent and exclude hidden candidates',()=>{
+ const insets=Object.freeze({left:11,right:23,top:7,bottom:13});
+ const metrics=Object.freeze([
+  Object.freeze({width:80,height:20}),
+  Object.freeze({width:20,height:48}),
+  Object.freeze({width:1000,height:2000,hidden:true})
+ ]);
+ // Independent worked bounds: half width 40, half height 24,
+ // outward width 80+5+9=94, outward height 48+5+9=62.
+ const cases=[
+  ['top',{left:40,right:40,top:62,bottom:13}],
+  ['bottom',{left:40,right:40,top:7,bottom:62}],
+  ['left',{left:94,right:23,top:24,bottom:24}],
+  ['right',{left:11,right:94,top:24,bottom:24}]
+ ];
+ for(const [side,wanted] of cases){
+  assert.deepEqual(reserveAxisInsets(insets,side,9,5,metrics),wanted);
+  for(const absent of [[],[metrics[2]]])assert.equal(reserveAxisInsets(insets,side,9,5,absent),insets);
+ }
+ assert.deepEqual(insets,{left:11,right:23,top:7,bottom:13});
+ assert.deepEqual(metrics,[{width:80,height:20},{width:20,height:48},{width:1000,height:2000,hidden:true}]);
+ assert.equal(secondaryAxisBand(metrics,true,5,2),53);
+ assert.equal(secondaryAxisBand(metrics,false,5,2),85);
+ assert.equal(secondaryAxisBand([metrics[2]],true,5,12),6);
+ assert.equal(secondaryAxisBand([],false,5,12),6);
+ assert.equal(secondaryAxisBand([{width:0,height:0}],true,5,2),5);
+ assert.equal(secondaryAxisBand(metrics,false,5,200),100);
+ assert.throws(()=>reserveAxisInsets(insets,'right',Number.MAX_VALUE,0,[{width:Number.MAX_VALUE,height:1}]),
+  {name:'RangeError',message:'Unrepresentable automatic axis inset'});
 });

@@ -179,5 +179,6 @@
   "native-mapping-use-source-row-as-vertex native-copy-borrowed-coordinate-alias",
   "stream-detach-exclusive-threshold",
   "stream-grid-reject-exact-membership-budget directory-include-equal-expiry-ordinal",
-  "path-admission-exclusive-coordinate-boundary path-transition-ignore-expired-prefix"
+  "path-admission-exclusive-coordinate-boundary path-transition-ignore-expired-prefix",
+  "axis-insets-ignore-secondary-offset axis-rotation-ignore-outward-sign svg-render-hidden-x-label"
 ]

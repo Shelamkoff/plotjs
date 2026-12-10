@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,buildScene,createChartEngine,prepareViewportLayout,previewChartLayout} from '../dist/index.js';
+import {measureAxisLabels,placeRotatedLabels,resolveAxisLabelLayout} from '../dist/axis-label-layout.js';
 
 const size={X:{width:160,height:20},Y:{width:100,height:30},A:{width:90,height:28},B:{width:80,height:22}};
 const measure=label=>size[label[0]];
@@ -112,4 +113,35 @@ test('fixed inset rotation changes only label metadata and not geometry',()=>{
  const plain=buildScene(spec),scene=buildScene({...spec,xAxis:{...spec.xAxis,labelRotation:30},yAxis:{...spec.yAxis,labelRotation:-45}});
  assert.deepEqual(scene.plot,plain.plot);assert.deepEqual(scene.navigation,plain.navigation);assert.deepEqual(scene.marks,plain.marks);assert.deepEqual(scene.hitTargets,plain.hitTargets);
  assert.ok(allTicks(scene).every(t=>t.labelPlacement));
+});
+
+test('rotated label envelopes and centers match independently worked rectangle geometry on all four sides',()=>{
+ const ticks=Object.freeze([Object.freeze({value:0,position:10,label:'A'}),Object.freeze({value:1,position:30,label:'B',labelVisible:false})]);
+ const measured=[],options=resolveAxisLabelLayout({measure(label,font){measured.push([label,font]);return {width:20,height:8};}});
+ for(const angle of [90,-90,30,-30]){
+  const metrics=measureAxisLabels(ticks,'test font',options,angle);
+  const cardinal=Math.abs(angle)===90;
+  const width=cardinal?8:10*Math.sqrt(3)+4,height=cardinal?20:10+4*Math.sqrt(3);
+  assert.equal(metrics.length,2);
+  for(const metric of metrics){close(metric.width,width);close(metric.height,height);}
+  for(const [side,x,y] of [
+   ['bottom',10,106+height/2],['top',10,94-height/2],
+   ['left',94-width/2,10],['right',106+width/2,10]
+  ]){
+   const placed=placeRotatedLabels(ticks,metrics,angle,side,100,6);
+   for(const [index,tick] of placed.entries()){
+    const horizontal=side==='bottom'||side==='top';
+    const expectedX=x+(horizontal?20*index:0),expectedY=y+(horizontal?0:20*index);
+    const {labelPlacement,...original}=tick;
+    assert.deepEqual(original,ticks[index]);close(labelPlacement.x,expectedX);close(labelPlacement.y,expectedY);
+    assert.equal(labelPlacement.rotation,angle);
+    if(cardinal)assert.deepEqual(labelPlacement,{x:expectedX,y:expectedY,rotation:angle});
+    assert.ok(Object.isFrozen(tick)&&Object.isFrozen(labelPlacement));
+   }
+   assert.ok(Object.isFrozen(placed));
+  }
+ }
+ assert.deepEqual(measured,Array.from({length:4},()=>[['A','test font'],['B','test font']]).flat());
+ assert.equal(placeRotatedLabels(ticks,[],0,'bottom',100,6),ticks);
+ assert.equal('labelPlacement' in ticks[0],false);
 });
