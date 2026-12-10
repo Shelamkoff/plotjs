@@ -27,6 +27,7 @@ on:
       - 'tests/hit-partition-boundary-witness.test.mjs'
       - 'tests/grid-ordinal-boundary-witness.test.mjs'
       - 'tests/grid-overlap-scan.test.mjs'
+      - 'tests/grid-query-window.test.mjs'
       - 'tests/dense-refinement-witness.test.mjs'
       - 'tests/radial-search-contract-witness.test.mjs'
       - 'tests/bubble-normalization-witness.test.mjs'
@@ -175,6 +176,10 @@ jobs:
           - 'overlap-scan-lazy-stamp overlap-scan-clipping'
           - 'overlap-zero-latest-packed overlap-zero-latest-stream overlap-zero-packed'
           - 'overlap-zero-stream overlap-probe-reuse-packed overlap-probe-reuse-stream'
+          - 'grid-window-rounding grid-window-gap-amplification'
+          - 'grid-incumbent-window-ordinary grid-incumbent-window-stream grid-incumbent-padding-ordinary grid-incumbent-padding-stream'
+          - 'grid-single-cell-stamp grid-ordinary-multicell grid-packed-multicell'
+          - 'stream-single-cell-seen stream-tail-multicell stream-boundary-multicell'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
