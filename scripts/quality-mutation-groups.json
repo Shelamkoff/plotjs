@@ -187,5 +187,6 @@
   "scalar-bubble-compact-source-ordinal segmented-visible-range-drop-last",
   "bubble-summary-reuse-expired-block-prefix composed-summary-skip-reversal-uniqueness",
   "middle-step-first-corner-value log-exterior-upper-span-direction",
-  "segmented-bubble-expiry-without-hits scale-affine-ignore-terminal-origin"
+  "segmented-bubble-expiry-without-hits scale-affine-ignore-terminal-origin",
+  "source-duplicate-empty-series inspection-disabled-invalid-ordinal-precedence"
 ]

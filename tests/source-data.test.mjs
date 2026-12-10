@@ -109,3 +109,77 @@ test('CSV rejects malformed source metadata before emitting any header',()=>{
   assert.throws(()=>sourceCsv({coordinateSystem:'radial',length,at(){}}),RangeError);
  }
 });
+
+test('complete source publication retains literal records across empty-series boundaries and FIFO clear',()=>{
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const ring=new RingBuffer(3,{snapshotStorage});
+  ring.appendMany([{x:99,y:99},{x:4,y:5,size:2},{x:8,y:null,size:-1},{x:12,y:-0,size:0}]);
+  const rows=[{x:-0,y:null},{x:2,y:-0,size:0}];
+  const columns=new ColumnarData({x:Float64Array.of(16),y:Float64Array.of(7)});
+  const empty=id=>({id,kind:'line',data:[]});
+  const a={id:'a',label:'A',kind:'line',data:rows},b={id:'b',label:'B',kind:'line',data:ring.snapshot()},
+   c={id:'c',kind:'line',data:columns};
+  const spec={series:[empty('start'),a,empty('gap1'),empty('gap2'),b,empty('gap3'),c,empty('end')],hiddenIds:['b','gap2']};
+  const published=createSourceData(spec);
+  // Literal values are not aliases of the supplied mutable rows.
+  const expected=[
+   {kind:'cartesian',id:'a',label:'A',visible:true,index:0,point:{x:-0,y:null}},
+   {kind:'cartesian',id:'a',label:'A',visible:true,index:1,point:{x:2,y:-0,size:0}},
+   {kind:'cartesian',id:'b',label:'B',visible:false,index:0,point:{x:4,y:5,size:2}},
+   {kind:'cartesian',id:'b',label:'B',visible:false,index:1,point:{x:8,y:null,size:-1}},
+   {kind:'cartesian',id:'b',label:'B',visible:false,index:2,point:{x:12,y:-0,size:0}},
+   {kind:'cartesian',id:'c',label:'c',visible:true,index:0,point:{x:16,y:7}}
+  ];
+  const header='series_id,series_label,visible,source_index,x,y,size\r\n';
+  const csv=[
+   '"a","A",true,0,-0,,\r\n','"a","A",true,1,2,-0,0\r\n',
+   '"b","B",false,0,4,5,2\r\n','"b","B",false,1,8,,-1\r\n',
+   '"b","B",false,2,12,-0,0\r\n','"c","c",true,0,16,7,\r\n'
+  ];
+  function verify(){
+   assert.equal(published.length,6);assert.ok(Object.isFrozen(published));
+   // Nonmonotone repeated access crosses every populated boundary.
+   for(const i of [5,2,0,4,1,3,2,5,-0]){
+    const record=published.at(i);
+    assert.deepEqual(record,expected[i]);
+    assert.ok(Object.isFrozen(record)&&Object.isFrozen(record.point));
+   }
+   for(const i of [-1,6,7,0.5,NaN,Infinity,-Infinity,'1',null])assert.equal(published.at(i),undefined);
+   for(const chunk of [1,2,3,4,4096]){
+    const wanted=[header];
+    for(let i=0;i<csv.length;i+=chunk)wanted.push(csv.slice(i,i+chunk).join(''));
+    assert.deepEqual([...sourceCsv(published,{rowsPerChunk:chunk})],wanted);
+   }
+  }
+  verify();
+  const iterator=sourceCsv(published,{rowsPerChunk:3});assert.deepEqual(iterator.next(),{value:header,done:false});
+  // Mutate every application-owned layer and publish a new source.
+  rows[0].x=100;rows[1].size=9;rows.reverse();rows.push({x:20,y:6});
+  a.label='new A';b.label='new B';ring.clear();ring.append({x:30,y:8});b.data=ring.snapshot();
+  spec.series=[c,b,a];spec.hiddenIds=['a'];
+  const current=createSourceData(spec);
+  assert.deepEqual(Array.from({length:current.length},(_,i)=>current.at(i)),[
+   {kind:'cartesian',id:'c',label:'c',visible:true,index:0,point:{x:16,y:7}},
+   {kind:'cartesian',id:'b',label:'new B',visible:true,index:0,point:{x:30,y:8}},
+   {kind:'cartesian',id:'a',label:'new A',visible:false,index:0,point:{x:2,y:-0,size:9}},
+   {kind:'cartesian',id:'a',label:'new A',visible:false,index:1,point:{x:100,y:null}},
+   {kind:'cartesian',id:'a',label:'new A',visible:false,index:2,point:{x:20,y:6}}
+  ]);
+  assert.equal(current.length,5);assert.equal(current.at(5),undefined);
+  assert.deepEqual([...iterator],[csv.slice(0,3).join(''),csv.slice(3).join('')]);
+  verify();
+ }
+});
+
+test('source uniqueness and hidden-item validation apply even to zero-length series',()=>{
+ const empty=id=>({id,kind:'line',data:[]});
+ const populated={id:'a',kind:'line',data:[{x:1,y:null}]};
+ for(const series of [[populated,empty('a')],[empty('a'),empty('a')],[empty('a'),populated]]){
+  assert.throws(()=>createSourceData({series}),{name:'TypeError',message:'Duplicate series ID: a'});
+ }
+ assert.throws(()=>createSourceData({series:[empty('a')],hiddenIds:['a','a']}),{name:'TypeError',message:'Duplicate hidden item: a'});
+ assert.throws(()=>createSourceData({series:[empty('a')],hiddenIds:['b']}),{name:'RangeError',message:'Unknown hidden item: b'});
+ const data=createSourceData({series:[empty('a'),empty('b')],hiddenIds:['a','b']});
+ assert.equal(data.length,0);assert.equal(data.at(0),undefined);
+ assert.deepEqual([...sourceCsv(data)],['series_id,series_label,visible,source_index,x,y,size\r\n']);
+});

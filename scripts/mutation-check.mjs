@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"source-duplicate-empty-series","path":"src/source-data.ts","before":"if(ids.has(id))throw new TypeError('Duplicate series ID: '+id);","after":"if(ids.has(id)&&series.data.length>0)throw new TypeError('Duplicate series ID: '+id);","tests":["source-data.test.mjs"]},
+  {"id":"inspection-disabled-invalid-ordinal-precedence","path":"src/engine.ts","before":"if(!frame!.hitTesting)throw new Error('Hit testing is disabled');\n      if(!Number.isSafeInteger(i)||i<0)return undefined;","after":"if(!Number.isSafeInteger(i)||i<0)return undefined;\n      if(!frame!.hitTesting)throw new Error('Hit testing is disabled');","tests":["datum-inspection.test.mjs"]},
   {"id":"segmented-bubble-expiry-without-hits","path":"src/stream-geometry.ts","before":"if(segmented)visitDisks(source,0,overlap.offset,()=>{removed++;});","after":"if(segmented)visitDisks(source,0,overlap.offset,()=>{removed+=0;});","tests":["segmented-bubble-extension.test.mjs"]},
   {"id":"scale-affine-ignore-terminal-origin","path":"src/scales.ts","before":"return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?1:0;","after":"return Math.abs(d)<Math.abs(c)*CANCELLATION_RATIO?0:0;","tests":["scale-fast-path-parity.test.mjs"]},
   {"id":"middle-step-first-corner-value","path":"src/series.ts","before":"coordinates[out++]=mid;coordinates[out++]=y0;","after":"coordinates[out++]=mid;coordinates[out++]=y;","tests":["affine-fallback.test.mjs"]},
