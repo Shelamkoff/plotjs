@@ -127,8 +127,9 @@ test('scalar option snapshots invalidate in-place mutations; signed-zero changes
 
 test('radius and picking changes invalidate committed geometry while current paint order and detached indexes stay exact',()=>{
  const rows=[{x:4,y:4},{x:12,y:12}],data=columns([4,12],[4,12]);
- const a=line('a',data,{kind:'scatter',style:{radius:2,fill:'red'}}),
-  b=line('b',data,{kind:'scatter',style:{radius:4,fill:'blue'}});
+ // Pin both resolved colors so reordering alone cannot change the cache key.
+ const a=line('a',data,{kind:'scatter',style:{radius:2,fill:'red',stroke:'red'}}),
+  b=line('b',data,{kind:'scatter',style:{radius:4,fill:'blue',stroke:'blue'}});
  for(const orientation of ['vertical','horizontal']){
   // Fixed 128px plot, both axes explicitly [0,16]. Changing radius
   // cannot affect these projections, so a stale cache is observable.
