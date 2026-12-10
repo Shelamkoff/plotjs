@@ -30,6 +30,9 @@ test('step FIFO projects only new vertices, reuses complete runs and starts reta
   const incremental=countMaps(()=>chart.update(next)),full=countMaps(()=>buildScene(next));
   assert.ok(incremental<full/20,mode+' '+incremental+' vs '+full);
   assert.equal(r.scene.marks[1],old.marks[1]);assert.notEqual(r.scene.marks[0],old.marks[0]);
+  // Four real observations expired, not four synthetic vertices.
+  const stride=mode==='middle'?6:4;
+  assert.deepEqual(r.scene.marks[0].coordinates,buffers[0].slice(4*stride));
   for(let i=0;i<buffers.length;i++)assert.deepEqual(old.marks[i].coordinates,buffers[i]);
   equivalent(chart,next);assert.deepEqual(old,buildScene(initial));chart.destroy();
  }
@@ -123,5 +126,73 @@ test('seeded step FIFO geometry and hits match fresh scenes across mode changes,
    chart.update(cfg);equivalent(chart,cfg);if(random()<.1)saved=ring.snapshot();
   }
   chart.destroy();
+ }
+});
+
+test('Step Line FIFO preserves exact independently expanded paths and excludes synthetic corners in every mode',()=>{
+ const n=2051,insets={left:64,right:64,top:64,bottom:64},radius=1/32;
+ const all=Array.from({length:n+1061},(_,id)=>({x:id,y:[2,4,5].includes(id%11)?null:1+id%7,size:id}));
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal'])for(const mode of ['before','after','middle']){
+  const horizontal=orientation==='horizontal';
+  const cfg=(data,step)=>({width:1152,height:1152,insets,orientation,hitTesting:true,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:[{id:'a',kind:'step-line',data,step,style:{radius,fill:'red',stroke:'blue',lineWidth:1}}]});
+  const physical=(c,v)=>horizontal?[v,c]:[c,v],value=y=>horizontal?576+16*y:576-16*y;
+  function expected(rows,step){
+   const marks=[],hits=[],corners=[];let run=[];
+   function flush(){
+    if(!run.length)return;
+    const vertices=run.map(({point})=>[64+point.x/8,value(point.y)]);
+    const path=[physical(...vertices[0])];
+    for(let i=1;i<vertices.length;i++){
+     const [c0,v0]=vertices[i-1],[c1,v1]=vertices[i];
+     const edges=step==='before'?[[c0,v1]]:step==='after'?[[c1,v0]]:[[(c0+c1)/2,v0],[(c0+c1)/2,v1]];
+     for(const edge of edges){const p=physical(...edge);path.push(p);corners.push(p);}
+     path.push(physical(c1,v1));
+    }
+    marks.push(run.length===1?{type:'dots',color:'red',radius,coordinates:Float64Array.from(path.flat())}:
+     {type:'polyline',color:'blue',lineWidth:1,coordinates:Float64Array.from(path.flat())});
+    for(const [i,{point,pointIndex}] of run.entries()){
+     const [x,y]=physical(...vertices[i]);
+     hits.push({source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry:run.length===1?{kind:'circle',x,y,radius}:{kind:'point',x,y}});
+    }
+    run=[];
+   }
+   for(const [pointIndex,point] of rows.entries()){
+    if(point.y===null)flush();else run.push({point,pointIndex});
+   }
+   flush();return {marks,hits,corners};
+  }
+  function verify(scene,index,rows,step){
+   const wanted=expected(rows,step);
+   assert.deepEqual(scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(scene.marks,wanted.marks);
+   assert.deepEqual(scene.hitTargets,wanted.hits);
+   for(const hit of [wanted.hits[0],wanted.hits[Math.floor(wanted.hits.length/2)],wanted.hits.at(-1)]){
+    const {x,y}=hit.geometry;assert.deepEqual(index.hitTest(x,y,0),{...hit,distance:0});
+   }
+   // The synthetic vertices have distinct positions from every real
+   // vertex. Source X is unique, consecutive Y values differ and a
+   // singleton disk cannot reach a neighboring category.
+   for(const p of [wanted.corners[0],wanted.corners[Math.floor(wanted.corners.length/2)],wanted.corners.at(-1)]){
+    assert.equal(index.hitTest(...p,0),undefined,'synthetic corner is not pickable');
+   }
+   return wanted;
+  }
+  const ring=new RingBuffer(n,{snapshotStorage});ring.appendMany(all.slice(0,n));
+  let rows=all.slice(0,n),f=fixture(cfg(ring.snapshot(),mode)),index=f.index();
+  verify(f.built.scene,index,rows,mode);
+  for(const end of [n+31,n+1061]){
+   const old=f.built.scene,oldIndex=index,oldRows=rows,start=rows.at(-1).x+1;
+   ring.appendMany(all.slice(start,end));rows=all.slice(end-n,end);
+   f.update(cfg(ring.snapshot(),mode));index=f.index();
+   verify(f.built.scene,index,rows,mode);
+   const historical=verify(old,oldIndex,oldRows,mode),expired=historical.hits[0],{x,y}=expired.geometry;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
+  const old=f.built.scene,oldIndex=index,changed=mode==='before'?'after':'before';
+  f.update(cfg(ring.snapshot(),changed));assert.equal(f.grid,undefined);
+  verify(f.built.scene,f.index(),rows,changed);verify(old,oldIndex,rows,mode);
  }
 });

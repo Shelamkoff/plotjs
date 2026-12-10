@@ -34,6 +34,10 @@ test('area FIFO copies retained contours and reuses untouched polygon/line pairs
   assert.equal(countUint(()=>{incremental=countMaps(()=>chart.update(next));}),0);
   const full=countMaps(()=>buildScene(next));assert.ok(incremental<full/20,incremental+' vs '+full);
   assert.notEqual(r.scene.marks[0],old.marks[0]);assert.notEqual(r.scene.marks[1],old.marks[1]);
+  // The first four source rows expired, with no gaps in this prefix.
+  const contour=buffers[1].slice(8);
+  assert.deepEqual(r.scene.marks[1].coordinates,contour);
+  assert.deepEqual(r.scene.marks[0].coordinates.slice(2,-2),contour);
   assert.equal(r.scene.marks[2],old.marks[2]);assert.equal(r.scene.marks[3],old.marks[3]);
   for(let i=0;i<buffers.length;i++)assert.deepEqual(old.marks[i].coordinates,buffers[i]);
   equivalent(chart,next);assert.deepEqual(old,buildScene(initial));chart.destroy();
@@ -142,5 +146,70 @@ test('seeded area FIFO sequences preserve polygon and hit parity across changing
    chart.update(cfg);equivalent(chart,cfg);if(random()<.1)saved=ring.snapshot();
   }
   chart.destroy();
+ }
+});
+
+test('Area FIFO preserves independent polygon closure, real vertices and baseline invalidation across wrapped snapshots',()=>{
+ const n=2051,insets={left:64,right:64,top:64,bottom:64},radius=1/32;
+ const all=Array.from({length:n+1061},(_,id)=>({x:id,y:[2,4,5].includes(id%11)?null:1+id%7,size:id}));
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const cfg=(data,baseline)=>({width:1152,height:1152,insets,orientation,hitTesting:true,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:[{id:'a',kind:'area',data,baseline,style:{radius,fill:'red',stroke:'blue',lineWidth:1}}]});
+  // Fixed dyadic projection and independent run grouping from source rows.
+  const physical=(c,v)=>horizontal?[v,c]:[c,v],value=y=>horizontal?576+16*y:576-16*y;
+  function expected(rows,baseline){
+   const marks=[],hits=[];let run=[];
+   function flush(){
+    if(!run.length)return;
+    const coords=run.map(({point})=>physical(64+point.x/8,value(point.y)));
+    if(run.length===1)marks.push({type:'dots',color:'red',radius,coordinates:Float64Array.from(coords.flat())});
+    else{
+     const endpoints=[physical(64+run[0].point.x/8,value(baseline)),physical(64+run.at(-1).point.x/8,value(baseline))];
+     marks.push({type:'polygon',color:'red',coordinates:Float64Array.from([endpoints[0],...coords,endpoints[1]].flat())});
+     marks.push({type:'polyline',color:'blue',lineWidth:1,coordinates:Float64Array.from(coords.flat())});
+    }
+    for(const [i,{point,pointIndex}] of run.entries()){
+     const [x,y]=coords[i];
+     hits.push({source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry:run.length===1?{kind:'circle',x,y,radius}:{kind:'point',x,y}});
+    }
+    run=[];
+   }
+   for(const [pointIndex,point] of rows.entries()){
+    if(point.y===null)flush();else run.push({point,pointIndex});
+   }
+   flush();return {marks,hits};
+  }
+  function verify(scene,index,rows,baseline){
+   const wanted=expected(rows,baseline);
+   assert.deepEqual(scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(scene.marks,wanted.marks);
+   assert.deepEqual(scene.hitTargets,wanted.hits);
+   for(const hit of [wanted.hits[0],wanted.hits[Math.floor(wanted.hits.length/2)],wanted.hits.at(-1)]){
+    const {x,y}=hit.geometry;
+    assert.deepEqual(index.hitTest(x,y,0),{...hit,distance:0});
+   }
+   const polygon=wanted.marks.find(mark=>mark.type==='polygon').coordinates;
+   assert.equal(index.hitTest(polygon[0],polygon[1],0),undefined,'baseline closure is not pickable');
+   const missing=rows.find(p=>p.y===null),[x,y]=physical(64+missing.x/8,value(1));
+   assert.equal(index.hitTest(x,y,0),undefined);
+   return wanted;
+  }
+  const ring=new RingBuffer(n,{snapshotStorage});ring.appendMany(all.slice(0,n));
+  let rows=all.slice(0,n),f=fixture(cfg(ring.snapshot(),-8)),index=f.index();
+  verify(f.built.scene,index,rows,-8);
+  for(const end of [n+31,n+1061]){
+   const old=f.built.scene,oldIndex=index,oldRows=rows,start=rows.at(-1).x+1;
+   ring.appendMany(all.slice(start,end));rows=all.slice(end-n,end);
+   f.update(cfg(ring.snapshot(),-8));index=f.index();
+   verify(f.built.scene,index,rows,-8);
+   const historical=verify(old,oldIndex,oldRows,-8),expired=historical.hits[0],{x,y}=expired.geometry;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
+  const old=f.built.scene,oldIndex=index;
+  f.update(cfg(ring.snapshot(),-4));assert.equal(f.grid,undefined);
+  verify(f.built.scene,f.index(),rows,-4);verify(old,oldIndex,rows,-8);
  }
 });

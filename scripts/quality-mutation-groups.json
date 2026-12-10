@@ -166,5 +166,6 @@
   "legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup",
   "packed-grid-terminal-offset packed-grid-membership-ordinal",
   "packed-contour-row-offset packed-contour-rank-prefix",
-  "stream-dense-retained-copy-offset stream-bubble-retained-copy-offset"
+  "stream-dense-retained-copy-offset stream-bubble-retained-copy-offset",
+  "stream-contour-retained-vertex-offset stream-area-wrong-baseline-closure stream-step-wrong-tail-mode"
 ]

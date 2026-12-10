@@ -8,6 +8,9 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stream-contour-retained-vertex-offset","path":"src/stream-geometry.ts","before":"if(prior)coordinates.set(prior.coordinates.subarray(from*stride,from*stride+coordinateLength(retained)));","after":"if(prior)coordinates.set(prior.coordinates.subarray((from+1)*stride,from*stride+coordinateLength(retained)));","tests":["stream-area.test.mjs","stream-step.test.mjs"]},
+  {"id":"stream-area-wrong-baseline-closure","path":"src/stream-geometry.ts","before":"areaPolygon(coordinates,projectedBase,horizontal)","after":"areaPolygon(coordinates,0,horizontal)","tests":["stream-area.test.mjs"]},
+  {"id":"stream-step-wrong-tail-mode","path":"src/stream-geometry.ts","before":"out=writeStep(coordinates,out,mode,x0,y0,x,y);","after":"out=writeStep(coordinates,out,mode==='before'?'after':mode==='after'?'before':mode,x0,y0,x,y);","tests":["stream-step.test.mjs"]},
   {"id":"stream-dense-retained-copy-offset","path":"src/stream-geometry.ts","before":"coordinates.set(mark.coordinates.subarray(prior.before*stride));","after":"coordinates.set(mark.coordinates.subarray((prior.before+1)*stride));","tests":["stream-bar.test.mjs"]},
   {"id":"stream-bubble-retained-copy-offset","path":"src/stream-geometry.ts","before":"coordinates.set(mark.coordinates.subarray(removed*3));","after":"coordinates.set(mark.coordinates.subarray((removed+1)*3));","tests":["stream-bubble.test.mjs"]},
   {"id":"packed-grid-terminal-offset","path":"src/hit.ts","before":"offsets[counts.length]=start;","after":"offsets[counts.length]=start-1;","tests":["packed-grid.test.mjs"]},
