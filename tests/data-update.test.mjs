@@ -49,9 +49,20 @@ test('bounded append reads only retained old and incoming suffixes',()=>{
  assert.deepEqual(reads,[['incoming',999999]]);
 });
 test('invalid update targets, arrays and rolling bounds fail before any change',()=>{
- for(const value of [null,{},'points',new Float64Array(2)]){assert.throws(()=>replaceSeriesData(base,'a',value));assert.throws(()=>appendSeriesData(base,'a',value));}
- for(const maxPoints of [-1,1.5,NaN,Infinity,2**32,null,'3'])assert.throws(()=>appendSeriesData(base,'a',[],{maxPoints}));
- for(const id of ['','unknown',1]){assert.throws(()=>replaceSeriesData(base,id,[]));assert.throws(()=>appendSeriesData(base,id,[]));}
+ const oldSeries=base.series,oldData=base.series[0].data;
+ const pointError={name:'TypeError',message:'Expected point array'};
+ for(const value of [null,{},'points',new Float64Array(2)]){
+  assert.throws(()=>replaceSeriesData(base,'a',value),pointError);
+  assert.throws(()=>appendSeriesData(base,'a',value),pointError);
+ }
+ for(const maxPoints of [-1,1.5,NaN,Infinity,2**32,null,'3'])
+  assert.throws(()=>appendSeriesData(base,'a',[],{maxPoints}),{name:'RangeError',message:'Invalid maxPoints'});
+ for(const [id,error] of [['',{name:'TypeError',message:'Expected a nonempty string'}],
+  ['unknown',{name:'RangeError',message:'Unknown series: unknown'}],[1,{name:'TypeError',message:'Expected a nonempty string'}]]){
+  assert.throws(()=>replaceSeriesData(base,id,[]),error);
+  assert.throws(()=>appendSeriesData(base,id,[]),error);
+ }
+ assert.equal(base.series,oldSeries);assert.equal(base.series[0].data,oldData);
  const duplicate={...base,series:[...base.series,base.series[0]]};assert.throws(()=>replaceSeriesData(duplicate,'a',[]),/Duplicate/);
 });
 test('updated data follows normal validation and committed frame/index semantics',()=>{

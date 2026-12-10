@@ -65,19 +65,19 @@ test('null is not zero; independent x values and no-data bounds', () => {
   const none=buildScene(spec([])); assert.deepEqual(none.xScale.domain,[0,1]); assert.deepEqual(none.yScale.domain,[0,1]);
 });
 test('invalid data, dimensions, duplicate IDs and unknown types fail', () => {
-  for (const p of [pt(NaN,1),pt(1,Infinity),pt(1,undefined),pt('1',2),null]) assert.throws(()=>buildScene(spec([line([p])])));
-  assert.throws(()=>buildScene(spec([line([]),line([])])));
-  assert.throws(()=>buildScene(spec([line([],{kind:'absent'})])));
-  for(const width of [0,NaN,40,Infinity]) assert.throws(()=>buildScene(spec([],{width})));
+  for (const p of [pt(NaN,1),pt(1,Infinity),pt(1,undefined),pt('1',2),null]) assert.throws(()=>buildScene(spec([line([p])])),{"name":"TypeError","message":"Invalid point in series a"});
+  assert.throws(()=>buildScene(spec([line([]),line([])])),{"name":"Error","message":"Duplicate series ID: a"});
+  assert.throws(()=>buildScene(spec([line([],{kind:'absent'})])),{"name":"Error","message":"Unknown series kind: absent"});
+  for(const width of [0,NaN,40,Infinity]) assert.throws(()=>buildScene(spec([],{width})),{"name":"RangeError","message":"Expected a finite positive number"});
 });
 test('theme precedence, palette wrap, registry isolation and custom builders', () => {
   const r=createRegistry();
   r.register('custom',{build(series,ctx){return [{type:'dots',coordinates:new Float64Array([ctx.x.map(series.data[0].x),ctx.y.map(series.data[0].y)]),color:ctx.style.fill,radius:ctx.style.radius}];}});
   const s=buildScene(spec([line([pt(0,1)],{kind:'custom',style:{fill:'#abc'}}),line([pt(1,2)],{id:'b',kind:'scatter'})],{theme:{palette:['#def']}}),r);
   assert.equal(s.marks[0].color,'#abc');assert.equal(s.marks[1].color,'#def');
-  assert.throws(()=>r.register('line',{build(){return [];}}));
-  assert.throws(()=>buildScene(spec([line([],{kind:'custom'})])));
-  assert.throws(()=>buildScene(spec([],{theme:{palette:[]}})));
+  assert.throws(()=>r.register('line',{build(){return [];}}),{"name":"Error","message":"Duplicate series kind: line"});
+  assert.throws(()=>buildScene(spec([line([],{kind:'custom'})])),{"name":"Error","message":"Unknown series kind: custom"});
+  assert.throws(()=>buildScene(spec([],{theme:{palette:[]}})),{"name":"TypeError","message":"Palette must not be empty"});
 });
 test('colliding default labels preserve every tick value; custom labels remain caller-owned', () => {
   const s=buildScene(spec([line([pt(1e15,0),pt(1e15+1,1)])],{xAxis:{ticks:5}}));

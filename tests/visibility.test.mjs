@@ -24,13 +24,24 @@ test('hidden named axis data and groups excluded; fixed domain stays fixed',()=>
  assert.deepEqual(s.valueAxes[0].scale.domain,[-10,10]);assert.deepEqual(s.valueAxes[1].scale.domain,[-20,10]);assert.equal(s.marks.length,1);
 });
 test('hidden IDs are explicit and unknown or repeated IDs rejected',()=>{
- for(const ids of [['missing'],['a','a'],null,'a',[1],new Array(1)])assert.throws(()=>buildScene({...base,hiddenIds:ids}));
- for(const ids of [['missing'],['a','a'],null])assert.throws(()=>buildRadialScene({...radial,hiddenIds:ids}));
- assert.throws(()=>buildScene({...base,hiddenIds:['b'],series:[base.series[0],{...base.series[1],yAxis:'missing'}]}));
+ const cases=[
+  [['missing'],{name:'RangeError',message:'Unknown hidden item: missing'}],
+  [['a','a'],{name:'TypeError',message:'Duplicate hidden item: a'}],
+  [null,{name:'TypeError',message:'Expected hiddenIds array'}],
+  ['a',{name:'TypeError',message:'Expected hiddenIds array'}],
+  [[1],{name:'TypeError',message:'Expected a nonempty string'}],
+  [new Array(1),{name:'TypeError',message:'Expected a nonempty string'}]
+ ];
+ for(const [hiddenIds,error] of cases){
+  assert.throws(()=>buildScene({...base,hiddenIds}),error);
+  assert.throws(()=>buildRadialScene({...radial,hiddenIds}),error);
+ }
+ assert.throws(()=>buildScene({...base,hiddenIds:['b'],series:[base.series[0],{...base.series[1],yAxis:'missing'}]}),
+  {name:'TypeError',message:'Unknown value axis: missing'});
 });
 test('visibility helper is controlled, structurally shared and idempotent',()=>{
  const next=setItemVisibility(base,'b',false);assert.equal(next.series,base.series);assert.deepEqual(next.hiddenIds,['b']);assert.equal(base.hiddenIds,undefined);assert.equal(setItemVisibility(next,'b',false),next);
- assert.deepEqual(setItemVisibility(next,'b',true).hiddenIds,[]);assert.throws(()=>setItemVisibility(base,'missing',false));assert.throws(()=>setItemVisibility(base,'a',1));
+ assert.deepEqual(setItemVisibility(next,'b',true).hiddenIds,[]);assert.throws(()=>setItemVisibility(base,'missing',false),{name:'RangeError',message:'Unknown item: missing'});assert.throws(()=>setItemVisibility(base,'a',1),{name:'TypeError',message:'Visibility must be boolean'});
  assert.deepEqual(setItemVisibility(radial,'c',false).hiddenIds,['c']);
 });
 test('radial hidden slices retain original values, color and index but not area or picking',()=>{

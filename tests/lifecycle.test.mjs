@@ -5,12 +5,12 @@ const spec={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'line',lab
 const noop={render(){},destroy(){}};
 test('frame is lightweight, cached, immutable and includes resolved legend',()=>{
  const c=createChartEngine(spec,noop);const frame=c.getFrame();assert.equal(c.getFrame(),frame);assert.equal(frame.hitTesting,true);assert.equal(frame.width,400);assert.equal(frame.marks,undefined);assert.deepEqual(frame.legend,[{id:'a',label:'Signal',kind:'line',color:'red',visible:true}]);assert.ok(Object.isFrozen(frame.legend[0]));
- c.update({...spec,width:500});assert.equal(c.getFrame().width,500);assert.equal(frame.width,400);c.destroy();assert.throws(()=>c.getFrame());
+ c.update({...spec,width:500});assert.equal(c.getFrame().width,500);assert.equal(frame.width,400);c.destroy();assert.throws(()=>c.getFrame(),{name:'Error',message:'Chart has been destroyed'});
 });
 test('typed lifecycle subscriptions are independent and observe committed frames',()=>{
  const c=createChartEngine(spec,noop),calls=[];
  const fn=e=>{calls.push(e.frame.width);assert.equal(c.getFrame(),e.frame);assert.throws(()=>c.update(spec),/busy/)};
- const a=c.on('update',fn),b=c.on('update',fn);c.update({...spec,width:500});a();a();c.update({...spec,width:600});assert.deepEqual(calls,[500,500,600]);b();c.destroy();assert.throws(()=>c.on('update',fn));
+ const a=c.on('update',fn),b=c.on('update',fn);c.update({...spec,width:500});a();a();c.update({...spec,width:600});assert.deepEqual(calls,[500,500,600]);b();c.destroy();assert.throws(()=>c.on('update',fn),{name:'Error',message:'Chart has been destroyed'});
 });
 test('event addition/removal during emission, no event on failed render',()=>{
  let fail=false;const renderError=Error('render failure');

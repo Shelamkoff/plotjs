@@ -26,8 +26,14 @@ test('warm columnar summaries avoid rescanning offscreen rows and match fresh ro
 test('cache retains original signs of zero, missing X rows, extreme bounds and defaults',()=>{
  for(const rows of [[],[{x:-0,y:null},{x:0,y:-0},{x:3,y:4}], [{x:0,y:0},{x:-0,y:-0},{x:2,y:5}], [{x:-3,y:-5},{x:0,y:0},{x:-0,y:-0}], [{x:1,y:null},{x:5,y:null}], [{x:-Number.MAX_VALUE,y:-Number.MIN_VALUE},{x:Number.MAX_VALUE,y:Number.MIN_VALUE}]]){
   const data=columns(rows);for(const axes of [{},{xAxis:{scale:'time'},yAxis:{scale:'time'}}]){
-   if(axes.xAxis&&rows.some(p=>Math.abs(p.x)>8.64e15||p.y!==null&&!Number.isInteger(p.y)))continue;
-   const expected=buildScene(spec(rows,'line',axes));equivalent(buildScene(spec(data,'line',axes)),expected);equivalent(buildScene(spec(data,'line',axes)),expected);
+   if(axes.xAxis&&rows.some(p=>Math.abs(p.x)>8.64e15||p.y!==null&&!Number.isInteger(p.y))){
+    const error={name:'RangeError',message:'Expected integral UTC epoch milliseconds in Date range'};
+    assert.throws(()=>buildScene(spec(rows,'line',axes)),error);
+    assert.throws(()=>buildScene(spec(data,'line',axes)),error);
+    assert.throws(()=>buildScene(spec(data,'line',axes)),error);
+   }else{
+    const expected=buildScene(spec(rows,'line',axes));equivalent(buildScene(spec(data,'line',axes)),expected);equivalent(buildScene(spec(data,'line',axes)),expected);
+   }
   }
  }
 });

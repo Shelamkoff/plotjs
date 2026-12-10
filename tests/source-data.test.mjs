@@ -44,14 +44,16 @@ test('radial source includes hidden and zero values without normalizing original
  config.data[1].value=5;assert.equal(data.at(1).value,2);
 });
 test('source snapshots reject invalid values even in hidden rows; ring snapshots preserve published FIFO history',()=>{
- for(const data of [[{x:NaN,y:1}],[{x:1,y:undefined}],[{x:1,y:1,size:Infinity}],[null],new Array(1)]){
-  assert.throws(()=>createSourceData({series:[{id:'a',kind:'line',data}],hiddenIds:['a']}));
+ const invalidValue={name:'RangeError',message:'Invalid source point'},invalidRow={name:'TypeError',message:'Expected source point record'};
+ for(const [data,error] of [[[{x:NaN,y:1}],invalidValue],[[{x:1,y:undefined}],invalidValue],
+  [[{x:1,y:1,size:Infinity}],invalidValue],[[null],invalidRow],[new Array(1),invalidRow]]){
+  assert.throws(()=>createSourceData({series:[{id:'a',kind:'line',data}],hiddenIds:['a']}),error);
  }
  const ring=new RingBuffer(2);ring.appendMany([{x:0,y:1},{x:1,y:2}]);
  const make=()=>createSourceData({series:[{id:'a',kind:'line',data:ring.snapshot()}]});
  const old=make();ring.append({x:2,y:3});const next=make();
  assert.equal(old.at(0).point.x,0);assert.equal(next.at(0).point.x,1);
- assert.throws(()=>createSourceData({data:[{id:'a',value:-1}]}));
+ assert.throws(()=>createSourceData({data:[{id:'a',value:-1}]}),{name:'RangeError',message:'Invalid radial source value'});
  assert.throws(()=>createSourceData({data:[{id:'a',value:1},{id:'a',value:2}]}),/Duplicate/);
  assert.throws(()=>createSourceData({series:[],hiddenIds:['missing']}),/Unknown/);
  assert.throws(()=>createSourceData({series:[{id:'a',kind:'line',data:[]}],hiddenIds:['a','a']}),/Duplicate/);

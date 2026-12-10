@@ -33,20 +33,20 @@ test('radial ring hole, original value and empty slices',()=>{
  assert.equal(s.hitTargets.length,2);
 });
 test('disabled, invalid queries, detached immutable snapshot and update atomicity',()=>{
- const s=buildScene({...config([]),hitTesting:false});assert.equal(s.hitTargets,undefined);assert.throws(()=>createHitIndex(s));
+ const s=buildScene({...config([]),hitTesting:false});assert.equal(s.hitTargets,undefined);assert.throws(()=>createHitIndex(s),{name:'Error',message:'Hit testing is disabled'});
  const data=[{x:1,y:2}];const spec=config([{id:'s',kind:'scatter',data}]);
  let fail=false,renders=0;const renderFailure=Error('fail');
  const c=createChartEngine(spec,{render(){renders++;if(fail)throw renderFailure;},destroy(){}});
  const scene=c.getScene(),x=scene.xScale.map(1),y=scene.yScale.map(2);
  data[0].y=5;const a=c.hitTest(x,y,0);assert.equal(a.source.point.y,2);assert.ok(Object.isFrozen(a.source.point));
- assert.throws(()=>c.hitTest(NaN,y));assert.throws(()=>c.hitTest(x,y,-1));assert.equal(c.hitTest(-1,-1,1000),undefined);
+ assert.throws(()=>c.hitTest(NaN,y),{name:'RangeError',message:'Invalid hit query'});assert.throws(()=>c.hitTest(x,y,-1),{name:'RangeError',message:'Invalid hit query'});assert.equal(c.hitTest(-1,-1,1000),undefined);
  const frame=c.getFrame();
  fail=true;assert.throws(()=>c.update(spec),error=>error===renderFailure);
  assert.equal(renders,2);assert.equal(c.getFrame(),frame);assert.deepEqual(c.hitTest(x,y,0),a);
  fail=false;c.update(spec);assert.equal(renders,3);
  const updated=c.getScene(),updatedHit=c.hitTest(updated.xScale.map(1),updated.yScale.map(5),0);
  assert.equal(updatedHit.source.point.y,5);
- c.update({...spec,hitTesting:false});assert.throws(()=>c.hitTest(x,y));c.destroy();assert.throws(()=>c.hitTest(x,y));
+ c.update({...spec,hitTesting:false});assert.throws(()=>c.hitTest(x,y),{name:'Error',message:'Hit testing is disabled'});c.destroy();assert.throws(()=>c.hitTest(x,y),{name:'Error',message:'Chart has been destroyed'});
 });
 test('custom series explicit mapping only, synthetic vertices ignored',()=>{
  const registry=createRegistry().register('custom',{build(s,c){return [{type:'polyline',coordinates:new Float64Array([c.x.map(0),c.y.map(0),c.x.map(1),c.y.map(1)]),lineWidth:1,color:'red',pointIndices:new Uint32Array([NO_POINT,1])}]}});
@@ -79,12 +79,13 @@ test('index agrees with independent brute force across mixed visible geometries'
  }
 });
 test('invalid custom mappings and data are rejected; disabled mapping is ignored',()=>{
- for(const pointIndices of [new Uint32Array([10]),new Uint32Array(),[0]]){
+ for(const [pointIndices,error] of [[new Uint32Array([10]),{name:'RangeError',message:'Pick mapping must reference a non-null point'}],
+  [new Uint32Array(),{name:'TypeError',message:'Invalid pointIndices'}],[[0],{name:'TypeError',message:'Invalid pointIndices'}]]){
   const registry=createRegistry().register('custom',{build(){return [{type:'dots',coordinates:new Float64Array([100,100]),radius:2,color:'red',pointIndices}]}});
   const spec=config([{id:'s',kind:'custom',data:[{x:0,y:0}]}]);
-  assert.throws(()=>buildScene(spec,registry));assert.doesNotThrow(()=>buildScene({...spec,hitTesting:false},registry));
+  assert.throws(()=>buildScene(spec,registry),error);assert.doesNotThrow(()=>buildScene({...spec,hitTesting:false},registry));
  }
- assert.throws(()=>buildScene(config([{id:'s',kind:'scatter',data:[{x:0,y:0,size:{a:1}}]}])));
+ assert.throws(()=>buildScene(config([{id:'s',kind:'scatter',data:[{x:0,y:0,size:{a:1}}]}])),{name:'TypeError',message:'Invalid point in series s'});
 });
 test('large targets spill correctly and overlap selects last target',()=>{
  const s=buildScene(config([{id:'s',kind:'scatter',data:Array.from({length:2000},()=>({x:1,y:2})),style:{radius:1000}}]));
