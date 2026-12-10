@@ -165,5 +165,6 @@
   "dom-late-install-rollback-cause dom-late-subscription-cause resize-late-observe-rollback-cause",
   "legend-unpublished-handlers legend-cleanup-stops-first legend-publish-before-cleanup",
   "packed-grid-terminal-offset packed-grid-membership-ordinal",
-  "packed-contour-row-offset packed-contour-rank-prefix"
+  "packed-contour-row-offset packed-contour-rank-prefix",
+  "stream-dense-retained-copy-offset stream-bubble-retained-copy-offset"
 ]

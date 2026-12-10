@@ -17,13 +17,18 @@ function fixture(spec){
 }
 test('bubble FIFO projects only new visible disks, retaining exact radii and rebased mappings',()=>{
  for(const orientation of ['vertical','horizontal'])for(const hitTesting of [false,true]){
-  const n=3000,ring=new RingBuffer(n);ring.appendMany(Array.from({length:n},(_,i)=>row(i)));
+  const n=3000,ring=new RingBuffer(n),rows=Array.from({length:n},(_,i)=>row(i));ring.appendMany(rows);
   const extra={orientation,hitTesting},initial=config(ring.snapshot(),extra),r=recorder(),chart=createChartEngine(initial,r),old=r.scene;
   const buffer=old.marks[0].coordinates.slice();
-  ring.appendMany([row(n),{x:1,y:null,size:-1},{x:2,y:3,size:0},row(n+3)]);
+  const tail=[row(n),{x:1,y:null,size:-1},{x:2,y:3,size:0},row(n+3)];
+  const visible=p=>p.y!==null&&p.size>0,expired=rows.slice(0,tail.length).filter(visible).length;
+  ring.appendMany(tail);
   const next=config(ring.snapshot(),extra);
   const incremental=countMaps(()=>chart.update(next)),full=countMaps(()=>buildScene(next));assert.ok(incremental<full/20,incremental+' vs '+full);
   assert.notEqual(r.scene.marks[0].coordinates,old.marks[0].coordinates);
+  const retained=buffer.slice(expired*3);
+  assert.deepEqual(r.scene.marks[0].coordinates.slice(0,retained.length),retained);
+  assert.equal(r.scene.marks[0].coordinates.length,retained.length+tail.filter(visible).length*3);
   assert.deepEqual(old.marks[0].coordinates,buffer);equivalent(chart,next);assert.deepEqual(old,buildScene(initial));chart.destroy();
  }
 });
@@ -102,5 +107,62 @@ test('seeded bubble FIFO updates preserve full parity through changes in domain,
    chart.update(cfg);equivalent(chart,cfg);if(random()<.1)saved=ring.snapshot();
   }
   chart.destroy();
+ }
+});
+
+test('wrapped Bubble updates preserve exact disk radii, independent source selection and closed query boundaries',()=>{
+ const n=4096,insets={left:64,right:64,top:64,bottom:64};
+ const all=Array.from({length:n+1061},(_,id)=>({x:id,y:id%7===0?null:id%5===0?-0:id%13-6,
+  size:id%7===0?-1:[1,4,0,16,-0][id%5]}));
+ // Perfect-square sizes and power-of-two maximum/radius yield literal
+ // dyadic radii; no production radius or projection helper is reused.
+ const radii={1:1/128,4:1/64,16:1/32};
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const cfg=data=>({width:1152,height:1152,insets,orientation,hitTesting:true,
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:[{id:'a',kind:'bubble',data,sizeDomainMax:16,style:{radius:1/32,fill:'red'}}]});
+  function expected(rows){
+   const hits=[];
+   for(const [pointIndex,point] of rows.entries()){
+    if(point.y===null||point.size===0)continue;
+    const c=64+point.x/8,v=horizontal?576+16*point.y:576-16*point.y;
+    hits.push({source:{kind:'cartesian',seriesId:'a',pointIndex,point},
+     geometry:{kind:'circle',x:horizontal?v:c,y:horizontal?c:v,radius:radii[point.size]}});
+   }
+   return hits;
+  }
+  function verify(scene,index,rows){
+   const hits=expected(rows);
+   assert.deepEqual(scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(scene.hitTargets,hits);
+   assert.deepEqual(scene.marks,[{type:'circles',color:'red',coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.radius]))}]);
+   for(const hit of [hits[0],hits[Math.floor(hits.length/2)],hits.at(-1)]){
+    const {x,y,radius}=hit.geometry;
+    const q=d=>horizontal?[x,y+d]:[x+d,y];
+    assert.deepEqual(index.hitTest(x,y,0),{...hit,distance:0});
+    assert.deepEqual(index.hitTest(...q(radius),0),{...hit,distance:0});
+    assert.equal(index.hitTest(...q(radius+1/64),1/128),undefined);
+    assert.deepEqual(index.hitTest(...q(radius+1/64),1/64),{...hit,distance:1/64});
+   }
+   for(const missing of [rows.find(p=>p.y===null),rows.find(p=>p.y!==null&&p.size===0)]){
+    const c=64+missing.x/8,v=missing.y===null?576:horizontal?576+16*missing.y:576-16*missing.y;
+    assert.equal(index.hitTest(horizontal?v:c,horizontal?c:v,0),undefined);
+   }
+   return hits;
+  }
+  const ring=new RingBuffer(n,{snapshotStorage});
+  ring.appendMany(all.slice(0,n));
+  let rows=all.slice(0,n),f=fixture(cfg(ring.snapshot())),index=f.index();
+  verify(f.built.scene,index,rows);
+  for(const end of [n+31,n+1061]){
+   const old=f.built.scene,oldIndex=index,oldRows=rows,start=rows.at(-1).x+1;
+   ring.appendMany(all.slice(start,end));rows=all.slice(end-n,end);
+   f.update(cfg(ring.snapshot()));index=f.index();
+   verify(f.built.scene,index,rows);
+   const expired=verify(old,oldIndex,oldRows)[0],{x,y}=expired.geometry;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
  }
 });

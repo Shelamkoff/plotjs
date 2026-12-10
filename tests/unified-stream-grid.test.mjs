@@ -17,8 +17,21 @@ function queries(scene){
 function compare(index,scene,qs=queries(scene)){const fresh=createHitIndex(scene);for(const q of qs)assert.deepEqual(index.hitTest(...q),fresh.hitTest(...q));}
 // Independent membership oracle, using the current resolution, not the
 // resolution of a separately constructed public grid.
-function inspect(grid,plot){
+function inspect(grid,plot,rows,kind){
  const n=grid.n,cells=n*n,expected=Array.from({length:cells+1},()=>[]);
+ if(rows){
+  const indices=rows.flatMap((p,i)=>p.y===null||kind==='bubble'&&p.size===0?[]:[i]);
+  assert.equal(grid.targets.length,indices.length);
+  for(const [ordinal,pointIndex] of indices.entries()){
+   assert.equal(grid.targets.rowAt(ordinal),pointIndex);
+   const hit=grid.targets.at(ordinal);
+   assert.deepEqual(hit.source,{kind:'cartesian',seriesId:'a',pointIndex,point:rows[pointIndex]});
+   if(kind==='line'||kind==='step-line'||kind==='area'){
+    const singleton=(pointIndex===0||rows[pointIndex-1].y===null)&&(pointIndex===rows.length-1||rows[pointIndex+1].y===null);
+    assert.equal(hit.geometry.kind,singleton?'circle':'point');
+   }else assert.equal(hit.geometry.kind,'circle');
+  }
+ }
  const cell=(v,start,span)=>Math.min(n-1,Math.max(0,Math.floor(((v-start)/span)*n)));
  for(let i=0;i<grid.targets.length;i++){
   const g=grid.targets.geometryAt(i),r=g.kind==='circle'?g.radius:0;
@@ -31,6 +44,7 @@ function inspect(grid,plot){
   for(let y=t;y<=b;y++)for(let x=l;x<=right;x++)expected[y*n+x].push(grid.base+i);
  }
  assert.equal(grid.bins.length,cells);
+ assert.equal(grid.memberships,expected.reduce((sum,bucket)=>sum+bucket.length,0));
  for(let i=0;i<=cells;i++){
   const bucket=i===cells?grid.spill:grid.bins[i];
   if(bucket){assert.ok(bucket instanceof Uint32Array);assert.equal(bucket.byteOffset,0);assert.equal(bucket.byteLength,bucket.buffer.byteLength);}
@@ -40,15 +54,19 @@ function inspect(grid,plot){
 test('all native streaming kinds use exact independent sorted numeric buckets',()=>{
  for(const kind of ['line','step-line','area','scatter','bubble']){
   const n=5000,ring=new RingBuffer(n),make=i=>kind==='area'?{...row(i),x:i/100}:row(i);
-  ring.appendMany(Array.from({length:n},(_,i)=>make(i)));
+  const rows=Array.from({length:n},(_,i)=>make(i));
+  ring.appendMany(rows);
   const spec=()=>config(ring.snapshot(),kind),f=fixture(spec()),before=f.index(),old=f.grid,previous=f.built.scene;
-  inspect(old,previous.plot);const saved=old.bins.map(b=>b?.slice()),spill=old.spill.slice();
-  ring.appendMany(Array.from({length:5},(_,i)=>make(n+i)));f.update(spec());assert.equal(f.grid,old);
+  inspect(old,previous.plot,rows,kind);const saved=old.bins.map(b=>b?.slice()),spill=old.spill.slice();
+  const tail=Array.from({length:5},(_,i)=>make(n+i));
+  ring.appendMany(tail);f.update(spec());assert.equal(f.grid,old);
   const index=f.index(),grid=f.grid;
   assert.notEqual(grid,old);assert.ok(grid.bins.some((b,i)=>b&&b===old.bins[i]));
   assert.deepEqual(old.bins,saved);assert.deepEqual(old.spill,spill);
   for(let i=0;i<grid.bins.length;i++)if(grid.bins[i]&&old.bins[i]&&grid.bins[i]!==old.bins[i])assert.notEqual(grid.bins[i].buffer,old.bins[i].buffer);
-  inspect(grid,f.built.scene.plot);compare(index,f.built.scene);compare(before,previous);
+  inspect(grid,f.built.scene.plot,rows.slice(5).concat(tail),kind);
+  inspect(old,previous.plot,rows,kind);
+  compare(index,f.built.scene);compare(before,previous);
  }
 });
 test('two singleton transitions preserve exact sorted memberships, including spill and clipped disks',()=>{
@@ -60,7 +78,10 @@ test('two singleton transitions preserve exact sorted memberships, including spi
   assert.equal(grid.base,1);inspect(grid,f.built.scene.plot);
   assert.equal(f.built.scene.hitTargets[0].geometry.kind,'circle');assert.equal(f.built.scene.hitTargets.at(-2).geometry.kind,'point');
   const {x,y}=f.built.scene.hitTargets.at(-1).geometry;
-  assert.equal(index.hitTest(x,y,0).source.pointIndex,n-1);
+  const latest={source:{kind:'cartesian',seriesId:'a',pointIndex:n-1,point:{x:50,y:50,size:n}},geometry:{kind:'point',x,y},distance:0};
+  assert.deepEqual(index.hitTest(x,y,0),latest);
+  assert.deepEqual(before.hitTest(x,y,0),{source:{kind:'cartesian',seriesId:'a',pointIndex:n-1,point:rows[n-1]},geometry:{kind:'circle',x,y,radius},distance:0});
+  inspect(grid,f.built.scene.plot,rows.slice(1).concat({x:50,y:50,size:n}),kind);
   if(radius===1000)assert.equal(grid.spill.length,1);
   compare(index,f.built.scene,[[x,y,0],[x+10,y,6],[x,y+10,100],[x,y,Number.MAX_VALUE]]);compare(before,previous);
   // Repeated evictions with missing gaps and offscreen X, preserve order.

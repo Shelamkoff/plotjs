@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"stream-dense-retained-copy-offset","path":"src/stream-geometry.ts","before":"coordinates.set(mark.coordinates.subarray(prior.before*stride));","after":"coordinates.set(mark.coordinates.subarray((prior.before+1)*stride));","tests":["stream-bar.test.mjs"]},
+  {"id":"stream-bubble-retained-copy-offset","path":"src/stream-geometry.ts","before":"coordinates.set(mark.coordinates.subarray(removed*3));","after":"coordinates.set(mark.coordinates.subarray((removed+1)*3));","tests":["stream-bubble.test.mjs"]},
   {"id":"packed-grid-terminal-offset","path":"src/hit.ts","before":"offsets[counts.length]=start;","after":"offsets[counts.length]=start-1;","tests":["packed-grid.test.mjs"]},
   {"id":"packed-grid-membership-ordinal","path":"src/hit.ts","before":"ids[j]=i;counts[id]=j+1;","after":"ids[j]=Math.max(0,i-1);counts[id]=j+1;","tests":["packed-grid.test.mjs"]},
   {"id":"packed-contour-row-offset","path":"src/hit-storage.ts","before":"return this.#starts[run]!+i-(this.#ends[run-1]??0);","after":"return i;","tests":["packed-fragmented-hits.test.mjs"]},

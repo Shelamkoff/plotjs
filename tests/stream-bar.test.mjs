@@ -78,11 +78,16 @@ test('overlay FIFO projects only new rectangles and retains exact physical suffi
   const extra={orientation,hitTesting},initial=config(ring.snapshot(),extra),r=recorder();let chart;
   assert.equal(traceUint(()=>{chart=createChartEngine(initial,r);}),0);
   const old=r.scene,coordinates=old.marks[0].coordinates.slice();
-  ring.appendMany([row(n),{x:1,y:null}, {x:2,y:-3,size:-0},row(n+3)]);
+  const tail=[row(n),{x:1,y:null},{x:2,y:-3,size:-0},row(n+3)];
+  const expired=rows.slice(0,tail.length).filter(p=>p.y!==null).length;
+  ring.appendMany(tail);
   const next=config(ring.snapshot(),extra);let incremental;
   assert.equal(traceUint(()=>{incremental=countMaps(()=>chart.update(next));}),0);
   const full=countMaps(()=>buildScene(next));assert.ok(incremental<full/20,incremental+' vs '+full);
   assert.notEqual(r.scene.marks[0].coordinates,old.marks[0].coordinates);
+  const retained=coordinates.slice(expired*4);
+  assert.deepEqual(r.scene.marks[0].coordinates.slice(0,retained.length),retained);
+  assert.equal(r.scene.marks[0].coordinates.length,retained.length+tail.filter(p=>p.y!==null).length*4);
   assert.deepEqual(old.marks[0].coordinates,coordinates);equivalent(chart,next);assert.deepEqual(old,buildScene(initial));chart.destroy();
  }
 });
@@ -177,5 +182,62 @@ test('seeded overlay Bar FIFO sequences preserve full geometry and exact rectang
    chart.update(cfg);equivalent(chart,cfg);if(rand()<.1)saved=ring.snapshot();
   }
   chart.destroy();
+ }
+});
+
+test('native overlay FIFO bars retain independently calculated rectangles and closed distances through wrapped snapshots',()=>{
+ const n=4096,insets={left:64,right:64,top:64,bottom:64};
+ const row=id=>({x:id,y:id%7===0?null:id%5===0?-0:id%13-6,size:id});
+ const all=Array.from({length:n+1061},(_,i)=>row(i));
+ for(const snapshotStorage of ['contiguous','segmented'])for(const orientation of ['vertical','horizontal']){
+  const horizontal=orientation==='horizontal';
+  const cfg=data=>({width:1152,height:1152,insets,orientation,hitTesting:true,barLayout:'overlay',
+   xAxis:{domain:[0,8192],viewport:[0,8192]},yAxis:{domain:[-32,32],viewport:[-32,32]},
+   series:[{id:'a',kind:'bar',data,baseline:0,style:{barWidth:1/16,fill:'red'}}]});
+  // Fixed binary-fraction projection: category slope 1/8, value slope
+  // +/-16, and baseline at 576. No scale or mark from PlotJS is an oracle.
+  function expected(rows){
+   const hits=[];
+   for(const [pointIndex,point] of rows.entries()){
+    if(point.y===null)continue;
+    const c=64+point.x/8,v=horizontal?576+16*point.y:576-16*point.y;
+    const geometry=horizontal?{kind:'rect',x:Math.min(v,576),y:c-1/32,width:Math.abs(v-576),height:1/16}:
+     {kind:'rect',x:c-1/32,y:Math.min(v,576),width:1/16,height:Math.abs(v-576)};
+    hits.push({source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry});
+   }
+   return hits;
+  }
+  function verify(scene,index,rows){
+   const hits=expected(rows);
+   assert.deepEqual(scene.plot,{x:64,y:64,width:1024,height:1024});
+   assert.deepEqual(scene.hitTargets,hits);
+   assert.deepEqual(scene.marks,[{type:'rects',color:'red',coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))}]);
+   for(const hit of [hits[0],hits[Math.floor(hits.length/2)],hits.at(-1)]){
+    const g=hit.geometry,x=g.x+g.width/2,y=g.y+g.height/2;
+    assert.deepEqual(index.hitTest(x,y,0),{...hit,distance:0});
+    // Move 1/64px beyond the positive category edge. Neighboring
+    // category centers are 1/8px apart, so cannot tie this distance.
+    const q=horizontal?[x,y+3/64]:[x+3/64,y];
+    assert.equal(index.hitTest(...q,1/128),undefined);
+    assert.deepEqual(index.hitTest(...q,1/64),{...hit,distance:1/64});
+   }
+   const missing=rows.find(p=>p.y===null),c=64+missing.x/8;
+   assert.equal(index.hitTest(horizontal?576:c,horizontal?c:576,0),undefined);
+   return hits;
+  }
+  const ring=new RingBuffer(n,{snapshotStorage});
+  ring.appendMany(all.slice(0,n));
+  let rows=all.slice(0,n),f=fixture(cfg(ring.snapshot())),index=f.index();
+  verify(f.built.scene,index,rows);
+  for(const end of [n+31,n+1061]){
+   const old=f.built.scene,oldIndex=index,oldRows=rows,start=rows.at(-1).x+1;
+   ring.appendMany(all.slice(start,end));rows=all.slice(end-n,end);
+   f.update(cfg(ring.snapshot()));index=f.index();
+   verify(f.built.scene,index,rows);
+   const historical=verify(old,oldIndex,oldRows),expired=historical[0],g=expired.geometry;
+   const x=g.x+g.width/2,y=g.y+g.height/2;
+   assert.deepEqual(oldIndex.hitTest(x,y,0),{...expired,distance:0});
+   assert.equal(index.hitTest(x,y,0),undefined);
+  }
  }
 });
