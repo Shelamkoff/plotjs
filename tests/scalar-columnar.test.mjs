@@ -78,13 +78,71 @@ test('composed columnar bars validate duplicates even when missing, and preserve
  }
 });
 test('scalar columnar rebuilds remain transactional on validation or renderer failure',()=>{
- const data=columns(rows),cfg=config(data,'bubble',{});let fail=false;
- const chart=withoutRows(()=>createChartEngine(cfg,{render(){if(fail)throw Error('render failed');},destroy(){}}));
- const before=chart.getScene(),query=[350,200,100],hit=chart.hitTest(...query);
- fail=true;assert.throws(()=>withoutRows(()=>chart.update({...cfg,width:900})),/render failed/);
- assert.deepEqual(chart.getScene(),before);assert.deepEqual(chart.hitTest(...query),hit);
- fail=false;
- const invalid=columns([{x:1,y:1,size:-1}]);assert.throws(()=>withoutRows(()=>chart.update(config(invalid,'bubble'))),/Bubble size/);
- assert.deepEqual(chart.getScene(),before);assert.deepEqual(chart.hitTest(...query),hit);
- withoutRows(()=>chart.update({...cfg,width:900}));assert.deepEqual(chart.getScene(),buildScene(config(rows,'bubble',{}, {width:900})));chart.destroy();
+ const originalRows=[{x:2,y:4,size:4},{x:4,y:null,size:-1},{x:8,y:10,size:16},{x:12,y:-0,size:-0},{x:14,y:14,size:1}];
+ const changedRows=[{x:6,y:2,size:16},{x:7,y:null,size:-1},{x:10,y:12,size:4}];
+ const style={fill:'red',radius:4},sizeDomainMax=16;
+ for(const orientation of ['vertical','horizontal']){
+  const make=(input,dimension)=>config(columns(input),'bubble',{style,sizeDomainMax},{
+   width:dimension,height:dimension,insets:{top:32,right:32,bottom:32,left:32},
+   xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]},orientation});
+  const initial=make(originalRows,192),changed=make(changedRows,320);
+  // Fixed plot size and square-number radii; no production projection,
+  // hit index or scene builder is used to calculate the expected output.
+  const reference=(input,step,selected)=>selected.map(([pointIndex,radius])=>{
+   const point=input[pointIndex],x=32+step*(orientation==='horizontal'?point.y:point.x),
+    y=32+step*(orientation==='horizontal'?point.x:16-point.y);
+   return {source:{kind:'cartesian',seriesId:'a',pointIndex,point},geometry:{kind:'circle',x,y,radius}};
+  });
+  const first=reference(originalRows,8,[[0,2],[2,4],[4,1]]),
+   next=reference(changedRows,16,[[0,4],[2,2]]);
+  let fail=false,attempts=0,updates=0,destroys=0;
+  const renderError=Error('device rejected candidate');
+  const chart=withoutRows(()=>createChartEngine(initial,{render(){attempts++;if(fail)throw renderError;},destroy(){destroys++;}}));
+  chart.on('update',()=>updates++);
+  const assertScene=(scene,targets,dimension)=>{
+   assert.deepEqual(scene.plot,{x:32,y:32,width:dimension-64,height:dimension-64});
+   assert.deepEqual(scene.marks,[{type:'circles',color:'red',coordinates:Float64Array.from(targets.flatMap(({geometry:g})=>[g.x,g.y,g.radius]))}]);
+   assert.deepEqual(scene.hitTargets,targets);
+  };
+  const assertQueries=(index,targets,absent)=>{
+   for(const target of targets){
+    const {x,y,radius}=target.geometry,wanted={...target,distance:0};
+    assert.deepEqual(index.hitTest(x,y,0),wanted);
+    assert.deepEqual(index.hitTest(x+radius,y,0),wanted);
+    assert.equal(index.hitTest(x+radius+1,y,0),undefined);
+   }
+   for(const {geometry:{x,y}} of absent)assert.equal(index.hitTest(x,y,0),undefined);
+  };
+  function verify(targets,dimension,absent){
+   assertScene(chart.getScene(),targets,dimension);
+   assert.equal(chart.getHitTargetCount(),targets.length);
+   for(const [i,target] of targets.entries())assert.deepEqual(chart.getHitTargetAt(i),target);
+   assert.equal(chart.getHitTargetAt(targets.length),undefined);
+   assertQueries(chart,targets,absent);
+  }
+  try{
+   // Warm the actual chart-owned index before getScene materializes hits.
+   const g=first[1].geometry;
+   assert.equal(countRows(()=>assert.deepEqual(chart.hitTest(g.x,g.y,0),{...first[1],distance:0})),1);
+   const frame=chart.getFrame(),before=chart.getScene(),oldIndex=createHitIndex(before);
+   verify(first,192,next);assert.deepEqual([attempts,updates],[1,0]);
+   fail=true;
+   // The row-materialization probe must not stand in for the host error.
+   assert.throws(()=>withoutRows(()=>chart.update(changed)),error=>error===renderError);
+   assert.equal(chart.getFrame(),frame);verify(first,192,next);
+   assert.deepEqual([attempts,updates],[2,0]);
+   fail=false;
+   const invalid=make([{x:1,y:1,size:-1}],320);
+   assert.throws(()=>withoutRows(()=>chart.update(invalid)),{name:'RangeError',message:'Bubble size must be finite and nonnegative'});
+   assert.equal(chart.getFrame(),frame);verify(first,192,next);
+   assert.deepEqual([attempts,updates],[2,0]);
+   withoutRows(()=>chart.update(changed));
+   assert.notEqual(chart.getFrame(),frame);verify(next,320,first);
+   assert.deepEqual([attempts,updates],[3,1]);
+   assertScene(before,first,192);assertQueries(oldIndex,first,next);
+   // Cold/row parity is useful, but only after the literal witness.
+   assert.deepEqual(chart.getScene(),buildScene({...changed,series:[{...changed.series[0],data:changedRows}]}));
+  }finally{chart.destroy();}
+  assert.equal(destroys,1);
+ }
 });

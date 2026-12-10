@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer} from '../dist/index.js';
-import {columnarSummary,countNonNull} from '../dist/data.js';
+import {columnarSummary,countNonNull,countColumnarVisibleRange} from '../dist/data.js';
 import {composedSummary} from '../dist/composed-summary.js';
 
 const columns=rows=>new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
@@ -51,4 +51,41 @@ test('published visible counts survive fragmented growth, partial blocks, wraps,
   ring.append({x:0,y:-0});check(ring.snapshot(),[{x:0,y:-0}]);
   for(const [data,oldRows] of saved)check(data,oldRows);
  }
+});
+
+test('visible range counts are half-open across physical blocks, partial blocks and FIFO wrap',()=>{
+ // Capacity 2051 uses two full 1024-row blocks and a final 3-row block.
+ // After 1023 evictions, logical boundary offsets are 1, 1025, 1028
+ // (wrap) and 2052 (outside the snapshot). Choose literal neighbors.
+ const capacity=2051,shift=1023,selected=[0,1,2,1024,1025,1026,1027,1028,1029,2050];
+ const row=id=>({x:id,y:selected.includes(id-shift)?(id%2?-0:Number.MIN_VALUE):null});
+ const ranges=[[0,0],[0,1],[1,2],[2,3],[0,3],[3,1024],[1023,1024],
+  [1024,1025],[1025,1026],[1026,1028],[1027,1029],[1028,1029],
+  [1029,1030],[1024,1030],[1,2050],[2049,2051],[2050,2051],[2051,2051],[0,2051]];
+ const verify=(data,ids)=>{
+  assert.equal(data.length,capacity);
+  assert.equal(countNonNull(data),ids.length);
+  for(const [a,b] of ranges)assert.equal(countColumnarVisibleRange(data,a,b),ids.filter(i=>a<=i&&i<b).length,
+   'range ['+a+','+b+')');
+  for(const [a,b] of [[-1,1],[0,capacity+1],[2,1],[0.5,2],[0,NaN]])assert.throws(
+   ()=>countColumnarVisibleRange(data,a,b),{name:'RangeError',message:'Invalid visible count interval'});
+ };
+ const rows=Array.from({length:capacity},(_,i)=>row(shift+i));
+ verify(columns(rows),selected);
+ for(const snapshotStorage of ['contiguous','segmented']){
+  const ring=new RingBuffer(capacity,{snapshotStorage});
+  ring.appendMany(Array.from({length:capacity},(_,i)=>row(i)));
+  ring.appendMany(Array.from({length:shift},(_,i)=>row(capacity+i)));
+  const old=ring.snapshot();assert.deepEqual([...old],rows);verify(old,selected);
+  // Remove exactly the first three selected points and add one at
+  // the last logical position. Neither snapshot may alias the other.
+  ring.appendMany([{x:capacity+shift,y:null},{x:capacity+shift+1,y:null},{x:capacity+shift+2,y:0}]);
+  const current=ring.snapshot(),expected=selected.filter(i=>i>=3).map(i=>i-3).concat(capacity-1);
+  verify(current,expected);verify(old,selected);
+  assert.deepEqual([...old],rows);
+ }
+ const mutable=Object.freeze([{x:0,y:null},{x:1,y:0}]);
+ assert.equal(countNonNull(mutable),1);
+ mutable[0].y=-0;assert.equal(countNonNull(mutable),2);
+ mutable[1].y=null;assert.equal(countNonNull(mutable),1);
 });

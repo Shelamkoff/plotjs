@@ -183,5 +183,6 @@
   "axis-insets-ignore-secondary-offset axis-rotation-ignore-outward-sign svg-render-hidden-x-label",
   "viewport-repeat-candidate-preview prepared-layout-stays-busy-after-preview",
   "grouped-columns-ignore-singleton-extent named-axis-default-offset-half",
-  "stream-line-singleton-radius"
+  "stream-line-singleton-radius",
+  "scalar-bubble-compact-source-ordinal segmented-visible-range-drop-last"
 ]
