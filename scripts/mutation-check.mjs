@@ -8,6 +8,13 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"row-mask-rank-include-current-bit","path":"src/row-mask.ts","before":"this.#words[word]!&(0xffffffff>>>(32-bit))","after":"this.#words[word]!&(0xffffffff>>>(31-bit))","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-select-ignore-cursor-offset","path":"src/row-mask.ts","before":"mask=this.#words[word]!&(-1<<(start%32));","after":"mask=this.#words[word]!;","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-shift-sign-extension","path":"src/row-mask.ts","before":"(low>>>shift)|((this.#words[whole+i+1]??0)<<(32-shift))","after":"(low>>shift)|((this.#words[whole+i+1]??0)<<(32-shift))","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-shift-drop-next-word","path":"src/row-mask.ts","before":"(low>>>shift)|((this.#words[whole+i+1]??0)<<(32-shift))","after":"low>>>shift","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-signed-length-limit","path":"src/row-mask.ts","before":"length>0xffffffff","after":"length>0x7fffffff","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-sparse-signed-rank","path":"src/row-mask.ts","before":"if(this.rows[mid]!<row)lo=mid+1;else hi=mid;","after":"if((this.rows[mid]!|0)<row)lo=mid+1;else hi=mid;","tests":["row-mask-boundary-witness.test.mjs"]},
+  {"id":"row-mask-sparse-signed-rebase","path":"src/row-mask.ts","before":"for(let i=first;i<this.count;i++)add(this.rows[i]!-offset);\n      produceTail","after":"for(let i=first;i<this.count;i++)add((this.rows[i]!-offset)|0);\n      produceTail","tests":["row-mask-boundary-witness.test.mjs"]},
   {"id":"lttb-segmented-centroid-omit-last","path":"src/sampling.ts","before":"visitSegmentedRows(data,start,end,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);});","after":"visitSegmentedRows(data,start,end-1,(_i,x,y)=>{cx+=nx(x);cy+=ny(y);});","tests":["lttb-segment-witness.test.mjs"]},
   {"id":"lttb-segmented-candidate-omit-last","path":"src/sampling.ts","before":"visitSegmentedRows(data,from,to,(i,rawX,rawY)=>{","after":"visitSegmentedRows(data,from,to-1,(i,rawX,rawY)=>{","tests":["lttb-segment-witness.test.mjs"]},
   {"id":"lttb-stale-selected-y","path":"src/sampling.ts","before":"result[b+1]=chosen;ax=bx;ay=by;","after":"result[b+1]=chosen;ax=bx;ay=ay;","tests":["lttb-segment-witness.test.mjs"]},
