@@ -75,3 +75,39 @@ test('experimental raster certificate invalidates on external state, failed draw
  assert.deepEqual(probe.stats,final);
  assert.throws(()=>probe.render(scene),/destroyed/);
 });
+
+test('experimental raster probe balances event registrations and context state across document changes and failed draws',()=>{
+ const scene=build(spec).scene;
+ const registrations=new Map(),eventLog=[];
+ function eventTarget(label){
+  const target=new EventTarget();
+  const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);
+  target.addEventListener=(name,fn)=>{eventLog.push(['add',label,name]);let set=registrations.get(label+':'+name);if(!set)registrations.set(label+':'+name,set=new Set());set.add(fn);add(name,fn);};
+  target.removeEventListener=(name,fn)=>{eventLog.push(['remove',label,name]);registrations.get(label+':'+name)?.delete(fn);remove(name,fn);};
+  return target;
+ }
+ const fontsA=eventTarget('fontsA'),fontsB=eventTarget('fontsB');fontsA.status=fontsB.status='loaded';
+ const doc=fonts=>({fonts,defaultView:{getComputedStyle:()=>({color:'black',direction:'ltr'})},documentElement:{lang:'en'}});
+ const stack=[],ctx={fillStyle:'original paint',font:'original font',save(){stack.push([this.fillStyle,this.font]);},restore(){assert.ok(stack.length);[this.fillStyle,this.font]=stack.pop();}};
+ const target=eventTarget('canvas');Object.assign(target,{width:scene.width,height:scene.height,ownerDocument:doc(fontsA),closest(){return null;},getContext(){return ctx;}});
+ const rejection=Error('draw refused');let fail=false,calls=0;
+ const probe=createRasterReuseProbe(target,{revision:()=>1,draw(t,s,ratio){assert.equal(t,target);assert.equal(s,scene);assert.equal(ratio,1);calls++;if(fail)throw rejection;}});
+ function render(){
+  probe.render(scene);assert.equal(stack.length,0);assert.equal(ctx.fillStyle,'original paint');assert.equal(ctx.font,'original font');
+ }
+ try{
+  render();render();assert.equal(calls,1);
+  target.ownerDocument=doc(fontsB);render();render();assert.equal(calls,2);
+  assert.equal([...registrations.entries()].filter(([name])=>name.startsWith('fontsA:')).reduce((n,[,set])=>n+set.size,0),0);
+  assert.equal([...registrations.entries()].filter(([name])=>name.startsWith('fontsB:')).reduce((n,[,set])=>n+set.size,0),3);
+  assert.equal(registrations.get('canvas:contextlost').size,1);assert.equal(registrations.get('canvas:contextrestored').size,1);
+  fontsA.dispatchEvent(new Event('loadingdone'));render();assert.equal(calls,2);
+  fontsB.dispatchEvent(new Event('loadingdone'));render();assert.equal(calls,3);
+  probe.invalidate();fail=true;assert.throws(()=>probe.render(scene),e=>e===rejection);
+  fail=false;render();render();assert.equal(calls,5);
+  assert.equal(probe.stats.draws,4);assert.equal(probe.stats.reuses,4);
+ }finally{probe.destroy();}
+ assert.ok([...registrations.values()].every(set=>set.size===0));
+ const prior=eventLog.length;probe.destroy();assert.equal(eventLog.length,prior);
+ assert.throws(()=>probe.render(scene),{name:'Error',message:'Raster probe destroyed'});
+});

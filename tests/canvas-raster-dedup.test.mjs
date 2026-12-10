@@ -35,3 +35,20 @@ test('experimental dedup abandons over-budget or invalid input without a partial
  }
  assert.throws(()=>selectUniqueDisks(mark('dots',rows),16385),RangeError);
 });
+
+test('experimental disk selection uses first complete tuple at an exact unique-budget boundary',()=>{
+ for(const type of ['dots','circles']){
+  const rows=Array.from({length:64},(_,i)=>[i,1,2]);
+  const input=mark(type,rows.flatMap(row=>[row,row]));
+  assert.deepEqual(selectUniqueDisks(input,64),Uint32Array.from({length:64},(_,i)=>2*i));
+  assert.equal(selectUniqueDisks(input,63),undefined);
+  assert.deepEqual(input.coordinates,mark(type,rows.flatMap(row=>[row,row])).coordinates);
+ }
+ const signed=mark('circles',[[1,2,-0],[1,2,0],[1,2,-0],[1,2,0]]);
+ assert.deepEqual(selectUniqueDisks(signed,2),Uint32Array.of(0,1));
+ assert.equal(selectUniqueDisks(signed,1),undefined);
+ for(const budget of [0,-1,.5,Infinity,16385])assert.throws(()=>selectUniqueDisks(signed,budget),{name:'RangeError',message:'Invalid unique disk budget'});
+ assert.throws(()=>selectUniqueDisks({type:'rects',coordinates:new Float64Array()}),{name:'TypeError',message:'Expected disk mark'});
+ assert.equal(selectUniqueDisks({type:'dots',radius:2,coordinates:Float64Array.of(1,2,3)}),undefined);
+ assert.equal(selectUniqueDisks({type:'circles',coordinates:new Float64Array()}),undefined);
+});

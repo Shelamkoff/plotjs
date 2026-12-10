@@ -42,3 +42,16 @@ test('bounded random dirty regions enclose every intersecting old and new primit
   }
  }
 });
+
+test('experimental dirty-region guard preserves exact scalar and backing-store boundaries',()=>{
+ const before=[dots([[10,10]],1)],after=[rects([[20,30,0,0]])];
+ assert.deepEqual(dirtyRegion(before,after,8192,8192,2,3),{x:14,y:23,width:30,height:71});
+ const repeated=dots(Array.from({length:2048},()=>[10,20]),1);
+ assert.deepEqual(dirtyRegion([], [repeated],100,100,1,1),{x:5,y:15,width:10,height:10});
+ assert.equal(dirtyRegion([repeated],[dots([[10,20]],1)],100,100,1,1),undefined);
+ assert.deepEqual(dirtyRegion([], [rects([[0,0,0,0]])],100,100,1,1),{x:0,y:0,width:4,height:4});
+ assert.equal(dirtyRegion([], [rects([[-5,-5,0,0]])],100,100,1,1),null);
+ for(const [width,height,sx,sy] of [[8193,100,1,1],[100,8193,1,1],[0,100,1,1],[100,1.5,1,1],[100,100,2**-21,1],[100,100,1,2**21]]){
+  assert.equal(dirtyRegion(before,after,width,height,sx,sy),undefined);
+ }
+});
