@@ -60,8 +60,17 @@ test('extension buffers and pick mappings remain defensive even under a native n
  assert.notEqual(old.marks[0].coordinates.buffer,backing);
  assert.deepEqual([...old.marks[0].coordinates],[180,120]);
  assert.deepEqual([...coordinates],[120,180]);
- const before=old.hitTargets[0];coordinates.fill(0);mapping[0]=0;
- assert.equal(before.source.pointIndex,2);assert.equal(old.hitTargets[0].source.pointIndex,2);
+ const wanted={source:{kind:'cartesian',seriesId:'a',pointIndex:2,point:rows[2]},geometry:{kind:'circle',x:180,y:120,radius:2}};
+ const before=old.hitTargets[0],snapshot=chart.getScene();
+ assert.deepEqual(before,wanted);
+ assert.deepEqual(chart.hitTest(180,120,0),{...wanted,distance:0});
+ coordinates.fill(0);mapping[0]=0;
+ assert.deepEqual(old.hitTargets[0],wanted);
+ assert.deepEqual(snapshot.hitTargets,[wanted]);
+ assert.deepEqual(old.marks[0].coordinates,Float64Array.of(180,120));
+ assert.deepEqual(chart.hitTest(180,120,0),{...wanted,distance:0});
+ snapshot.marks[0].coordinates.fill(999);
+ assert.deepEqual(chart.getScene().marks[0].coordinates,Float64Array.of(180,120));
  chart.destroy();
  const native=createRegistry().get('scatter'),custom=new SeriesRegistry();let borrowed;
  custom.register('scatter',{build(s,c){borrowed=native.build(s,c);return borrowed;}});
@@ -117,4 +126,31 @@ test('step culling and fragmented run fallback preserve explicit mapping and val
  assert.throws(()=>createChartEngine(invalid,renderer()),/Unknown step mode/);
  const mark={type:'polyline',coordinates:Float64Array.of(1,2,3,4),color:'red',lineWidth:1};
  assert.throws(()=>lineHits(columns,'a',[{start:2,end:4}],[mark],2),/Invalid native line run/);
+});
+
+test('sparse pick mappings detach offset views, preserve vertex ordinals and retain repeated source rows',()=>{
+ const points=[{x:-0,y:1,size:-0},{x:1,y:null},{x:2,y:3,size:7}];
+ const data=new ColumnarData({x:Float64Array.from(points,p=>p.x),y:Float64Array.from(points,p=>p.y??NaN),size:Float64Array.from(points,p=>p.size??NaN)});
+ const mark={type:'polyline',coordinates:Float64Array.of(10,20,30,40,50,60,70,80,90,100),color:'red',lineWidth:1};
+ const rowIds=[2,0,2],vertices=[[30,40],[70,80],[90,100]];
+ const expected=rowIds.map((pointIndex,i)=>({source:{kind:'cartesian',seriesId:'a',pointIndex,point:points[pointIndex]},
+  geometry:{kind:'point',x:vertices[i][0],y:vertices[i][1]}}));
+ for(const make of [mappedHits,ownedMappedHits]){
+  const backing=Uint32Array.of(17,NO_POINT,2,NO_POINT,0,2,19),mapping=backing.subarray(1,6);
+  const range=make(data,'a',mark,mapping);
+  assert.equal(range.length,3);
+  assert.deepEqual(Array.from({length:3},(_,i)=>range.rowAt(i)),rowIds);
+  assert.deepEqual(Array.from({length:3},(_,i)=>range.geometryAt(i)),expected.map(t=>t.geometry));
+  assert.deepEqual(Array.from({length:3},(_,i)=>range.at(i)),expected);
+  backing.fill(1);
+  structuredClone(backing.buffer,{transfer:[backing.buffer]});
+  assert.equal(backing.byteLength,0);
+  assert.deepEqual(Array.from({length:3},(_,i)=>range.at(i)),expected);
+  for(let i=0;i<range.length;i++){
+   const t=range.at(i);
+   for(const obj of [t,t.source,t.source.point,t.geometry])assert.ok(Object.isFrozen(obj));
+  }
+  assert.throws(()=>make(data,'a',mark,Uint32Array.of(NO_POINT,2,NO_POINT,1,2)),
+   {name:'RangeError',message:'Pick mapping must reference a non-null point'});
+ }
 });

@@ -41,40 +41,54 @@ test('committed cache contains only unchanged entries and compatible FIFO seeds,
  query(nextIndex,next.scene);
 });
 test('engine publishes cache changes after render, never on a rejected candidate, and before observers',()=>{
- const ring=new RingBuffer(1025,{snapshotStorage:'segmented'});ring.appendMany(rows(1025));
- const make=()=>config([series('a',ring.snapshot(),'scatter')]);
- const events=[],native=WeakMap.prototype.set;
- let chart,rendering=false,fail=false,observe=false,rendererHit;
+ const ring=new RingBuffer(1025,{snapshotStorage:'segmented'});
+ ring.appendMany(Array.from({length:1025},(_,size)=>({x:8,y:8,size})));
+ const make=()=>config([series('a',ring.snapshot(),'scatter')],{width:192,height:192,
+  insets:{left:32,right:32,top:32,bottom:32},
+  xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]}});
+ const q=[96,96,0],wanted=size=>({source:{kind:'cartesian',seriesId:'a',pointIndex:1024,point:{x:8,y:8,size}},
+  geometry:{kind:'circle',x:96,y:96,radius:3},distance:0});
+ const events=[],native=WeakMap.prototype.set,rejection=Error('device'),observer=Error('observer');
+ let chart,rendering=false,fail=false,observe=false,rendererHit,eventFrame,renders=0,updates=0;
  WeakMap.prototype.set=function(key,value){
   if(Array.isArray(key)&&value?.plot&&(value.stream||value.seed||value.index))events.push({cache:this,key,value,rendering,observe});
   return native.call(this,key,value);
  };
  try{
   chart=createChartEngine(make(),{render(){
-   rendering=true;
-   try{if(chart)rendererHit=chart.hitTest(300,200,100);if(fail)throw Error('device');}
+   renders++;rendering=true;
+   try{if(chart)rendererHit=chart.hitTest(...q);if(fail)throw rejection;}
    finally{rendering=false;}
   },destroy(){}});
-  const old=chart.hitTest(300,200,100),first=events.at(-1),oldCount=events.length;
-  assert.ok(first?.value.stream);
-  ring.append({x:10,y:15,size:1025});
+  const frame=chart.getFrame(),snapshot=chart.getScene();
+  const old=chart.hitTest(...q),first=events.at(-1),oldCount=events.length;
+  assert.deepEqual(old,wanted(1024));assert.ok(first?.value.stream);
+  ring.append({x:8,y:8,size:1025});
   const candidate=make();
-  fail=true;assert.throws(()=>chart.update(candidate),/device/);
+  fail=true;assert.throws(()=>chart.update(candidate),e=>e===rejection);
   assert.equal(events.length,oldCount,'failed render must not write a candidate cache');
-  assert.deepEqual(chart.hitTest(300,200,100),old);assert.deepEqual(rendererHit,old);
+  assert.equal(chart.getFrame(),frame);assert.deepEqual(chart.getScene(),snapshot);
+  assert.deepEqual(chart.hitTest(...q),wanted(1024));assert.deepEqual(rendererHit,wanted(1024));
+  assert.deepEqual([renders,updates],[2,0]);
   fail=false;
   let committedHit;
-  chart.on('update',()=>{observe=true;try{committedHit=chart.hitTest(300,200,100);throw Error('observer');}finally{observe=false;}});
-  assert.throws(()=>chart.update(candidate),ChartEventError);
+  chart.on('update',event=>{updates++;eventFrame=event.frame;observe=true;try{committedHit=chart.hitTest(...q);throw observer;}finally{observe=false;}});
+  assert.throws(()=>chart.update(candidate),error=>{
+   assert.ok(error instanceof ChartEventError);assert.equal(error.eventType,'update');assert.deepEqual(error.errors,[observer]);assert.equal(error.errors[0],observer);return true;
+  });
   const added=events.slice(oldCount);
   assert.equal(added.length,2,'one carried entry and one new indexed entry');
   assert.equal(added[0].rendering,false);assert.equal(added[0].observe,false);
   assert.equal(added[1].observe,true);assert.equal(added[0].cache,added[1].cache);
   assert.notEqual(added[0].cache,first.cache);
   assert.equal(added[0].cache.has(first.key),false);assert.equal(first.cache.has(added[0].key),false);
-  assert.deepEqual(rendererHit,old);assert.deepEqual(committedHit,chart.hitTest(300,200,100));
-  assert.deepEqual(committedHit,createHitIndex(buildScene(candidate)).hitTest(300,200,100));
-  assert.deepEqual(first.value.index.hitTest(300,200,100),old);
+  assert.deepEqual([renders,updates],[3,1]);assert.equal(eventFrame,chart.getFrame());assert.notEqual(eventFrame,frame);
+  assert.deepEqual(rendererHit,wanted(1024));assert.deepEqual(committedHit,wanted(1025));
+  assert.deepEqual(chart.hitTest(...q),wanted(1025));
+  assert.deepEqual(createHitIndex(buildScene(candidate)).hitTest(...q),wanted(1025));
+  assert.equal(added[1].value.stream.base,1);
+  assert.deepEqual(first.value.index.hitTest(...q),wanted(1024));
+  assert.deepEqual(createHitIndex(snapshot).hitTest(...q),wanted(1024));
  }finally{WeakMap.prototype.set=native;chart?.destroy();}
 });
 test('renderer can warm an unqueried previous frame without losing the reusable grid',()=>{

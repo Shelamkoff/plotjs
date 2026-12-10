@@ -8,6 +8,8 @@ import {runTestEvidence,requirePassingEvidence,mutationOutcome} from './test-run
 // A deliberately small, reproducible set of correctness-critical mutants.
 // This is not a whole-library mutation coverage percentage.
 const mutants=[
+  {"id":"native-mapping-use-source-row-as-vertex","path":"src/hit-storage.ts","before":"rows[j]=index;vertices[j++]=i;","after":"rows[j]=index;vertices[j++]=index;","tests":["native-buffer.test.mjs"]},
+  {"id":"native-copy-borrowed-coordinate-alias","path":"src/series.ts","before":"return sealMark(mark,new Float64Array(source));","after":"return sealMark(mark,source);","tests":["native-buffer.test.mjs"]},
   {"id":"column-summary-ignore-missing-x","path":"src/data.ts","before":"x.add(xv);","after":"if(yv!==null)x.add(xv);","tests":["columnar-cache.test.mjs"]},
   {"id":"column-summary-equal-x-descending","path":"src/data.ts","before":"else if(xv<previous)ascending=false;","after":"else if(xv<=previous)ascending=false;","tests":["columnar-cache.test.mjs"]},
   {"id":"column-summary-run-limit-early","path":"src/data.ts","before":"if(runs.length===runLimit)runs=undefined;","after":"if(runs.length===runLimit-1)runs=undefined;","tests":["columnar-cache.test.mjs"]},

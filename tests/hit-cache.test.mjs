@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildScene,createChartEngine,createRegistry,ColumnarData,createHitIndex} from '../dist/index.js';
 import {buildCachedScene} from '../dist/scene.js';
-import {createCachedHitIndex} from '../dist/hit.js';
+import {createCachedHitIndex,advanceHitGridCache} from '../dist/hit.js';
 
 const data=(n=256,offset=0)=>new ColumnarData({x:Float64Array.from({length:n},(_,i)=>i/(n-1)*10),y:Float64Array.from({length:n},(_,i)=>5+Math.sin(i/15)+offset)});
 const line=(id,source,extra={})=>({id,kind:'line',data:source,style:{stroke:'blue',fill:'blue'},...extra});
@@ -91,4 +91,36 @@ test('noncacheable spans before, between and after reusable groups retain full-g
  same(index,built.scene,[[x,y,0],[x+10,y,10],[x,y+20,50],[0,0,500]]);
  assert.equal(index.hitTest(x,y,0).source.seriesId,'last');
  assert.throws(()=>index.hitTest(x,y,Infinity),/Invalid hit query/);
+});
+
+test('committed partitions preserve independently known positive-distance ties across reordered and hidden ranges',()=>{
+ const registry=createRegistry(),values=new ColumnarData({x:new Float64Array(128).fill(4),y:new Float64Array(128).fill(4)});
+ const a=line('a',values),b=line('b',values),c=line('c',[{x:5.375,y:4}],{kind:'scatter',style:{stroke:'blue',fill:'blue',radius:3}});
+ const cfg=(series,hiddenIds=[])=>config(series,{width:192,height:192,insets:{left:32,right:32,top:32,bottom:32},
+  xAxis:{domain:[0,16],viewport:[0,16]},yAxis:{domain:[0,16],viewport:[0,16]},hiddenIds});
+ // Category centers are exactly 64 and 75 pixels. At x=68
+ // the contour point and radius-three disk both have distance four.
+ const q=[68,128],expected=id=>id==='c'?
+  {source:{kind:'cartesian',seriesId:'c',pointIndex:0,point:{x:5.375,y:4}},geometry:{kind:'circle',x:75,y:128,radius:3},distance:4}:
+  {source:{kind:'cartesian',seriesId:id,pointIndex:127,point:{x:4,y:4}},geometry:{kind:'point',x:64,y:128},distance:4};
+ let built=buildCachedScene(cfg([a,c,b]),registry),cache=new WeakMap(),index=createCachedHitIndex(built,cache);
+ const oldIndex=index,oldCache=cache,oldKeys=[built.geometry.get('a').key,built.geometry.get('b').key],oldEntries=oldKeys.map(key=>cache.get(key));
+ assert.ok(oldEntries.every(entry=>entry?.index));
+ assert.deepEqual(index.hitTest(...q,4),expected('b'));
+ for(const [series,hidden,id] of [[[b,a,c],[],'c'],[[b,c,a],[],'a'],[[a,b,c],['c'],'b'],
+  [[a,b,c],['a','b'],'c'],[[a,b,c],[],'c']]){
+  const next=buildCachedScene(cfg(series,hidden),registry,built);
+  cache=advanceHitGridCache(built,next,cache);built=next;index=createCachedHitIndex(built,cache);
+  assert.deepEqual(built.scene.plot,{x:32,y:32,width:128,height:128});
+  for(const t of [0,3.9999999999999996,4,6,Number.MAX_VALUE]){
+   const wanted=t<4?undefined:expected(id);
+   assert.deepEqual(index.hitTest(...q,t),wanted);
+   assert.deepEqual(createHitIndex(built.scene).hitTest(...q,t),wanted);
+  }
+  assert.deepEqual(oldIndex.hitTest(...q,4),expected('b'));
+ }
+ for(let i=0;i<oldKeys.length;i++){
+  assert.equal(cache.has(oldKeys[i]),false,'discarded keys must not survive the current commit');
+  assert.equal(oldCache.get(oldKeys[i]),oldEntries[i]);
+ }
 });
