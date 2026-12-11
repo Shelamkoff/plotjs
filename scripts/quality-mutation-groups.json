@@ -193,5 +193,7 @@
   "dense-equal-count-stale-mark bubble-explicit-mapping-drawable-ordinal",
   "segmented-run-include-gap-end aligned-stack-omit-last-tail-x",
   "packed-contour-forward-locality-stale exact-edge-cross-product-sign",
-  "stack-stream-ignore-expired-ordinal-base viewport-zoom-ignore-requested-anchor"
+  "stack-stream-ignore-expired-ordinal-base viewport-zoom-ignore-requested-anchor",
+  "lttb-line-fast-path lttb-line-all-rows lttb-line-product-guard lttb-line-coordinate-guard",
+  "lttb-line-segmented-all-rows"
 ]

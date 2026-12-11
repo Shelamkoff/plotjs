@@ -101,6 +101,32 @@ for kind in ["integer","collinear","wide-exponents","constant-x","gaps"]:
         rows.append(row)
     for budget in [3,7,19]:
         add(rows,budget,"wrapped-"+kind)
+# Preserve earlier random fixtures. Independent exact and perturbed
+# dyadic lines, including a late outlier across physical ring wrap.
+cert_rng=random.Random(0x113112)
+for i in range(240):
+    n=cert_rng.randrange(5,65)
+    sx=math.ldexp(1.,-cert_rng.randrange(0,35))
+    sy=math.ldexp(cert_rng.choice([-1.,1.]),-cert_rng.randrange(0,35))
+    ax,ay=cert_rng.randrange(-32,33),cert_rng.randrange(-32,33)
+    rows=[(ax+sx*j,ay+sy*j) for j in range(n)]
+    if i%2==0:
+        j=cert_rng.randrange(1,n-1)
+        x,y=rows[j]
+        rows[j]=(x,math.nextafter(y,math.inf))
+    add(rows,cert_rng.randrange(3,n),"certificate-grid")
+K=2.**27
+add([(0.,0.),(0.,0.),(K,K-1),(K+1,K)],3,"certificate-cancellation")
+add([(0.,0.),(0.,0.),(1.5,1.),(6755399441055746.,4503599627370497.)],3,"certificate-cancellation")
+add([(-2.,-2.),(-2.,-2.),(m,0.),(2.,2.)],3,"certificate-off-lattice")
+for perturb in [False,True]:
+    n=2051
+    rows=[(i-1024,.125*i+.5) for i in range(n)]
+    if perturb:
+        x,y=rows[-2]
+        rows[-2]=(x,y+2.**-30)
+    for budget in [3,7,19]:
+        add(rows,budget,"wrapped-certificate")
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

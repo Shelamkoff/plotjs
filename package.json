@@ -1,6 +1,6 @@
 {
   "name": "plotjs",
-  "version": "0.1.0-alpha.112",
+  "version": "0.1.0-alpha.113",
   "private": true,
   "description": "Framework-independent charting engine",
   "type": "module",
@@ -52,6 +52,7 @@
     "benchmark:sampling": "npm run build && node benchmarks/sampling.mjs",
     "benchmark:lttb-precision": "npm run build && node benchmarks/lttb-precision.mjs",
     "benchmark:lttb-lattice": "npm run build && node benchmarks/lttb-lattice.mjs",
+    "benchmark:lttb-collinear": "npm run build && node benchmarks/lttb-collinear.mjs",
     "benchmark:culling": "npm run build && node benchmarks/culling.mjs",
     "benchmark:cache": "npm run build && node benchmarks/columnar-cache.mjs",
     "benchmark:geometry": "npm run build && node benchmarks/geometry-cache.mjs",

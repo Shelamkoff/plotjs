@@ -94,6 +94,7 @@ jobs:
       - run: node benchmarks/radial-exact-kernel.mjs
       - run: node benchmarks/lttb-precision.mjs
       - run: node benchmarks/lttb-lattice.mjs
+      - run: node benchmarks/lttb-collinear.mjs
       - run: node benchmarks/lttb-axis.mjs
       - run: node benchmarks/lttb-product.mjs
       - run: node --expose-gc benchmarks/sampling-output.mjs

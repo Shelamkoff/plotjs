@@ -31,12 +31,14 @@ function blockMinMax(data:ColumnarData,from:number,to:number,initial:number):{mi
   });
   return {min,max};
 }
-function blockExtents(data:ColumnarData,start:number,end:number):{minX:number;maxX:number;minY:number;maxY:number} {
+type LineCertificate=(x:number,y:number)=>boolean;
+function blockExtents(data:ColumnarData,start:number,end:number,certificate:LineCertificate|undefined):{minX:number;maxX:number;minY:number;maxY:number;line:LineCertificate|undefined} {
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   visitSegmentedRows(data,start,end,(_i,x,y)=>{
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    if(certificate!==undefined&&!certificate(x,y))certificate=undefined;
   });
-  return {minX,maxX,minY,maxY};
+  return {minX,maxX,minY,maxY,line:certificate};
 }
 function blockCentroid(data:ColumnarData,start:number,end:number,nx:(x:number)=>number,ny:(y:number)=>number):{cx:number;cy:number} {
   let cx=0,cy=0;
@@ -83,22 +85,62 @@ function normalizer(lo:number,hi:number):(v:number)=>number {
   if(Number.isFinite(span))return v=>(v-lo)/span;
   const half=hi/2-lo/2;return v=>(v/2-lo/2)/half;
 }
+/** Choose a small exact power-of-two lattice for the endpoints of
+ * one axis. Scaling upwards by a power of two is exact when finite.
+ * Unsupported exponents or unsafe integers disable the certificate. */
+function lineAxis(a:number,b:number):readonly [scale:number,anchor:number,delta:number]|undefined {
+  const max=Number.MAX_SAFE_INTEGER;
+  for(let i=0,scale=1;i<=52;i++,scale*=2){
+    const first=a*scale,last=b*scale;
+    if(Math.abs(first)>max||Math.abs(last)>max)return undefined;
+    if(Number.isSafeInteger(first)&&Number.isSafeInteger(last)){
+      const delta=last-first;
+      return Number.isSafeInteger(delta)?[scale,first,delta]:undefined;
+    }
+  }
+  return undefined;
+}
+/** Prove zero original-coordinate cross product without rounded
+ * cancellation. Independent exact axis scales preserve collinearity.
+ * A failed certificate says nothing about geometric collinearity;
+ * the usual LTTB ranking remains authoritative in that case. */
+function lineCertificate(ax:number,ay:number,bx:number,by:number):((x:number,y:number)=>boolean)|undefined {
+  // A constant axis is handled by the ordinary extent scan. Coincident
+  // endpoints cannot define a nonconstant line.
+  if(ax===bx||ay===by)return undefined;
+  const xs=lineAxis(ax,bx),ys=lineAxis(ay,by);
+  if(xs===undefined||ys===undefined)return undefined;
+  const [scaleX,anchorX,dx]=xs,[scaleY,anchorY,dy]=ys;
+  // Reduce the direction by its positive integer gcd. All operands
+  // and remainders are exact safe integers, so the line is unchanged.
+  let a=Math.abs(dx),b=Math.abs(dy);
+  while(b!==0){const r=a%b;a=b;b=r;}
+  const ux=dx/a,uy=dy/a;
+  return (x:number,y:number)=>{
+    const sx=x*scaleX,sy=y*scaleY,u=sx-anchorX,v=sy-anchorY;
+    if(!Number.isSafeInteger(sx)||!Number.isSafeInteger(sy)||!Number.isSafeInteger(u)||!Number.isSafeInteger(v))return false;
+    const p=u*uy,q=v*ux;
+    return Number.isSafeInteger(p)&&Number.isSafeInteger(q)&&p===q;
+  };
+}
 function lttb(data:SeriesData,start:number,end:number,budget:number):Uint32Array {
   const segmented=segmentedSource(data);
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  let line=lineCertificate(xAt(data,start),yAt(data,start)!,xAt(data,end-1),yAt(data,end-1)!);
   if(segmented!==undefined&&end-start>=MIN_SEGMENTED_SCAN){
-    const bounds=blockExtents(segmented,start,end);
-    minX=bounds.minX;maxX=bounds.maxX;minY=bounds.minY;maxY=bounds.maxY;
+    const bounds=blockExtents(segmented,start,end,line);
+    minX=bounds.minX;maxX=bounds.maxX;minY=bounds.minY;maxY=bounds.maxY;line=bounds.line;
   }else for(let i=start;i<end;i++){
     const x=xAt(data,i),y=yAt(data,i)!;
     minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    if(line!==undefined&&!line(x,y))line=undefined;
   }
   const buckets=budget-2,inner=end-start-2;
   const boundary=(b:number)=>b>=buckets?end-1:start+1+bucketOffset(b,buckets,inner);
   const result=new Uint32Array(budget);result[0]=start;result[budget-1]=end-1;
-  // A constant axis gives exact zero triangle area for every candidate.
-  // Avoid normalizing or running an exact tie comparison per source row.
-  if(minX===maxX||minY===maxY){
+  // A constant axis or a certified exact line gives zero area for every
+  // candidate, including the exact next-bucket mean. Preserve first ties.
+  if(minX===maxX||minY===maxY||line!==undefined){
     for(let b=0;b<buckets;b++)result[b+1]=boundary(b);
     return result;
   }

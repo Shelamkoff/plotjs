@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData,RingBuffer,sampleIndices,buildScene,createHitIndex,createChartEngine,createRegistry,SeriesRegistry} from '../dist/index.js';
 import {createExactTriangleRank} from '../dist/affine-fallback.js';
+import {sampleSegment} from '../dist/sampling.js';
 import {cachedColumnarRuns,columnarSummary} from '../dist/data.js';
 const opts=(algorithm,maxPointsPerSegment)=>({algorithm,maxPointsPerSegment});
 const make=ys=>ys.map((y,x)=>({x,y}));
@@ -546,5 +547,101 @@ test('long segmented buckets bypass repeated scalar reads while retaining exact 
   }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
   assert.deepEqual(actual,expected);
   assert.ok(reads<=2*budget,'Long '+algorithm+' buckets still perform scalar dispatch: '+reads);
+ }
+});
+
+test('certified integer and fractional collinear segments select in one extent pass',()=>{
+ const n=4096,budget=73,options=opts('lttb',budget);
+ const expected=[0,...Array.from({length:budget-2},(_,i)=>1+Math.floor(i*(n-2)/(budget-2))),n-1];
+ for(const [sx,sy,ax,ay] of [[1,2,3,-7],[.125,-.25,10,.5],[1,.125,0,.5],[-.5,3,-20,17],[2**-30,2**-28,0,0]]){
+  let reads=0;
+  const rows=Array.from({length:n},(_,i)=>({get x(){reads++;return ax+sx*i;},get y(){reads++;return ay+sy*i;}}));
+  assert.deepEqual([...sampleSegment(rows,0,n,options)],expected);
+  assert.ok(reads<=2*n+4,JSON.stringify({reads,n,sx,sy}));
+  const plain=Array.from({length:n},(_,i)=>({x:ax+sx*i,y:ay+sy*i}));
+  const columns=new ColumnarData({x:Float64Array.from(plain,p=>p.x),y:Float64Array.from(plain,p=>p.y)});
+  assert.deepEqual([...sampleIndices(columns,options)],expected);
+ }
+});
+test('a late off-line point invalidates the certificate even when endpoint slope is exact',()=>{
+ const data=Array.from({length:256},(_,i)=>({x:i,y:.125*i+.5}));
+ const last=data.length-2;
+ data[last].y+=2**-45;
+ assert.deepEqual(exactLttb(data,3),[0,last,data.length-1]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,last,data.length-1]);
+ // The endpoint-defined line is also not a valid certificate for a
+ // nonmonotone run or an outlier between otherwise coincident rows.
+ for(const rows of [
+  [{x:0,y:0},{x:2,y:2},{x:1,y:3},{x:-1,y:-1},{x:3,y:3}],
+  [{x:0,y:0},{x:1,y:1},{x:2,y:3},{x:0,y:0}]
+ ])assert.deepEqual([...sampleIndices(rows,opts('lttb',3))],exactLttb(rows,3));
+});
+test('collinear certification rejects rounded integer product cancellation',()=>{
+ const K=2**27;
+ const data=[{x:0,y:0},{x:0,y:0},{x:K,y:K-1},{x:K+1,y:K}];
+ assert.equal(K*K,(K+1)*(K-1));
+ assert.deepEqual(exactLttb(data,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,3]);
+});
+test('collinear certification rejects off-lattice fractional candidates before multiplying',()=>{
+ const dx=6755399441055746,dy=4503599627370497;
+ const data=[{x:0,y:0},{x:0,y:0},{x:1.5,y:1},{x:dx,y:dy}];
+ assert.equal(1.5*dy,dx);
+ assert.ok(Number.isSafeInteger(dx));
+ assert.deepEqual(exactLttb(data,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(data,opts('lttb',3))],[0,2,3]);
+ // Isolate the coordinate guard from the product guard: the entire
+ // endpoint direction reduces to (1,1), so every rounded product
+ // is safe. Only the original off-lattice coordinate rejects this.
+ const m=Number.MIN_VALUE,translated=[{x:-2,y:-2},{x:-2,y:-2},{x:m,y:0},{x:2,y:2}];
+ assert.equal(m-(-2),0-(-2));
+ assert.deepEqual(exactLttb(translated,3),[0,2,3]);
+ assert.deepEqual([...sampleIndices(translated,opts('lttb',3))],[0,2,3]);
+});
+test('collinear and near-collinear selection agrees with the exact lattice across grids and gaps',()=>{
+ let state=0x113112;const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2**32);
+ for(let i=0;i<240;i++){
+  const n=5+Math.floor(rand()*45),sx=2**(-Math.floor(rand()*35)),sy=(rand()<.5?-1:1)*2**(-Math.floor(rand()*35));
+  const ax=Math.floor(rand()*64)-32,ay=Math.floor(rand()*64)-32;
+  const rows=Array.from({length:n},(_,j)=>({x:ax+sx*j,y:ay+sy*j}));
+  if(i%2===0){
+   const j=1+Math.floor(rand()*(n-2)),v=rows[j].y;
+   bits.setFloat64(0,v);
+   const raw=bits.getBigUint64(0);
+   bits.setBigUint64(0,v<0?raw-1n:raw+1n);
+   rows[j].y=bits.getFloat64(0);
+  }
+  const budget=3+Math.floor(rand()*(n-3));
+  assert.deepEqual([...sampleIndices(rows,opts('lttb',budget))],exactLttb(rows,budget));
+ }
+ const rows=[...Array.from({length:20},(_,i)=>({x:i,y:2*i})),{x:20,y:null},{x:21,y:null},...Array.from({length:20},(_,i)=>({x:i+22,y:.25*i+3}))];
+ const expected=[...exactLttb(rows.slice(0,20),4),20,...exactLttb(rows.slice(22),4).map(i=>i+22)];
+ assert.deepEqual([...sampleIndices(rows,opts('lttb',4))],expected);
+ const columns=new ColumnarData({x:Float64Array.from(rows,p=>p.x),y:Float64Array.from(rows,p=>p.y??NaN)});
+ assert.deepEqual([...sampleIndices(columns,opts('lttb',4))],expected);
+});
+
+test('segmented collinear certificate checks every row across the physical wrap',()=>{
+ const n=2051,shift=1009,options=opts('lttb',3);
+ for(const perturb of [false,true]){
+  const rows=Array.from({length:n},(_,i)=>({x:i-1024,y:.125*i+.5}));
+  if(perturb)rows[n-2].y+=2**-30;
+  const expected=perturb?[0,n-2,n-1]:[0,1,n-1];
+  assert.deepEqual(exactLttb(rows,3),expected);
+  const ring=new RingBuffer(n,{snapshotStorage:'segmented'});
+  ring.appendMany(rows.slice(0,shift));ring.appendMany(rows);
+  const snapshot=ring.snapshot();assert.deepEqual([...snapshot],rows);
+  assert.deepEqual([...sampleIndices(snapshot,options)],expected);
+  if(!perturb){
+   const oldX=ColumnarData.prototype.xAt,oldY=ColumnarData.prototype.yAt;
+   let reads=0,actual;
+   try{
+    ColumnarData.prototype.xAt=function(i){reads++;return oldX.call(this,i);};
+    ColumnarData.prototype.yAt=function(i){reads++;return oldY.call(this,i);};
+    actual=sampleSegment(snapshot,0,n,options);
+   }finally{ColumnarData.prototype.xAt=oldX;ColumnarData.prototype.yAt=oldY;}
+   assert.deepEqual([...actual],expected);
+   assert.ok(reads<=4,'certified segmented run must only read scalar endpoints: '+reads);
+  }
  }
 });

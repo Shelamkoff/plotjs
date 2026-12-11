@@ -1,6 +1,6 @@
 # Release readiness and supported scope
 
-Status: 0.1.0-alpha.112, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
+Status: 0.1.0-alpha.113, unpublished, ESM-only. This is the current scope index, not a claim that the library is production-ready or a new compatibility promise. Historical alpha descriptions can be useful for understanding implementation changes; later contracts and verification supersede old statements.
 
 ## Public entry points
 
@@ -197,6 +197,10 @@ Control audit of the radial subsystem retained alpha.110 behavior. LTTB uses a c
 ## Alpha.112 changes
 
 Optimize exact LTTB ranking with a shared integer determinant lattice, cached anchor offset and exact integral-coordinate encoding. Retain the same earliest-tie selection and conservative candidate admission. See [sampling contracts](sampling-contract.md#shared-integer-lattice-determinant-ranking-alpha112).
+
+## Alpha.113 consolidation candidate
+
+The historical collinear LTTB candidate is integrated with the later scalar and segmented traversal work, rather than replacing the current sampling engine. Its exact safe-integer certificate, bounded endpoint work, full-row validation and earliest-tie behavior are described in [sampling contracts](sampling-contract.md#certified-collinear-segment-shortcut-alpha113). The previous branch passed [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48029849025) and [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48029849023) on its own historical revision. Fresh integrated checks, including all 596 curated mutations, the independent Fraction oracle and paired performance controls, are required before promotion. The version is private and no publication is implied.
 
 ## Latest fully extended candidate
 

@@ -1970,6 +1970,51 @@ const mutants=[
     "before": "const offset=subtract(multiply(dx,anchorY),multiply(anchorX,dy));",
     "after": "const offset=subtract(multiply(anchorX,dy),multiply(dx,anchorY));",
     "tests": ["sampling.test.mjs"]
+  },
+  {
+    "id": "lttb-line-fast-path",
+    "path": "src/sampling.ts",
+    "before": "if(minX===maxX||minY===maxY||line!==undefined){",
+    "after": "if(minX===maxX||minY===maxY||(line!==undefined&&false)){",
+    "tests": [
+      "sampling.test.mjs"
+    ]
+  },
+  {
+    "id": "lttb-line-all-rows",
+    "path": "src/sampling.ts",
+    "before": "if(line!==undefined&&!line(x,y))line=undefined;",
+    "after": "if(line!==undefined&&!line(x,y)&&i===start)line=undefined;",
+    "tests": [
+      "sampling.test.mjs"
+    ]
+  },
+  {
+    "id": "lttb-line-product-guard",
+    "path": "src/sampling.ts",
+    "before": "return Number.isSafeInteger(p)&&Number.isSafeInteger(q)&&p===q;",
+    "after": "return Number.isInteger(p)&&Number.isInteger(q)&&p===q;",
+    "tests": [
+      "sampling.test.mjs"
+    ]
+  },
+  {
+    "id": "lttb-line-coordinate-guard",
+    "path": "src/sampling.ts",
+    "before": "if(!Number.isSafeInteger(sx)||!Number.isSafeInteger(sy)||!Number.isSafeInteger(u)||!Number.isSafeInteger(v))return false;",
+    "after": "if(!Number.isFinite(sx)||!Number.isFinite(sy)||!Number.isFinite(u)||!Number.isFinite(v))return false;",
+    "tests": [
+      "sampling.test.mjs"
+    ]
+  },
+  {
+    "id": "lttb-line-segmented-all-rows",
+    "path": "src/sampling.ts",
+    "before": "if(certificate!==undefined&&!certificate(x,y))certificate=undefined;",
+    "after": "if(certificate!==undefined&&!certificate(x,y)&&_i===start)certificate=undefined;",
+    "tests": [
+      "sampling.test.mjs"
+    ]
   }
 
 ];
