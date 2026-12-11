@@ -119,14 +119,14 @@ K=2.**27
 add([(0.,0.),(0.,0.),(K,K-1),(K+1,K)],3,"certificate-cancellation")
 add([(0.,0.),(0.,0.),(1.5,1.),(6755399441055746.,4503599627370497.)],3,"certificate-cancellation")
 add([(-2.,-2.),(-2.,-2.),(m,0.),(2.,2.)],3,"certificate-off-lattice")
-for perturb in [False,True]:
-    n=2051
-    rows=[(i-1024,.125*i+.5) for i in range(n)]
-    if perturb:
-        x,y=rows[-2]
-        rows[-2]=(x,y+2.**-30)
-    for budget in [3,7,19]:
-        add(rows,budget,"wrapped-certificate")
+for n in [2050,2051]:
+    for perturb in [False,True]:
+        rows=[(i-1024,.125*i+.5) for i in range(n)]
+        if perturb:
+            x,y=rows[-2]
+            rows[-2]=(x,y+2.**-30)
+        for budget in [3,7,19]:
+            add(rows,budget,"wrapped-certificate")
 program=r"""
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

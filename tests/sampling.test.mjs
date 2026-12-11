@@ -622,17 +622,22 @@ test('collinear and near-collinear selection agrees with the exact lattice acros
 });
 
 test('segmented collinear certificate checks every row across the physical wrap',()=>{
- const n=2051,shift=1009,options=opts('lttb',3);
- for(const perturb of [false,true]){
+ const shift=1009,options=opts('lttb',3);
+ // 2050 rows have an odd last index: the last ordinate requires the
+ // same eighth-unit lattice as the interior. With 2051 rows both
+ // endpoints instead fit a coarser lattice and admission must be
+ // conservative. Both geometries still have the same exact tie rule.
+ for(const n of [2050,2051])for(const perturb of [false,true]){
   const rows=Array.from({length:n},(_,i)=>({x:i-1024,y:.125*i+.5}));
   if(perturb)rows[n-2].y+=2**-30;
   const expected=perturb?[0,n-2,n-1]:[0,1,n-1];
   assert.deepEqual(exactLttb(rows,3),expected);
   const ring=new RingBuffer(n,{snapshotStorage:'segmented'});
-  ring.appendMany(rows.slice(0,shift));ring.appendMany(rows);
+  ring.appendMany(samplingColumns(rows.slice(0,shift)));ring.appendMany(samplingColumns(rows));
   const snapshot=ring.snapshot();assert.deepEqual([...snapshot],rows);
   assert.deepEqual([...sampleIndices(snapshot,options)],expected);
-  if(!perturb){
+  if(n===2050&&!perturb){
+   assert.equal(rows.at(-1).y*8%2,1,'endpoint must require the eighth-unit lattice');
    const oldX=ColumnarData.prototype.xAt,oldY=ColumnarData.prototype.yAt;
    let reads=0,actual;
    try{
