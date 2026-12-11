@@ -5,7 +5,7 @@ This document prepares the first stable release within the existing implemented 
 ## Candidate
 
 - Integrated source and verification baseline: [56fee18](https://github.com/Shelamkoff/plotjs/commit/56fee189122c5c57bda5b7a20291f6a707df0ed5).
-- Current package version: `0.1.0-alpha.113` (consolidation candidate; fresh integrated gates required).
+- Current package version: `0.1.0-alpha.113` (integrated alpha candidate; not a stable release).
 - Proposed stable scope: the four existing ESM entry points and the behavioral contracts in [release readiness](release-readiness.md).
 - Proposed versioning policy after stable approval: SemVer; compatible additions in minor releases, compatible bug fixes in patches, incompatible public changes in major releases. An intentional correction to behavior must be assessed against the documented contract, not automatically treated as compatible.
 - Keep the audited [public API inventory](public-api-contract.md) and its declaration baseline under explicit review. Do not silently advance the baseline when an API check fails.
@@ -31,7 +31,9 @@ If production sources, test admission, dependencies, compiler, browser tooling o
 The subsequent test-quality campaign and demo preparation do not supersede the stable-release decisions below. The [consolidated audit](test-quality-final-report.md) records the completed 214-job extended matrix and 155-job test audit on `4c9435e`. The [Pages candidate evidence](pages-demo.md) records source-equivalent `d4f4151`: 1329/1329 tests per runtime, passing reproducible private package previews, and 90/90 staged browser/viewport chart selections.
 
 - [x] Staged alpha.112 public demo candidate verified.
-- [ ] Repeat automated demo, package and extended quality acceptance for the integrated alpha.113 candidate.
+- [x] Integrated alpha.113 package, API, numerical, mutation and extended quality acceptance completed on `2e8a6d6` (see [release readiness](release-readiness.md)).
+- [ ] Verify the actual staged alpha.113 Pages artifact and live deployment.
+- [ ] Resolve the independent Firefox prefix-raster diagnostic timeout; it is not a sampling regression.
 - [ ] Enable GitHub Pages with GitHub Actions as the source, publish, and verify the live SHA and browser behavior.
 
 The Pages decision is separate from stable npm publication; neither deployment nor manual accessibility conformance has been certified.

@@ -244,7 +244,16 @@ Each listed tip was reachable from the audited master and verified against the r
 | `test/sharded-quality` | `072738299bb1f548cf900098000948ce75a2d424` |
 | `test/streaming-optimization-final` | `3294265d720e294e560a45f67a95d505bbac77a7` |
 
-## Remaining integration
+## Final functional integration
 
-- `audit/alpha113-lttb-collinear` (`f0fab4604fcebb58d5b7c1c6c11d68a731f31075`): distinct LTTB optimization and associated test/benchmark changes, not merged by this archival operation.
-- The temporary maintenance branch is not part of the production tree.
+The last historical functional branch, `audit/alpha113-lttb-collinear` (original tip `f0fab4604fcebb58d5b7c1c6c11d68a731f31075`), was actually merged with the current segmented sampling implementation rather than archived without changes. Its verified candidate is `2e8a6d621c86afef3623b06d63534aaec177b50a`.
+
+The integrated alpha.113 candidate [`2e8a6d6`](https://github.com/Shelamkoff/plotjs/commit/2e8a6d621c86afef3623b06d63534aaec177b50a) passed [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48682774569) (1335/1335 tests on both Node 22 and 24, exact public declaration/API checks and package installation), [Extended quality](https://github.com/Shelamkoff/plotjs/actions/runs/48682774637) (216/216 jobs including 197/197 mutation groups, 596 curated IDs, numerical oracles, seven browser-load shards, six retention workloads and all three browser compatibility jobs), and [Ring segmented snapshots](https://github.com/Shelamkoff/plotjs/actions/runs/48682774625) (5/5 jobs). The independent LTTB oracle checked 2778 datasets, 153619 input rows, 65811 selected indices and 5556 ring-storage comparisons on each runtime, all exact. The corrected witness distinguishes endpoints that admit the eighth-unit lattice from endpoints on a coarser lattice; no production change was needed after the integration commit. The five added collinearity mutants were killed.
+
+Separate diagnostic limitation: [Canvas prefix raster audit](https://github.com/Shelamkoff/plotjs/actions/runs/48679408001) succeeded on Chromium and WebKit but twice reached the Firefox navigation timeout (240 s) on the source-equivalent integration revision `5e414c1`. Its experimental prefix-raster benchmark does not request sampling and its renderer, benchmark and harness are unchanged by this integration. The full required extended matrix, including Firefox compatibility/accessibility, is green; the diagnostic has not been certified and remains follow-up work. No raster mismatch was inferred from timeout and no test threshold was weakened. This is not a stable-release or manual accessibility certification.
+
+The 122 previously merged branches and 104 archival branches were deleted in the two confirmed cleanup runs. Preserve the final candidate history and remove the remaining feature and maintenance refs after promotion. The maintenance scripts themselves are not part of the production tree.
+
+## Ongoing branch policy
+
+Use the single default branch `master` for accepted work. Temporary integration or audit refs are permitted only while a concrete verification is active; remove them immediately after their changes are accepted or explicitly rejected and their history preserved. Do not retain historical CI-only branches or create a new branch for each routine test run.
