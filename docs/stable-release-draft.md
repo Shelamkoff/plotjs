@@ -51,3 +51,7 @@ The integrated `2e8a6d6` passed 216/216 extended jobs and all 596 curated mutati
 5. Publish only the verified approved artifact using the authorized registry workflow. Verify registry metadata and a clean install after publication; create the approved matching tag/release and record evidence. Never claim these actions completed merely because a draft exists.
 
 See [release checklist](release-checklist.md). This procedure is not a request to execute a registry write.
+
+## Cross-runtime reproducibility gate
+
+The private release preview now also requires a read-only comparison of the downloaded Node 22 and 24 archives. Five independent test cases cover actual-byte equality, mismatched valid archives, tampering, identity/toolchain/private-guard errors and missing or inconsistent evidence. Passing reports from separate builds alone are not sufficient. The gate is private-only and does not implement publication. Its first actual CI result is pending.

@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/release-preview.yml'
       - 'scripts/package-check.mjs'
+      - 'scripts/compare-release-previews.mjs'
+      - 'tests/compare-release-previews.test.mjs'
       - 'scripts/public-api-check.mjs'
       - 'scripts/public-api.json'
       - 'scripts/public-api-compat.mjs'
@@ -50,3 +52,23 @@ jobs:
           path: ${{ runner.temp }}/plotjs-preview/
           if-no-files-found: error
           retention-days: 30
+  parity:
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/compare-release-previews.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: plotjs-private-preview-node-22
+          path: ${{ runner.temp }}/plotjs-parity/22
+      - uses: actions/download-artifact@v4
+        with:
+          name: plotjs-private-preview-node-24
+          path: ${{ runner.temp }}/plotjs-parity/24
+      - name: Require exact cross-runtime archive parity
+        run: node scripts/compare-release-previews.mjs "$GITHUB_SHA" "$RUNNER_TEMP/plotjs-parity/22" "$RUNNER_TEMP/plotjs-parity/24"
