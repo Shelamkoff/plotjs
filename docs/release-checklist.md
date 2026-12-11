@@ -4,7 +4,7 @@ This document prepares the first stable release within the existing implemented 
 
 ## Candidate
 
-- Integrated source and verification baseline: [56fee18](https://github.com/Shelamkoff/plotjs/commit/56fee189122c5c57bda5b7a20291f6a707df0ed5).
+- Current integrated source and full extended verification baseline: [2e8a6d6](https://github.com/Shelamkoff/plotjs/commit/2e8a6d621c86afef3623b06d63534aaec177b50a). The earlier alpha.112 baseline 56fee18 is historical evidence; latest source-equivalent ordinary and interaction checks passed on 4802de1.
 - Current package version: `0.1.0-alpha.113` (integrated alpha candidate; not a stable release).
 - Proposed stable scope: the four existing ESM entry points and the behavioral contracts in [release readiness](release-readiness.md).
 - Proposed versioning policy after stable approval: SemVer; compatible additions in minor releases, compatible bug fixes in patches, incompatible public changes in major releases. An intentional correction to behavior must be assessed against the documented contract, not automatically treated as compatible.
@@ -36,6 +36,8 @@ The subsequent test-quality campaign and demo preparation do not supersede the s
 - [x] Resolve the independent Firefox prefix-raster diagnostic timeout; all nine jobs and 888 full-buffer comparisons passed in the [repeat audit](https://github.com/Shelamkoff/plotjs/actions/runs/48774432118).
 - [x] Enable GitHub Pages with GitHub Actions as the source, publish, and verify the live SHA and browser behavior.
 
+- [x] Sequential keyboard journey and automated accessibility controls verified in three engines: 9 journeys, 312 focus transitions, 39 axe fixtures.
+
 The public alpha demo deployment is confirmed. Stable npm publication and manual accessibility conformance remain separate and unapproved.
 
 ## Manual accessibility acceptance
@@ -48,13 +50,14 @@ The automated gate is not a declaration of WCAG conformance. The following manua
 - Reflow and zoom: narrow viewport, browser zoom, text resizing and focus in the source-data scroll region. Table scrolling is allowed locally; controls and surrounding content must remain usable.
 - Confirm application responsibility for accessible chart descriptions, surrounding semantics and custom theme contrast. Record the limitations rather than claiming accessibility for arbitrary integrator content.
 
-Do not mark these checks passed from automated browser role locators or axe output alone.
+Do not mark these checks passed from automated browser role locators or axe output alone. The [manual acceptance protocol](manual-accessibility-acceptance.md) defines the proposed environment matrix, test cases and evidence record. Manual execution is not yet complete.
 
 ## Package and publication decisions
 
 - [x] Package manifest currently declares MIT, ESM-only exports, Node >=22, no runtime or peer dependencies.
 - [x] The current package check verifies the actual installed tarball, its contents, maps, local documentation links and public export names.
-- [ ] Review license ownership and release package metadata.
+- [x] Review existing package metadata and MIT-license consistency; draft release notes and proposed version/registry decisions (see [stable release draft](stable-release-draft.md)).
+- [ ] Confirm copyright ownership and authorized publisher identity.
 - [ ] Confirm intended registry and package name/namespace availability. The private preview records an unauthenticated public registry observation; absence of public metadata is not proof of claimability or ownership.
 - [ ] Approve the stable public scope, compatibility policy and release version.
 - [ ] Complete or explicitly disposition the manual accessibility acceptance items without making unsupported conformance claims.
