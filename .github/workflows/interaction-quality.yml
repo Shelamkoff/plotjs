@@ -16,6 +16,7 @@ on:
       - 'tests/source-table.test.mjs'
       - 'demo/index.html'
       - 'scripts/browser-compat.mjs'
+      - 'scripts/keyboard-journey.mjs'
 permissions:
   contents: read
 jobs:
@@ -37,6 +38,7 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: node scripts/browser-compat.mjs ${{ matrix.engine }}
       - run: node scripts/browser-compat.mjs ${{ matrix.engine }} --a11y
+      - run: node scripts/keyboard-journey.mjs ${{ matrix.engine }}
   ownership:
     runs-on: ubuntu-latest
     timeout-minutes: 10
