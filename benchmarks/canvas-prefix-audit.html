@@ -4,6 +4,7 @@
 import {ColumnarData,buildScene} from '../dist/index.js';
 import {renderCanvas} from '../dist/canvas.js';
 import {dirtyRegion} from './canvas-prefix-region.mjs';
+import {prefixFixtures,summarizePrefixCases} from './canvas-prefix-cases.mjs';
 
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
 const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {p50:a[a.length>>1],p95:a[Math.ceil(.95*a.length)-1]};};
@@ -57,7 +58,8 @@ function drawSuffix(canvas,scene,marks){
   }
  }finally{try{ctx.beginPath();}finally{ctx.restore();}}
 }
-function compare(kind,ratio,alpha,background,count=20000,colorSpace='srgb'){
+function compare({id,kind,ratio,alpha,background,count,colorSpace}){
+ console.log('PLOTJS_PREFIX_PROGRESS '+JSON.stringify({id,phase:'start'}));
  const prefix=makeScene(kind,background,count,colorSpace),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha,colorSpace});
  assert(ctx,'Missing Canvas 2D context');
  const read=()=>pixels(canvas,colorSpace);
@@ -96,6 +98,7 @@ function compare(kind,ratio,alpha,background,count=20000,colorSpace='srgb'){
   assert(regions.every(r=>r!==undefined),'Unexpected dirty region rejection');
   const results=[];
   for(const variant of ['put-full','copy-full','put-dirty']){
+   console.log('PLOTJS_PREFIX_PROGRESS '+JSON.stringify({id,phase:'variant',variant}));
    const samples=[],referenceSamples=[],checks=[],control=[];
    function prepare(){render(0);flush();}
    function update(previous,next,region){
@@ -130,30 +133,35 @@ function compare(kind,ratio,alpha,background,count=20000,colorSpace='srgb'){
     referenceChangedPixels:Math.max(...control.map(x=>x.changedPixels)),maxChangedPixels:Math.max(...checks.map(x=>x.changedPixels)),maxDelta:Math.max(...checks.map(x=>x.maxDelta)),referenceMs:stats(referenceSamples),candidateMs:stats(samples),
     restoredPixels:variant==='put-dirty'?regions.reduce((sum,r)=>sum+(r?r.width*r.height:0),0)/regions.length:W*H});
   }
-  return {kind,ratio,alpha,background,count,colorSpace,actualColorSpace:attributes?.colorSpace??'unknown',imageColorSpace:image.colorSpace??'unknown',backingPixels:W*H,imageBytes:image.data.byteLength,imageSetupMs,copySetupMs,imageRoundTrip,copyRoundTrip,readback:'full',sink,results};
+  return {id,kind,ratio,alpha,background,count,colorSpace,actualColorSpace:attributes?.colorSpace??'unknown',imageColorSpace:image.colorSpace??'unknown',backingPixels:W*H,imageBytes:image.data.byteLength,imageSetupMs,copySetupMs,imageRoundTrip,copyRoundTrip,readback:'full',sink,results};
  }finally{canvas.remove();if(copy){copy.width=1;copy.height=1;}}
 }
+const params=new URLSearchParams(location.search);
+const requested=params.get('case');
+let p3=false;
 try{
- const cases=[];
- for(const kind of ['scatter','bubble','line'])for(const [ratio,alpha,background] of [[1,true,'#ffffff'],[1.25,true,'rgba(244,239,231,.55)'],[1.25,false,'rgba(244,239,231,.55)']])cases.push(compare(kind,ratio,alpha,background));
- // Additional low-alpha, transparent, high-DPR and wide-gamut fixtures.
- // Keep these stress cases smaller so they remain useful on CI.
- cases.push(compare('scatter',1.25,true,'transparent',4096));
- cases.push(compare('bubble',.75,true,'rgba(249,1,125,.02)',4096));
- cases.push(compare('line',2,true,'transparent',4096));
- let p3=false;
+ const c=document.createElement('canvas'),ctx=c.getContext('2d',{colorSpace:'display-p3'});
+ p3=ctx?.getContextAttributes?.().colorSpace==='display-p3'&&CSS.supports('color','color(display-p3 1 0 .5 / .1)')&&
+   ctx.getImageData(0,0,1,1,{colorSpace:'display-p3'}).colorSpace==='display-p3';
+}catch{}
+document.body.dataset.p3=String(p3);
+let started=false;
+function run(){
  try{
-  const c=document.createElement('canvas'),ctx=c.getContext('2d',{colorSpace:'display-p3'});
-  p3=ctx?.getContextAttributes?.().colorSpace==='display-p3'&&CSS.supports('color','color(display-p3 1 0 .5 / .1)')&&
-    ctx.getImageData(0,0,1,1,{colorSpace:'display-p3'}).colorSpace==='display-p3';
- }catch{}
- if(p3)cases.push(compare('scatter',1.25,true,'color(display-p3 1 0 .5 / .1)',4096,'display-p3'));
- const rows=cases.flatMap(c=>c.results);
- const summaries=['put-full','copy-full','put-dirty'].map(variant=>{
-  const selected=rows.filter(r=>r.variant===variant),stable=selected.filter(r=>r.referenceStable);
-  return {variant,scenarios:selected.length,exact:stable.filter(r=>r.exact).length,nonexact:stable.filter(r=>!r.exact).length,inconclusive:selected.length-stable.length,maxChangedPixels:Math.max(0,...stable.map(r=>r.maxChangedPixels)),maxDelta:Math.max(0,...stable.map(r=>r.maxDelta))};
- });
- document.querySelector('#result').textContent=JSON.stringify({cases,summaries,p3,readback:'full',preparedFrameFlushed:true});
- document.body.dataset.status='pass';
-}catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
+  const fixtures=prefixFixtures('all',p3).filter(f=>requested===null||f.id===requested);
+  if(!fixtures.length)throw Error('Unknown or unsupported prefix fixture: '+requested);
+  const cases=fixtures.map(compare),summary=summarizePrefixCases(fixtures,cases);
+  document.querySelector('#result').textContent=JSON.stringify({cases,...summary,p3,readback:'full',preparedFrameFlushed:true});
+  document.body.dataset.status='pass';
+ }catch(error){document.querySelector('#result').textContent=String(error.message??error)+'\n'+String(error.stack??'');document.body.dataset.status='fail';}
+}
+window.runPrefixAudit=()=>{
+ if(started)throw Error('Prefix audit already started');
+ started=true;document.body.dataset.status='running';
+ // Heavy synchronous native rendering starts in a separate task, not
+ // inside module evaluation or the page navigation/load event.
+ setTimeout(run,0);
+};
+document.body.dataset.status='ready';
+if(!params.has('controlled'))window.addEventListener('load',window.runPrefixAudit,{once:true});
 </script></body></html>
