@@ -53,3 +53,9 @@ Public site: [PlotJS demo](https://shelamkoff.github.io/plotjs/). Published comm
 The [deployment run](https://github.com/Shelamkoff/plotjs/actions/runs/48684877465) completed all three jobs successfully: build, deploy and verify-live. Staging confirmed 90/90 chart selections (15 choices, three pinned engines, two viewport sizes). The live site returned the exact full SHA in its build-info document on both post-deployment checks. Live Chromium verification passed all 15 choices at each of 1280 × 960 and 390 × 844 (30/30, zero browser errors). The deployed artifact is a verified public alpha demo, not an npm release.
 
 The [master Check](https://github.com/Shelamkoff/plotjs/actions/runs/48684366372) also passed 1335/1335 tests per runtime with exact public API and package validation. The alpha.112 artifacts and runs above are historical evidence. This documentation update does not modify the demo or runtime source and is not itself a new deployment; the published SHA remains the explicitly tested revision until another deployment completes.
+
+## Diagnostic-only follow-up
+
+The [ordinary Check](https://github.com/Shelamkoff/plotjs/actions/runs/48774432140) on the same revision passed 1338/1338 tests on each of Node 22 and 24, across 190 test files, with no failed/skipped/todo/cancelled tests. The exact public API and private alpha.113 package checks passed; the 596-ID mutation catalogue remains unchanged. The [staged Pages check](https://github.com/Shelamkoff/plotjs/actions/runs/48774432134) also passed all 90 browser/viewport/chart selections. The runtime sources, public API and demo remain unchanged relative to the published revision `6637307`. Earlier full mutation and coverage measurements retain their original revision attribution.
+
+The published demo does not need a new deployment for these diagnostic and documentation changes. The live revision remains the explicitly verified alpha.113 deployment recorded above.

@@ -33,7 +33,7 @@ The subsequent test-quality campaign and demo preparation do not supersede the s
 - [x] Staged alpha.112 public demo candidate verified.
 - [x] Integrated alpha.113 package, API, numerical, mutation and extended quality acceptance completed on `2e8a6d6` (see [release readiness](release-readiness.md)).
 - [x] Verify the actual staged alpha.113 Pages artifact and live deployment (90 staged and 30 live chart selections passed; see [Pages evidence](pages-demo.md)).
-- [ ] Resolve the independent Firefox prefix-raster diagnostic timeout; it is not a sampling regression.
+- [x] Resolve the independent Firefox prefix-raster diagnostic timeout; all nine jobs and 888 full-buffer comparisons passed in the [repeat audit](https://github.com/Shelamkoff/plotjs/actions/runs/48774432118).
 - [x] Enable GitHub Pages with GitHub Actions as the source, publish, and verify the live SHA and browser behavior.
 
 The public alpha demo deployment is confirmed. Stable npm publication and manual accessibility conformance remain separate and unapproved.
