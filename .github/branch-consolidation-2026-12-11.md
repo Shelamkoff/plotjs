@@ -252,7 +252,9 @@ The integrated alpha.113 candidate [`2e8a6d6`](https://github.com/Shelamkoff/plo
 
 Separate diagnostic limitation: [Canvas prefix raster audit](https://github.com/Shelamkoff/plotjs/actions/runs/48679408001) succeeded on Chromium and WebKit but twice reached the Firefox navigation timeout (240 s) on the source-equivalent integration revision `5e414c1`. Its experimental prefix-raster benchmark does not request sampling and its renderer, benchmark and harness are unchanged by this integration. The full required extended matrix, including Firefox compatibility/accessibility, is green; the diagnostic has not been certified and remains follow-up work. No raster mismatch was inferred from timeout and no test threshold was weakened. This is not a stable-release or manual accessibility certification.
 
-The 122 previously merged branches and 104 archival branches were deleted in the two confirmed cleanup runs. Preserve the final candidate history and remove the remaining feature and maintenance refs after promotion. The maintenance scripts themselves are not part of the production tree.
+The 122 previously merged branches and 104 archival branches were deleted in the two confirmed cleanup runs. The [final cleanup](https://github.com/Shelamkoff/plotjs/actions/runs/48684473265) then removed the integrated feature ref and temporary maintenance ref atomically. Its log records `deleted=2 remaining=1`; a subsequent remote branch inventory confirmed only `master` at `6637307cb951d0db591329ad0ca00c8398453284`. All 227 original non-default refs were retired, with the original development histories reachable from master. The additional temporary maintenance ref was also removed. The maintenance scripts are not part of the production tree.
+
+The [Pages deployment](https://github.com/Shelamkoff/plotjs/actions/runs/48684877465) succeeded on the accepted master commit. Its live revision check confirmed `6637307cb951d0db591329ad0ca00c8398453284` and all 30 Chromium desktop/mobile chart selections passed without browser errors. See the [public demo](https://shelamkoff.github.io/plotjs/).
 
 ## Ongoing branch policy
 

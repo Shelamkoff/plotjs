@@ -72,3 +72,14 @@ The defined test-audit scope is therefore closed for that revision; the broader 
 ## Subsequent Pages infrastructure verification
 
 The library sources and mutation catalogue remain unchanged from `4c9435e` to `d4f4151`. Nine additional deployment-infrastructure tests bring the ordinary test inventory to 189 files and 1329 passing tests per runtime. All 90 staged browser/viewport/chart selections passed. See [Pages candidate evidence](pages-demo.md) for exact run IDs, scope and the outstanding repository setting. The previously measured library coverage and mutation results remain attributed to `4c9435e`; the subsequent build confirms catalogue admission, not a new whole-catalogue mutation run.
+
+## Alpha.113 master and publication follow-up (2026-12-11 UTC)
+
+Verified master and public demo revision: `6637307cb951d0db591329ad0ca00c8398453284`. [Check](https://github.com/Shelamkoff/plotjs/actions/runs/48684366372) passed 1335/1335 tests on both Node 22 and 24, 189 files, zero failed/skipped/todo/cancelled tests. [Test quality audit](https://github.com/Shelamkoff/plotjs/actions/runs/48684366364) passed all 155/155 jobs (both result pages inspected). The two inventory logs recorded 65 reviewed conditional sites and no unmatched exception candidates; all 55 compiled modules were observed.
+
+| Node | Lines | Branches | Functions |
+| --- | ---: | ---: | ---: |
+| 22 | 12319/12428 (99.12%) | 7784/8048 (96.72%) | 1064/1071 (99.35%) |
+| 24 | 12319/12428 (99.12%) | 7784/8046 (96.74%) | 1064/1071 (99.35%) |
+
+The full [extended matrix](https://github.com/Shelamkoff/plotjs/actions/runs/48682774637) passed 216/216 jobs including 596/596 curated mutation IDs on source-equivalent candidate `2e8a6d6`. This is not a generated whole-source mutation score. [Pages deployment](https://github.com/Shelamkoff/plotjs/actions/runs/48684877465) completed build, deploy and live verification; all 90 staged and 30 live browser/viewport/chart selections passed. See [Pages evidence](pages-demo.md). The separate experimental Canvas prefix-raster Firefox timeout remains unresolved; no numerical or raster defect has been established from the timeout. The manual assistive-technology and stable-release gates remain open.

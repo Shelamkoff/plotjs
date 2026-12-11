@@ -14,7 +14,7 @@ npm run test:package
 python3 -m http.server 8080
 ```
 
-Open `http://localhost:8080/demo/`. The [GitHub Pages demo guide](docs/pages-demo.md) records verified build evidence and publication status. For a browser smoke test open `http://localhost:8080/tests/browser.html`; the body must report `data-status="pass"`. `npm run check` compiles the strict TypeScript source and runs Node's built-in test runner. Unit tests use a fake Canvas context; the browser smoke is separate.
+Open the [live PlotJS demo](https://shelamkoff.github.io/plotjs/) or run it locally at `http://localhost:8080/demo/`. The [GitHub Pages demo guide](docs/pages-demo.md) records verified build evidence and publication status. For a browser smoke test open `http://localhost:8080/tests/browser.html`; the body must report `data-status="pass"`. `npm run check` compiles the strict TypeScript source and runs Node's built-in test runner. Unit tests use a fake Canvas context; the browser smoke is separate.
 
 ## API
 
