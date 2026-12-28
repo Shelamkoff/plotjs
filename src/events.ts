@@ -18,9 +18,12 @@ export class EventHub<E extends object> {
     // Retaining an already-unsubscribed handle does not retain its listener.
     return unsubscribe(record);
   }
-  emit<K extends keyof E>(type:K,event:E[K]):unknown[] {
+  emit<K extends keyof E>(type:K,event:E[K],current?:()=>boolean):unknown[] {
     const errors:unknown[]=[],bucket=this.#listeners.get(type);
-    if(bucket)for(const record of [...bucket])try{record.invoke?.(event);}catch(error){errors.push(error);}
+    if(bucket)for(const record of [...bucket]){
+      if(current&&!current())break;
+      try{record.invoke?.(event);}catch(error){errors.push(error);}
+    }
     return errors;
   }
   clear():void {

@@ -291,3 +291,34 @@ test('legend releases a subscription returned after synchronous disposal',()=>{
  assert.deepEqual(root.children,[]);
  assert.equal(active.size,0);
 });
+
+test('later subscribers never receive a stale pointer hit after a listener updates the chart',()=>{
+ for(const type of ['move','select']){
+  const c=chart(),target=new Target(),seen=[];
+  const binding=attachInteractions(c,target,{mapPointer:p=>p});
+  const stop=binding.on(type,()=>c.update({...spec,width:450}));
+  binding.on(type,event=>seen.push(event.frame.width));
+  binding.on('leave',event=>seen.push(event.reason));
+  const fire=()=>target.fire(type==='move'?'pointermove':'click',{clientX:200,clientY:150,button:0});
+  try{
+   fire();
+   stop();
+   fire();
+   assert.deepEqual(seen,type==='move'?['update',450]:[450]);
+  }finally{c.destroy();}
+ }
+});
+
+test('a nested pointer entry supersedes the pending leave for later subscribers',()=>{
+ const c=chart(),target=new Target(),seen=[];
+ const binding=attachInteractions(c,target,{mapPointer:p=>p});
+ const enter=()=>target.fire('pointermove',{clientX:200,clientY:150});
+ binding.on('leave',event=>{if(event.reason==='pointer')enter();});
+ binding.on('move',()=>seen.push('move'));
+ binding.on('leave',event=>seen.push(event.reason));
+ try{
+  enter();
+  target.fire('pointerleave');
+  assert.deepEqual(seen,['move','move']);
+ }finally{c.destroy();}
+});

@@ -35,7 +35,10 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
   const events=new EventHub<InteractionEvents>(),cleanups:(()=>void)[]=[];
   let inside=false,generation=0;
   function leave(reason:InteractionEvents['leave']['reason']):unknown[]{
-    generation++;if(!inside)return [];inside=false;return events.emit('leave',Object.freeze({type:'leave',reason}));
+    const revision=++generation;
+    if(!inside)return [];
+    inside=false;
+    return events.emit('leave',Object.freeze({type:'leave',reason}),()=>generation===revision);
   }
   function handle(type:'move'|'select',event:MouseEvent):void {
     const owned=owner;if(!owned)return;
@@ -53,8 +56,9 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
     const hit=chart.hitTest(position.x,position.y,tolerance);
     if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
     if(type==='move'){
-      inside=true;throwErrors(events.emit('move',Object.freeze({type:'move',position,frame,hit})),'Pointer move listeners failed');
-    }else throwErrors(events.emit('select',Object.freeze({type:'select',position,frame,hit})),'Pointer select listeners failed');
+      // A listener can synchronously publish a new frame or pointer event.
+      inside=true;throwErrors(events.emit('move',Object.freeze({type:'move',position,frame,hit}),()=>generation===revision),'Pointer move listeners failed');
+    }else throwErrors(events.emit('select',Object.freeze({type:'select',position,frame,hit}),()=>generation===revision),'Pointer select listeners failed');
   }
   function move(e:Event):void {const event=e as PointerEvent;if(event.isPrimary!==false)handle('move',event);}
   function exit(e:Event):void {if(owner&&(e as PointerEvent).isPrimary!==false)throwErrors(leave('pointer'),'Pointer leave listeners failed');}
