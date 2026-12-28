@@ -231,8 +231,9 @@ export class TimeScale implements NumericScale {
   readonly range:Bounds;
   readonly #linear:LinearScale;
   constructor(domain:Bounds,range:Bounds) {
-    validateEpoch(domain[0]);validateEpoch(domain[1]);
-    this.#linear=new LinearScale(domain,range);this.domain=this.#linear.domain;this.range=this.#linear.range;
+    const [start,end]=domain;
+    validateEpoch(start);validateEpoch(end);
+    this.#linear=new LinearScale([start,end],range);this.domain=this.#linear.domain;this.range=this.#linear.range;
     Object.freeze(this);
   }
   map(value:number):number {validateEpoch(value);return this.#linear.map(value);}

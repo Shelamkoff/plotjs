@@ -139,3 +139,23 @@ test('calendar month boundaries project independently on both logical axes throu
   assert.equal(clock.position,horizontal?64:246);
  }
 });
+
+test('time scales validate the exact endpoints used for projection and calendar ticks',()=>{
+ function changingDomain(){
+  const reads=[0,0];
+  const domain=[0,10];
+  for(const i of [0,1])Object.defineProperty(domain,i,{get(){
+   return 10*i+(++reads[i]===1?0:0.5);
+  }});
+  return {domain,reads};
+ }
+ const first=changingDomain();
+ const scale=new TimeScale(first.domain,[100,0]);
+ assert.deepEqual(scale.domain,[0,10]);
+ assert.deepEqual([scale.map(0),scale.invert(0)],[100,10]);
+ assert.deepEqual(first.reads,[1,1]);
+ const second=changingDomain();
+ assert.deepEqual(calendarTimeTicks(second.domain,3),[0,5,10]);
+ assert.deepEqual(second.reads,[1,1]);
+ assert.throws(()=>new TimeScale([0.5,10],[100,0]),RangeError);
+});
