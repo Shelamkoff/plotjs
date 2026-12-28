@@ -34,7 +34,7 @@ export function createFrameUpdater<C>(chart:UpdateChart<C>,scheduler:FrameSchedu
   return bindUpdater<C>({chart,request:scheduler.request.bind(scheduler),cancel:scheduler.cancel.bind(scheduler)});
 }
 function bindUpdater<C>(owner:UpdaterOwner<C>|undefined):FrameUpdater<C> {
-  let committing=false,pending:Ticket<C>|undefined;
+  let committing=false,commitRevision=0,pending:Ticket<C>|undefined;
   let unsubscribe:(()=>void)|undefined;
   function requireActive():UpdaterOwner<C> {if(!owner)throw new Error('Frame updater has been destroyed');return owner;}
   function detach(ticket:Ticket<C>):Payload<C>|undefined {
@@ -63,7 +63,7 @@ function bindUpdater<C>(owner:UpdaterOwner<C>|undefined):FrameUpdater<C> {
   function commit(payload:Payload<C>):void {
     if(!owner)return;
     if(committing)throw new Error('Frame updater is busy');
-    committing=true;
+    committing=true;commitRevision++;
     try{
       const spec=payload.kind==='spec'?payload.spec:resolve(payload.factory);
       // A lazy producer may destroy this binding or its chart. Do not apply a
@@ -103,7 +103,11 @@ function bindUpdater<C>(owner:UpdaterOwner<C>|undefined):FrameUpdater<C> {
     flush():void {
       const owned=requireActive();
       if(committing)throw new Error('Frame updater is busy');
-      const payload=take(owned.cancel);if(payload)commit(payload);
+      // A custom cancel hook may synchronously dispatch or flush a newer
+      // ticket. Never evaluate an older factory after that commit.
+      const before=commitRevision;
+      const payload=take(owned.cancel);
+      if(payload&&commitRevision===before)commit(payload);
     },
     cancel():void {take(owner?.cancel);},
     destroy,

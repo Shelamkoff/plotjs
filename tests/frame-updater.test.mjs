@@ -163,3 +163,28 @@ test('reentrant destruction during request cancels the returned handle and makes
  u=createFrameUpdater(chart,scheduler);u.schedule(spec(2));assert.equal(cancels,1);
  stale();assert.equal(value(chart),1);assert.throws(()=>u.flush(),/destroyed/);chart.destroy();
 });
+
+test('a newer frame committed during scheduler cancellation supersedes the outer flush',()=>{
+ for(const mode of ['flush','dispatch']){
+  const {chart,scheduler,queued,history,fire}=fixture();
+  const cancel=scheduler.cancel.bind(scheduler);
+  let u,evaluations=0;
+  scheduler.cancel=handle=>{
+   cancel(handle);
+   if(handle===0){
+    u.schedule(spec(7));
+    if(mode==='flush')u.flush();else fire();
+   }
+  };
+  u=createFrameUpdater(chart,scheduler);
+  u.scheduleLazy(()=>{evaluations++;return spec(2);});
+  u.flush();
+  assert.equal(value(chart),7,mode);
+  assert.equal(evaluations,0);
+  assert.equal(queued.size,0);
+  history.get(0)();history.get(1)();
+  assert.equal(value(chart),7);
+  u.schedule(spec(9));fire();assert.equal(value(chart),9);
+  chart.destroy();
+ }
+});
