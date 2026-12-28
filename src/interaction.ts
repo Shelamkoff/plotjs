@@ -214,7 +214,16 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
     try{owned.list.remove();}catch(error){errors.push(error);}
     throwErrors(errors,'Legend cleanup failed');
   }
-  try{const {chart,list}=owner!;render(chart.getFrame());root.append(list);cleanups.push(chart.on('update',e=>render(e.frame)));cleanups.push(chart.on('destroy',destroy));}
+  try{
+    const {chart,list}=owner!,initial=chart.getFrame();
+    render(initial);root.append(list);
+    const active=()=>owner!==undefined,message='Legend destroyed during initialization';
+    subscribeOwned(cleanups,active,()=>chart.on('update',e=>render(e.frame)),message);
+    subscribeOwned(cleanups,active,()=>chart.on('destroy',destroy),message);
+    // DOM hooks may have committed a different frame before subscription.
+    const current=chart.getFrame();
+    if(current!==initial)render(current);
+  }
   catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Legend initialization and cleanup failed');}throw error;}
   return Object.freeze({destroy});
 }

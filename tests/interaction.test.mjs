@@ -263,3 +263,31 @@ test('interaction releases a subscription returned after synchronous destruction
  assert.throws(()=>attachInteractions(c,target),/destroyed during initialization/);
  assert.equal(unsubscribed,2);
 });
+
+test('legend follows a chart update made while its list is being attached',()=>{
+ const c=chart(),root=rootFixture(),requests=[];
+ const append=root.append.bind(root);
+ root.append=list=>{append(list);c.update({...spec,hiddenIds:['a']});};
+ try{
+  const legend=mountLegend(c,root,{onToggle:request=>requests.push(request)});
+  const button=root.children[0].children[0].children[0];
+  assert.equal(button.attrs.get('aria-pressed'),'false');
+  button.onclick();
+  assert.deepEqual(requests,[{id:'a',visible:true}]);
+  legend.destroy();
+  assert.equal(root.children.length,0);
+ }finally{c.destroy();}
+});
+
+test('legend releases a subscription returned after synchronous disposal',()=>{
+ const c=chart(),root=rootFixture(),active=new Set();
+ const port={getFrame:()=>c.getFrame(),on(type,listener){
+  const off=c.on(type,listener);
+  active.add(type);
+  if(type==='destroy')c.destroy();
+  return ()=>{active.delete(type);off();};
+ }};
+ assert.throws(()=>mountLegend(port,root),/destroyed/i);
+ assert.deepEqual(root.children,[]);
+ assert.equal(active.size,0);
+});
