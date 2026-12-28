@@ -132,12 +132,16 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function onWheel(e:Event):void {
     const event=e as WheelEvent,owned=owner;
-    if(!owned||publishing||previewing||captureBusy||gesture||event.defaultPrevented||!Number.isFinite(event.deltaY)||event.deltaY===0)return;
+    if(!owned||publishing||previewing||captureBusy||gesture||event.defaultPrevented)return;
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis)return;
+    // Some browsers expose compatibility pixels until deltaMode is read.
+    const unit=event.deltaMode===1?16:event.deltaMode===2?frame.height:1;
+    const deltaY=event.deltaY;
+    if(!Number.isFinite(deltaY)||deltaY===0)return;
     const token=++revision,p=position(owned,{x:event.clientX,y:event.clientY},frame);
     if(!p||!current(owned,frame,token)||!inside(p,frame))return;
     const range=axis.range,anchor=Math.max(0,Math.min(1,(along(p,frame)-range[0])/(range[1]-range[0])));
-    const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?frame.height:1);
+    const delta=deltaY*unit;
     const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
     const nextStart=horizontal?plot.y:plot.x,nextSpan=horizontal?plot.height:plot.width;
     const factor=Math.exp(Math.max(-4,Math.min(4,-delta*owned.sensitivity)));

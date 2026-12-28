@@ -423,3 +423,19 @@ test('resize observation cannot attach after synchronous destruction or a late h
  assert.throws(()=>observeChartSize(chart,{ownerDocument:{defaultView:{ResizeObserver:Observer}}},()=>{}),/destroyed during initialization/);
  assert.equal(observes,0);assert.equal(disconnects,1);assert.equal(unsubscribed,1);
 });
+
+test('wheel zoom reads line units before legacy pixel-normalized deltas',()=>{
+ const chart=createChartEngine(base,renderer),target=new Target(),requests=[];
+ attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange:r=>requests.push(r.viewport)});
+ try{
+  target.fire('wheel',{deltaY:-32,deltaMode:0});
+  // Some engines expose pixels until the consumer opts into native units.
+  let nativeUnits=false;
+  const event={clientX:200,clientY:100,cancelable:true,preventDefault(){this.defaultPrevented=true;},
+   get deltaMode(){nativeUnits=true;return 1;},get deltaY(){return nativeUnits?-2:-32;}};
+  for(const listener of target.listeners.get('wheel'))listener(event);
+  assert.equal(event.defaultPrevented,true);
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests[1],requests[0]);
+ }finally{chart.destroy();}
+});
