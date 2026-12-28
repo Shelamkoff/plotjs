@@ -210,6 +210,9 @@ test('native overlay FIFO bars retain independently calculated rectangles and cl
   function verify(scene,index,rows){
    const hits=expected(rows);
    assert.deepEqual(scene.plot,{x:64,y:64,width:1024,height:1024});
+   // A bad FIFO offset shifts thousands of bars. Diagnose the first one
+   // before Node builds a multi-gigabyte diff of the full target array.
+   assert.deepEqual(scene.hitTargets[0],hits[0]);
    assert.deepEqual(scene.hitTargets,hits);
    assert.deepEqual(scene.marks,[{type:'rects',color:'red',coordinates:Float64Array.from(hits.flatMap(({geometry:g})=>[g.x,g.y,g.width,g.height]))}]);
    for(const hit of [hits[0],hits[Math.floor(hits.length/2)],hits.at(-1)]){
