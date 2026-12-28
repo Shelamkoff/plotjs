@@ -126,6 +126,12 @@ test('interaction discards superseded move and select observations at each exter
    if(action==='nested')expectedQueries.push([200,150,0]);
    assert.deepEqual(queries,expectedQueries);
    assert.equal(seen.length,action==='nested'?1:0,'superseded event must not publish');
+   if(action==='update'){
+    const leaves=[];
+    binding.on('leave',event=>leaves.push(event.reason));
+    listeners.get('pointerleave')(eventAt(180));
+    assert.deepEqual(leaves,[],'discarded hits must not leave the pointer inside');
+   }
    if(action==='destroy'){
     assert.equal(disposed,1);assert.equal(listeners.size,0);
     const before=[frameReads,mapped.length,queries.length];
@@ -320,5 +326,18 @@ test('a nested pointer entry supersedes the pending leave for later subscribers'
   enter();
   target.fire('pointerleave');
   assert.deepEqual(seen,['move','move']);
+ }finally{c.destroy();}
+});
+
+test('a chart update while already outside does not hide the only pointer leave',()=>{
+ const c=chart(),target=new Target(),seen=[];
+ const binding=attachInteractions(c,target,{mapPointer:p=>p});
+ binding.on('leave',()=>c.update({...spec,width:450}));
+ binding.on('move',()=>seen.push('move'));
+ binding.on('leave',event=>seen.push(event.reason));
+ try{
+  target.fire('pointermove',{clientX:200,clientY:150});
+  target.fire('pointerleave');
+  assert.deepEqual(seen,['move','pointer']);
  }finally{c.destroy();}
 });

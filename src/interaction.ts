@@ -33,12 +33,15 @@ export function attachInteractions(chart:InteractionChart,target:ChartTarget,opt
 }
 function bindInteractions(owner:InteractionOwner|undefined):InteractionController {
   const events=new EventHub<InteractionEvents>(),cleanups:(()=>void)[]=[];
-  let inside=false,generation=0;
+  let inside=false,generation=0,lastMove=0;
   function leave(reason:InteractionEvents['leave']['reason']):unknown[]{
-    const revision=++generation;
+    generation++;
     if(!inside)return [];
     inside=false;
-    return events.emit('leave',Object.freeze({type:'leave',reason}),()=>generation===revision);
+    // Only re-entry supersedes this exit. A redraw while already outside
+    // invalidates pending hit tests but does not publish another leave.
+    const previousMove=lastMove;
+    return events.emit('leave',Object.freeze({type:'leave',reason}),()=>lastMove===previousMove);
   }
   function handle(type:'move'|'select',event:MouseEvent):void {
     const owned=owner;if(!owned)return;
@@ -57,7 +60,8 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
     if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
     if(type==='move'){
       // A listener can synchronously publish a new frame or pointer event.
-      inside=true;throwErrors(events.emit('move',Object.freeze({type:'move',position,frame,hit}),()=>generation===revision),'Pointer move listeners failed');
+      inside=true;lastMove=revision;
+      throwErrors(events.emit('move',Object.freeze({type:'move',position,frame,hit}),()=>generation===revision),'Pointer move listeners failed');
     }else throwErrors(events.emit('select',Object.freeze({type:'select',position,frame,hit}),()=>generation===revision),'Pointer select listeners failed');
   }
   function move(e:Event):void {const event=e as PointerEvent;if(event.isPrimary!==false)handle('move',event);}
