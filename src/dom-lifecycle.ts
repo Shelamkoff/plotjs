@@ -21,3 +21,9 @@ export function subscribeOwned(cleanups:(()=>void)[],current:()=>boolean,subscri
   if(!current()){off();throw new Error(message);}
   cleanups.push(off);
 }
+
+/** Document.activeElement reports the host for controls inside a shadow tree. */
+export function activeElementOf(node:Element):Element|null {
+  const root=node.getRootNode?.();
+  return root&&'activeElement' in root?(root as Document|ShadowRoot).activeElement:node.ownerDocument.activeElement;
+}

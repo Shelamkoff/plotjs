@@ -1,3 +1,4 @@
+import {activeElementOf} from './dom-lifecycle.js';
 import type {InspectableChart,ChartFrame} from './engine.js';
 import type {HitTarget} from './hit.js';
 import {EventHub} from './events.js';
@@ -142,7 +143,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
     set(nodes.buttons.next,'aria-disabled',String(atEnd));set(nodes.buttons.last,'aria-disabled',String(atEnd));set(nodes.buttons.go,'aria-disabled',String(next===undefined));
     nodes.input.max=String(n);nodes.input.readOnly=next===undefined;set(nodes.input,'aria-disabled',String(next===undefined));
     // Preserve a draft typed into the jump input across automatic frames.
-    const preserveDraft=!announce&&next!==undefined&&index!==undefined&&nodes.input.ownerDocument.activeElement===nodes.input;
+    const preserveDraft=!announce&&next!==undefined&&index!==undefined&&activeElementOf(nodes.input)===nodes.input;
     if(!preserveDraft)nodes.input.value=next===undefined?'':String(next+1);
     const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&nodes.input.getAttribute('aria-invalid')==='true'&&
       (!Number.isSafeInteger(draft)||draft<1||draft>n);
@@ -233,8 +234,9 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
   }
   try{
     const owned=active(),{root,nodes}=owned;
-    refresh();
+    // A structural adapter may commit a new frame before attaching its listener.
     subscribe('update',refresh);subscribe('destroy',destroy);
+    refresh();
     for(const action of ['first','previous','next','last','go'] as const)listen(nodes.buttons[action],'click',actionListener(action,navigate));
     listen(nodes.section,'keydown',keydown);
     listen(nodes.input,'input',editDraft);

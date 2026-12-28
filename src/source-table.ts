@@ -1,3 +1,4 @@
+import {activeElementOf} from './dom-lifecycle.js';
 import type {SourceData,SourceReader,SourceRow} from './source-data.js';
 import {openSource} from './source-data.js';
 
@@ -116,7 +117,7 @@ function bind(owner:Owner|undefined):SourceTable {
         nodes.buttons[action].setAttribute('aria-disabled',String(disabled));
       }
       nodes.input.max=String(nextPages);nodes.input.readOnly=!nextPages;nodes.input.setAttribute('aria-disabled',String(!nextPages));
-      const preserveDraft=!announce&&nextPages!==0&&pages!==0&&nodes.input.ownerDocument.activeElement===nodes.input;
+      const preserveDraft=!announce&&nextPages!==0&&pages!==0&&activeElementOf(nodes.input)===nodes.input;
       if(!preserveDraft)nodes.input.value=nextPages?String(nextPage+1):'';
       const draft=nodes.input.valueAsNumber,invalid=preserveDraft&&nodes.input.getAttribute('aria-invalid')==='true'&&
         (!Number.isSafeInteger(draft)||draft<1||draft>nextPages);

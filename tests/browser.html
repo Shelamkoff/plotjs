@@ -1,8 +1,8 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {ColumnarData,RingBuffer,buildScene,previewChartLayout,prepareViewportLayout, darkTheme} from '../dist/index.js';
+import {ColumnarData,RingBuffer,buildScene,previewChartLayout,prepareViewportLayout,createSourceData, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas,createCanvasTextMeasurer} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
-import {mountChartOverlay,mountLegend,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
+import {mountChartOverlay,mountLegend,mountSourceTable,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
@@ -598,6 +598,22 @@ try {
  inspectionChart.update({...inspectionSpec,xAxis:{domain:[0,2],viewport:[.5,1.5]}});
  nav.goTo(0);check(layer.style.display==='none','Offscreen datum was highlighted');
  nav.goTo(1);check(layer.style.display===''&&markerMatches(),'Visible datum highlight');
+ // The document exposes only the shadow host while an inner control has focus.
+ const host=document.createElement('div');document.body.append(host);
+ const shadow=host.attachShadow({mode:'closed'}),controls=document.createElement('div');shadow.append(controls);
+ const shadowNav=mountDatumNavigator(inspectionChart,controls);
+ const source=createSourceData(inspectionSpec),table=mountSourceTable(source,controls,{pageSize:1});
+ const legend=mountLegend(inspectionChart,controls,{onToggle(){}});
+ const jump=controls.querySelector('[data-plotjs-role="datum-jump"]');
+ jump.focus();jump.value='3';inspectionChart.update(inspectionSpec);
+ check(jump.value==='3','Shadow navigator lost position draft');
+ const page=controls.querySelector('[data-plotjs-role="source-jump"]');
+ page.focus();page.value='2';table.update(createSourceData(inspectionSpec));
+ const legendButton=()=>controls.querySelector('ul button');
+ legendButton().focus();inspectionChart.update(inspectionSpec);
+ check(shadow.activeElement===legendButton(),'Shadow legend lost focus after redraw');
+ check(page.value==='2','Shadow table lost page draft');
+ legend.destroy();table.destroy();shadowNav.destroy();host.remove();
  inspectionChart.destroy();check(inspectionRoot.children.length===0&&layerRoot.children.length===0,'Navigator and highlight cleanup');inspectionRoot.remove();layerRoot.remove();highlight.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}

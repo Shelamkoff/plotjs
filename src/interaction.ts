@@ -1,7 +1,7 @@
 import type { Chart, ChartFrame } from './engine.js';
 import type { HitResult } from './hit.js';
 import { EventHub } from './events.js';
-import {installOwnedResource,subscribeOwned} from './dom-lifecycle.js';
+import {activeElementOf,installOwnedResource,subscribeOwned} from './dom-lifecycle.js';
 
 import {point,mapClientPoint} from './pointer.js';
 import type {ChartTarget,Position,PointerMapper} from './pointer.js';
@@ -180,7 +180,8 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
     const owned=owner;if(!owned)return;
     const {chart,list,toggle}=owned,doc=list.ownerDocument;
     const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,LegendButton>();
-    const focused=[...buttons].find(([,button])=>button.node===doc.activeElement)?.[0];
+    const activeElement=activeElementOf(list);
+    const focused=[...buttons].find(([,button])=>button.node===activeElement)?.[0];
     let published=false;
     try{
     for(const item of frame.legend){

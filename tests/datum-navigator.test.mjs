@@ -344,3 +344,17 @@ test('invalid datum jump exposes its accessible error state and preserves only a
  f.chart.destroy();input.setAttribute('aria-invalid','true');stale({});
  assert.equal(input.getAttribute('aria-invalid'),'true','removed input callback must be inert');
 });
+
+test('navigator mounts on the frame committed during update subscription',()=>{
+ const {chart}=engine(),root=fixture(),on=chart.on.bind(chart);
+ chart.on=(type,listener)=>{
+  if(type==='update')chart.update(cfg([{x:10,y:42}]));
+  return on(type,listener);
+ };
+ const nav=mountDatumNavigator(chart,root);
+ try{
+  assert.equal(nav.getSelection().count,1);
+  assert.equal(nav.getSelection().frame,chart.getFrame());
+  assert.equal(value(root,'y'),'42');
+ }finally{nav.destroy();chart.destroy();}
+});
