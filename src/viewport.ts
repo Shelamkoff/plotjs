@@ -1,7 +1,7 @@
 import {LinearScale,LogScale,TimeScale} from './scales.js';
 import type {Bounds,NumericScale} from './scales.js';
 import type {SeriesScale} from './series.js';
-import {exactAffine,exactLogAnchorResidual,exactViewportBounds,relativeLogOffsets} from './affine-fallback.js';
+import {exactAffine,exactAffineAnchorResidual,exactLogAnchorResidual,exactViewportBounds,relativeLogOffsets} from './affine-fallback.js';
 import {logDistance as logDelta,scaledLogShift} from './log-arithmetic.js';
 
 export type AxisKind='linear'|'log'|'time'|'category';
@@ -226,22 +226,10 @@ export function solveViewportZoom(axis:AxisView,factor:number,options:ViewportZo
       range=>zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,range)),
       (viewport,range)=>logAnchorError(axis,viewport,range,sourcePixel,position),Math.abs(sourcePixel-position));
   }
-  // Time uses a continuous millisecond coordinate for error measurement,
-  // while proposed viewport endpoints still obey TimeScale's integer rule.
-  const scoringKind=axis.kind==='time'?'linear':axis.kind;
-  const anchorValue=numericScale(scoringKind,axis.domain,originalRange).invert(sourcePixel);
   return solveRangeCandidates(axis,predicted,previewRange,maxPasses,tolerance,
     range=>zoomViewportAt(axis,factor,sourceAnchor,rangeFraction(position,range)),
-    (viewport,range)=>{
-      const scale=numericScale(scoringKind,viewport,range);
-      try{
-        const projected=projectionScale(scale,{kind:scoringKind,fullDomain:axis.fullDomain,domain:viewport,range}).map(anchorValue);
-        return Math.abs(projected-position);
-      }catch(error){
-        if(!(error instanceof UnrepresentableProjectionError))throw error;
-        return Infinity;
-      }
-    },Math.abs(sourcePixel-position));
+    (viewport,range)=>exactAffineAnchorResidual(axis.domain,viewport,sourcePixel,originalRange,range,position),
+    Math.abs(sourcePixel-position));
 }
 function solveRangeCandidates(axis:AxisView,predicted:Bounds,previewRange:ViewportRangePreviewOptions['previewRange'],maxPasses:number,tolerance:number,
   propose:(range:Bounds)=>Bounds,score:(viewport:Bounds,range:Bounds)=>number,unchangedError:number):ViewportZoomResult|undefined {
@@ -270,10 +258,6 @@ function panFraction(position:number,range:Bounds):number {
   if(!Number.isFinite(fraction))throw new RangeError('Unrepresentable pan anchor');
   return fraction;
 }
-function linearSpanRatio(a:number,b:number,c:number,d:number):number {
-  const original=b-a,candidate=d-c;
-  return Number.isFinite(original)&&Number.isFinite(candidate)?original/candidate:(b/2-a/2)/(d/2-c/2);
-}
 /** Evaluate the virtual log anchor relative to the nearer source
  * endpoint and the candidate endpoint nearer the target pixel. The
  * residual is formed before rounding to a physical coordinate, so even
@@ -291,16 +275,9 @@ function logAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourcePositio
     sourcePosition,sourceRange,candidateRange,target);
 }
 /** Predict a virtual anchor without converting it to a rounded datum. */
-function panAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourceFraction:number,sourcePosition:number,target:number):number {
+function panAnchorError(axis:AxisView,viewport:Bounds,range:Bounds,sourcePosition:number,target:number):number {
   if(axis.kind==='log')return logAnchorError(axis,viewport,range,sourcePosition,target);
-  const [a,b]=axis.domain,[c,d]=viewport;
-  const origin=outsideFraction(a,c,d);
-  const ratio=linearSpanRatio(a,b,c,d);
-  const fraction=origin+sourceFraction*ratio;
-  if(!Number.isFinite(fraction))return Infinity;
-  const projected=range[0]+(range[1]-range[0])*fraction;
-  const finite=Number.isFinite(projected)?projected:exactAffine(fraction,0,1,range[0],range[1]);
-  return Number.isFinite(finite)?Math.abs(finite-target):Infinity;
+  return exactAffineAnchorResidual(axis.domain,viewport,sourcePosition,axis.range,range,target);
 }
 /** Pan by preserving the original transformed window span and carrying
  * a virtual cursor anchor from sourcePosition to targetPosition. */
@@ -320,7 +297,7 @@ export function solveViewportPan(axis:AxisView,options:ViewportPanOptions):Viewp
     const difference=sourcePosition-targetPosition;
     const shift=sameBounds(range,original)&&Number.isFinite(difference)?difference/(original[1]-original[0]):delta;
     return panViewport(axis,shift);
-  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,sourcePosition,targetPosition),unchangedError);
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourcePosition,targetPosition),unchangedError);
 }
 
 
@@ -340,5 +317,5 @@ export function solveViewportPinch(axis:AxisView,factor:number,options:ViewportP
     if(span>=1&&b-a>NARROW_NORMALIZED_SPAN)return full.domain;
     const targetFraction=panFraction(targetPosition,range);
     return transformedWindow(axis,full,a,b,factor,sourceFraction,targetFraction);
-  },(viewport,range)=>panAnchorError(axis,viewport,range,sourceFraction,sourcePosition,targetPosition),Math.abs(sourcePosition-targetPosition));
+  },(viewport,range)=>panAnchorError(axis,viewport,range,sourcePosition,targetPosition),Math.abs(sourcePosition-targetPosition));
 }

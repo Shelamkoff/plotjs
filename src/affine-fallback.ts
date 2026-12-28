@@ -324,11 +324,25 @@ export function relativeLogOffsets(width:number,factor:number,source:number,targ
  * precedes the final division. */
 export function exactLogAnchorResidual(origin:number,sourceSpan:number,candidateSpan:number,sourcePosition:number,
   sourceRange:readonly [number,number],range:readonly [number,number],target:number):number {
+  return anchorResidual(decode(origin),decode(sourceSpan),decode(candidateSpan),sourcePosition,sourceRange,range,target);
+}
+
+/** Keep the virtual data coordinate continuous even when it falls
+ * between adjacent representable timestamps or numeric values. */
+export function exactAffineAnchorResidual(source:readonly [number,number],candidate:readonly [number,number],
+  sourcePosition:number,sourceRange:readonly [number,number],range:readonly [number,number],target:number):number {
+  const a=decode(source[0]),c=decode(candidate[0]);
+  return anchorResidual(subtract(a,c),subtract(decode(source[1]),a),subtract(decode(candidate[1]),c),
+    sourcePosition,sourceRange,range,target);
+}
+
+function anchorResidual(origin:Dyadic,sourceSpan:Dyadic,candidateSpan:Dyadic,sourcePosition:number,
+  sourceRange:readonly [number,number],range:readonly [number,number],target:number):number {
   const sourceStart=decode(sourceRange[0]),candidateStart=decode(range[0]);
   const sourcePixels=subtract(decode(sourceRange[1]),sourceStart),candidatePixels=subtract(decode(range[1]),candidateStart);
-  const relative=add(multiply(decode(origin),sourcePixels),
-    multiply(decode(sourceSpan),subtract(decode(sourcePosition),sourceStart)));
-  const denominator=multiply(sourcePixels,decode(candidateSpan));
+  const relative=add(multiply(origin,sourcePixels),
+    multiply(sourceSpan,subtract(decode(sourcePosition),sourceStart)));
+  const denominator=multiply(sourcePixels,candidateSpan);
   const numerator=add(multiply(subtract(candidateStart,decode(target)),denominator),multiply(candidatePixels,relative));
   return Math.abs(roundQuotient(numerator.n,denominator.n,numerator.e-denominator.e));
 }

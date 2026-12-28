@@ -90,3 +90,22 @@ test('time quantizes endpoints but scores the continuous virtual anchor, with po
   {viewport:[-3,1],pixelError:12.5,converged:false,passes:0});
  assert.equal(calls,0);assert.deepEqual(axis.domain,[-3,1]);
 });
+
+test('wheel zoom preserves sub-millisecond anchors at large epoch offsets',()=>{
+ const base=8_000_000_000_000_000;
+ const axis={kind:'time',fullDomain:[base,base+8],domain:[base,base+8],range:[0,80]};
+ // The cursor is 2.75 ms past the origin. Integer endpoints [1,5]
+ // put it 1.75 ms into a 4 ms window, at pixel 35.
+ const result=solveViewportZoom(axis,2,{position:27.5,nextRange:axis.range,previewRange:()=>axis.range});
+ assert.deepEqual(result,{viewport:[base+1,base+5],pixelError:7.5,converged:false,passes:1});
+});
+
+test('pan measures the residual before rounding a large absolute pixel coordinate',()=>{
+ const base=1e16;
+ const axis={kind:'linear',fullDomain:[-8,8],domain:[0,8],range:[base,base+8]};
+ // Source value 2 lands halfway across the new six-pixel range.
+ // Its offset is 3, one pixel short of the requested offset of 4.
+ const result=solveViewportPan(axis,{sourcePosition:base+2,targetPosition:base+4,
+  nextRange:axis.range,previewRange:()=>[base,base+6],maxPasses:1});
+ assert.deepEqual(result,{viewport:[-2,6],pixelError:1,converged:false,passes:1});
+});
