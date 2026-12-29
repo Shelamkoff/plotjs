@@ -231,6 +231,93 @@ try {
  check(JSON.stringify(adaptiveGridSvg.plot)===JSON.stringify(adaptiveGridScene.plot)&&JSON.stringify(adaptiveGridSvg.xTicks)===JSON.stringify(adaptiveGridScene.xTicks)&&JSON.stringify(adaptiveGridSvg.yTicks)===JSON.stringify(adaptiveGridScene.yTicks),'Adaptive grid renderer parity');
  check((svg.querySelector('[data-plotjs-role="grid"]').getAttribute('d').match(/M/g)||[]).length===adaptiveGridSvg.xTicks.length+adaptiveGridSvg.yTicks.length,'One grid path segment per retained primary tick');
  multiSvg.destroy();
+ // SVG physical side labels must stay outside the plot independently of
+ // the host's inherited direction, without changing its bidi text order.
+ {
+  const namespace='http://www.w3.org/2000/svg';
+  const languages=['Value','ערך 12 (m)','قيمة 12 (m)'];
+  for(const orientation of ['vertical','horizontal'])for(const incremental of [false,true])for(const words of languages){
+   const host=document.createElement('div'),target=document.createElementNS(namespace,'svg'),raster=document.createElement('canvas'),reference=document.createElementNS(namespace,'svg');
+   host.dir='ltr';host.append(target,raster,reference);document.body.append(host);
+   reference.setAttribute('width','300');reference.setAttribute('height','60');
+   const measure=createCanvasTextMeasurer(document.createElement('canvas').getContext('2d'));
+   const data=new ColumnarData({x:Float64Array.of(1),y:Float64Array.of(1)});
+   const spec={width:720,height:400,orientation,insets:{left:160,right:160,top:60,bottom:60},
+    series:[{id:'point',kind:'scatter',data,style:{radius:3,fill:'#ff0000'}}],
+    theme:{background:'#ffffff',foreground:'#000000',font:'18px sans-serif',gridWidth:0,axisWidth:0},
+    xAxis:{domain:[0,2],ticks:3,format:v=>`${words} X ${v}`},
+    yAxis:{domain:[0,2],ticks:3,format:v=>`${words} Y ${v}`},
+    yAxes:[{id:'right',domain:[0,2],ticks:3,format:v=>`${words} R ${v}`}],
+    axisLabelLayout:{autoInsets:true,measure}};
+   const chart=createSvgChart(target,spec,{incremental}),canvasChart=createChart(raster,spec);
+   const labelNode=(value)=>[...target.querySelectorAll('[data-plotjs-role="labels"] text')].find(n=>n.textContent===value);
+   const glyphs=node=>{const points=Array.from({length:node.getNumberOfChars()},(_,i)=>node.getStartPositionOfChar(i).x);return points.map(x=>x-points[0]);};
+   const inspect=direction=>{
+    const scene=chart.getScene(),plot=scene.plot,gap=scene.theme.tickGap;
+    check(JSON.stringify(scene.plot)===JSON.stringify(canvasChart.getScene().plot),'RTL SVG/Canvas scene geometry');
+    const sides=[['left',scene.yTicks,plot.x-gap],...scene.valueAxes.filter(a=>a.side==='right').map(a=>['right',a.ticks,a.position+gap])];
+    for(const [side,ticks,anchor] of sides)for(const tick of ticks.filter(t=>t.labelVisible!==false)){
+     const node=labelNode(tick.label),box=node.getBBox();
+     check(getComputedStyle(node).direction===direction,'RTL inherited text direction '+side);
+     check(box.width>0&&Math.abs(Number(node.getAttribute('x'))-anchor)<.01,'RTL physical axis anchor position '+side);
+     const expectedAnchor=side==='left'?(direction==='rtl'?'start':'end'):(direction==='rtl'?'end':'start');
+     check(node.getAttribute('text-anchor')===expectedAnchor,'RTL exact physical text anchor '+side);
+     // A font may overhang its typographic anchor; distinguish the full
+     // side inversion from small engine-dependent glyph overhangs.
+     check(side==='left'?box.x+box.width*.75<anchor:box.x+box.width*.25>anchor,'RTL physical outward glyph bounds '+side+' '+orientation+' '+direction+' '+words);
+     // A separately shaped native SVG text provides a bidi-order reference;
+     // text-anchor changes must translate rather than reorder characters.
+     const ref=document.createElementNS(namespace,'text');ref.setAttribute('x','150');ref.setAttribute('y','30');ref.setAttribute('text-anchor','middle');ref.style.font=scene.theme.font;ref.textContent=tick.label;reference.append(ref);
+     const actual=glyphs(node),expected=glyphs(ref);ref.remove();
+     check(actual.length===expected.length&&actual.every((x,i)=>Math.abs(x-expected[i])<.5),'RTL native bidi glyph order '+side+' '+words);
+    }
+    for(const tick of scene.xTicks.filter(t=>t.labelVisible!==false))check(labelNode(tick.label).getAttribute('text-anchor')==='middle','RTL horizontal label remains centered');
+    // Canvas uses physical left/right alignment: count black ink through
+    // the middle tick strip independently of SVG bounding-box geometry.
+    const ctx=raster.getContext('2d'),image=ctx.getImageData(0,0,raster.width,raster.height),ink=[0,0,0];
+    const center=plot.y+plot.height/2;
+    for(let y=Math.ceil(center-15);y<=Math.floor(center+15);y++)for(let x=0;x<raster.width;x++){
+     const i=(y*raster.width+x)*4;
+     if(image.data[i]<80&&image.data[i+1]<80&&image.data[i+2]<80)ink[x<plot.x?0:x>plot.x+plot.width?2:1]++;
+    }
+    check(ink[0]>0&&ink[1]<(ink[0]+ink[2])*.1&&(orientation==='vertical'?ink[2]>0:ink[2]===0),'RTL Canvas physical ink outside plot '+orientation+' '+direction);
+   };
+   try{
+    inspect('ltr');
+    const oldAxes=target.querySelector('[data-plotjs-role="axes"]'),oldPlot=target.querySelector('[data-plotjs-role="plot"]'),oldMark=oldPlot.firstChild;
+    host.style.direction='rtl';chart.update(spec);canvasChart.update(spec);inspect('rtl');
+    if(incremental)check(target.querySelector('[data-plotjs-role="axes"]')!==oldAxes&&target.querySelector('[data-plotjs-role="plot"]')===oldPlot&&oldPlot.firstChild===oldMark,'RTL retained update replaces only axes');
+    const rtlAxes=target.querySelector('[data-plotjs-role="axes"]');
+    host.style.direction='';host.dir='rtl';chart.update(spec);canvasChart.update(spec);inspect('rtl');
+    if(incremental)check(target.querySelector('[data-plotjs-role="axes"]')===rtlAxes,'RTL identical resolved direction retains axes');
+    const rotated={...spec,...(orientation==='vertical'?{yAxis:{...spec.yAxis,labelRotation:-30},yAxes:[{...spec.yAxes[0],labelRotation:30}]}:{xAxis:{...spec.xAxis,labelRotation:-30}})};
+    chart.update(rotated);
+    for(const tick of chart.getScene().yTicks.filter(t=>t.labelVisible!==false)){
+     const node=labelNode(tick.label);check(node.getAttribute('text-anchor')==='middle'&&node.hasAttribute('transform')&&getComputedStyle(node).direction==='rtl','RTL rotated label stays centered and inherits direction');
+    }
+    host.dir='ltr';chart.update(spec);canvasChart.update(spec);inspect('ltr');
+   }finally{chart.destroy();canvasChart.destroy();host.remove();}
+  }
+  // Detached explicit direction is known before insertion; later host
+  // changes can be handled by the ordinary explicit chart update.
+  const host=document.createElement('div'),target=document.createElementNS(namespace,'svg');host.dir='rtl';host.append(target);
+  const config={width:400,height:240,series:[],yAxis:{domain:[0,2],ticks:3,format:v=>'Detached '+v}};
+  const chart=createSvgChart(target,config,{incremental:true});document.body.append(host);
+  try{
+   const labels=[...target.querySelectorAll('text')].filter(n=>n.textContent.startsWith('Detached '));
+   check(labels.length===3&&labels.every(n=>n.getBBox().x+n.getBBox().width<=Number(n.getAttribute('x'))+.5),'Detached RTL axis direction fallback');
+  }finally{chart.destroy();host.remove();}
+  // A chart created by this module can render into another same-origin
+  // document whose inherited direction differs from this document.
+  const iframe=document.createElement('iframe');iframe.width='440';iframe.height='270';document.body.append(iframe);
+  const embedded=iframe.contentDocument;embedded.documentElement.dir='rtl';
+  const embeddedSvg=embedded.body.appendChild(embedded.createElementNS(namespace,'svg'));
+  const embeddedChart=createSvgChart(embeddedSvg,config);
+  try{
+   const labels=[...embeddedSvg.querySelectorAll('text')].filter(n=>n.textContent.startsWith('Detached '));
+   check(labels.length===3&&labels.every(n=>iframe.contentWindow.getComputedStyle(n).direction==='rtl'&&n.getBBox().x+n.getBBox().width<=Number(n.getAttribute('x'))+.5),'SVG direction comes from the actual owner document');
+  }finally{embeddedChart.destroy();iframe.remove();}
+ }
  const donut={width:400,height:240,hitTesting:true,kind:'donut',theme:{background:'#ffffff'},data:[{id:'a',value:1,color:'#ff0000'}]};
  const donutCanvas=createRadialChart(canvas,donut,{pixelRatio:2}),donutSvg=createSvgRadialChart(svg,donut);
  const radialScene=donutCanvas.getScene(),[cx,cy,inner,outer]=radialScene.marks[0].coordinates;

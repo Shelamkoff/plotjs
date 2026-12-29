@@ -259,3 +259,25 @@ test('SVG serializes independent literal geometry, rotated accessible labels and
  assert.deepEqual(Object.fromEntries(labels[2].attrs),{x:'26',y:'160','text-anchor':'end','dominant-baseline':'central'});
  assert.equal(labels[1].attrs.has('aria-label'),false);
 });
+
+test('SVG maps direction-relative anchors onto physical axis sides in the target document',()=>{
+ for(const orientation of ['vertical','horizontal']){
+  const svg=fixture();let direction='rtl',reads=0;svg.isConnected=true;
+  svg.ownerDocument.defaultView={getComputedStyle(target){assert.equal(target,svg);reads++;return {direction};}};
+  const scene=buildScene(spec({orientation,xAxis:{format:v=>`X${v}`},yAxis:{format:v=>`Y${v}`},yAxes:[{id:'right',format:v=>`R${v}`}]}));
+  const label=tick=>all(svg,'text').find(node=>node.textContent===tick.label);
+  for(const observed of ['rtl','ltr']){
+   direction=observed;renderSvg(svg,scene);
+   for(const tick of scene.yTicks)assert.equal(label(tick).attrs.get('text-anchor'),observed==='rtl'?'start':'end');
+   for(const tick of scene.xTicks)assert.equal(label(tick).attrs.get('text-anchor'),'middle');
+   for(const axis of scene.valueAxes.slice(1))for(const tick of axis.ticks)
+    assert.equal(label(tick).attrs.get('text-anchor'),axis.side==='right'?(observed==='rtl'?'end':'start'):'middle');
+  }
+  assert.equal(reads,2);
+  // Detached explicit direction takes precedence over the future document default.
+  svg.isConnected=false;svg.parentElement={style:{direction:'rtl'},parentElement:null};
+  renderSvg(svg,scene);assert.equal(label(scene.yTicks[0]).attrs.get('text-anchor'),'start');
+  svg.style.direction='ltr';renderSvg(svg,scene);assert.equal(label(scene.yTicks[0]).attrs.get('text-anchor'),'end');
+  assert.equal(reads,2);
+ }
+});

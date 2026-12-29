@@ -35,7 +35,21 @@ function axisLabel(doc:Document,tick:Tick,attributes:Attributes):SVGTextElement 
   if(tick.displayLabel!==undefined)text.setAttribute('aria-label',tick.label);
   return text;
 }
-function axes(doc:Document,scene:Scene):SVGGElement {
+/** Text anchors are direction-relative in SVG, while plot sides are physical.
+ * Read the target's own document style when connected; a detached target
+ * can only provide explicit direction or its document's default so far. */
+function rtlAxisLabels(svg:SVGSVGElement):boolean {
+  const doc=svg.ownerDocument,view=doc.defaultView;
+  const direction=svg.isConnected?view?.getComputedStyle?.(svg).direction:undefined;
+  if(direction==='rtl'||direction==='ltr')return direction==='rtl';
+  for(let node:Element|null=svg;node;node=node.parentElement){
+    const explicit=(node as HTMLElement|SVGElement).style?.direction||node.getAttribute?.('direction')||node.getAttribute?.('dir');
+    if(explicit==='rtl'||explicit==='ltr')return explicit==='rtl';
+  }
+  const root=doc.documentElement;
+  return !!root&&(view?.getComputedStyle?.(root).direction||root.getAttribute('dir'))==='rtl';
+}
+function axes(doc:Document,scene:Scene,rtl:boolean):SVGGElement {
   const {x,y,width,height}=scene.plot,bottom=y+height,right=x+width;
   const group=element(doc,'g',{'data-plotjs-role':'axes'});
   const grid=element(doc,'path',{d:[...scene.xTicks.map(t=>line(t.position,y,t.position,bottom)),...scene.yTicks.map(t=>line(x,t.position,right,t.position))].join(''),fill:'none','stroke-width':scene.theme.gridWidth,'data-plotjs-role':'grid'});
@@ -47,11 +61,11 @@ function axes(doc:Document,scene:Scene):SVGGElement {
   if(labels.style.font==='')throw new TypeError('Invalid SVG font: '+scene.theme.font);
   paint(labels,scene.theme.foreground,'fill');
   for(const tick of scene.xTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:tick.position,y:bottom+scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'hanging'}));}
-  for(const tick of scene.yTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':'end','dominant-baseline':'central'}));}
+  for(const tick of scene.yTicks){if(tick.labelVisible===false)continue;labels.append(axisLabel(doc,tick,{x:x-scene.theme.tickGap,y:tick.position,'text-anchor':rtl?'start':'end','dominant-baseline':'central'}));}
   for(const axis of scene.valueAxes.slice(1))for(const tick of axis.ticks) {
     if(tick.labelVisible===false)continue;
     labels.append(axisLabel(doc,tick,axis.side==='right'
-      ?{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':'start','dominant-baseline':'central'}
+      ?{x:axis.position+scene.theme.tickGap,y:tick.position,'text-anchor':rtl?'end':'start','dominant-baseline':'central'}
       :{x:tick.position,y:axis.position-scene.theme.tickGap,'text-anchor':'middle','dominant-baseline':'text-after-edge'}));
   }
   group.append(labels);return group;
@@ -144,7 +158,7 @@ export function renderSvg(svg:SVGSVGElement,scene:RenderScene):void {
   const doc=svg.ownerDocument;
   // Prepare and validate everything off-DOM. No markup parsing or URL references.
   const group=element(doc,'g',{'data-plotjs-role':'chart'});
-  group.append(background(doc,scene));if(scene.coordinateSystem==='cartesian')group.append(axes(doc,scene));
+  group.append(background(doc,scene));if(scene.coordinateSystem==='cartesian')group.append(axes(doc,scene,rtlAxisLabels(svg)));
   const plot=element(doc,'svg',plotAttributes(scene));
   for(const mark of scene.marks)drawMark(doc,mark,node=>plot.append(node));
   group.append(plot);svg.replaceChildren(group);sizeTarget(svg,scene);
@@ -152,8 +166,8 @@ export function renderSvg(svg:SVGSVGElement,scene:RenderScene):void {
 function plotKey(scene:RenderScene):readonly number[] {
   const {x,y,width,height}=scene.plot;return [x,y,width,height];
 }
-function axesKey(scene:Scene):readonly (string|number)[] {
-  const t=scene.theme,key:(string|number)[]=[...plotKey(scene),t.grid,t.axis,t.foreground,t.font,t.gridWidth,t.axisWidth,t.tickGap];
+function axesKey(scene:Scene,rtl:boolean):readonly (string|number)[] {
+  const t=scene.theme,key:(string|number)[]=[...plotKey(scene),rtl?1:0,t.grid,t.axis,t.foreground,t.font,t.gridWidth,t.axisWidth,t.tickGap];
   function ticks(values:Scene['xTicks']):void {
     key.push(values.length);
     for(const v of values){
@@ -184,10 +198,11 @@ function retainedRenderer(svg:SVGSVGElement):{render(scene:RenderScene):void;des
       checkTarget(svg);const doc=svg.ownerDocument;
       const previous=committed?.doc===doc?committed:undefined;
       const bk=[scene.width,scene.height,scene.theme.background],pk=plotKey(scene);
-      const ak=scene.coordinateSystem==='cartesian'?axesKey(scene):undefined;
+      const rtl=scene.coordinateSystem==='cartesian'&&rtlAxisLabels(svg);
+      const ak=scene.coordinateSystem==='cartesian'?axesKey(scene,rtl):undefined;
       // All potentially invalid colors/fonts and geometry are checked on detached nodes.
       const bg=previous&&equalKey(previous.backgroundKey,bk)?previous.bg:background(doc,scene);
-      const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene)):undefined;
+      const nextAxes=scene.coordinateSystem==='cartesian'?(previous&&equalKey(previous.axesKey,ak!)?previous.axes:axes(doc,scene,rtl)):undefined;
       const marks=new Map<Mark,readonly SVGElement[]>(),pathCache=new SvgPathCache();
       let pathSources:Map<object,SerializedPath>|undefined;
       // A replacement may borrow only the proven retained suffix of an
