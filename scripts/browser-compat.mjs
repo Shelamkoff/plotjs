@@ -383,10 +383,13 @@ try{
     const read=()=>{
      const nativeRect=node=>Element.prototype.getBoundingClientRect.call(node),r=nativeRect(root),t=nativeRect(tip);
      reference.textContent=tip.textContent;reference.hidden=tip.hidden;
-     reference.style.left=(last?.position.x??0)/r.width*100+'%';
+     const x=(last?.position.x??0)/r.width*100,y=(last?.position.y??0)/r.height*100;
+     // Independently use the original absolute placement, including the
+     // native transform's device-pixel rounding, as horizontal oracle.
+     Object.assign(reference.style,{left:x+'%',top:y+'%',transform:`translate(${x>50?'calc(-100% - 8px)':'8px'}, ${y>50?'calc(-100% - 8px)':'8px'})`});
      const baseline=nativeRect(reference),[vertical,horizontal]=overlay.children;
      const v=nativeRect(vertical),h=nativeRect(horizontal);
-     return {crosshair:{vertical:{hidden:vertical.hidden,x:v.left-r.left,y:v.top-r.top,height:v.height},horizontal:{hidden:horizontal.hidden,x:h.left-r.left,y:h.top-r.top,width:h.width}},nodes:overlay.children.length,baseline:{width:baseline.width,height:baseline.height},hidden:tip.hidden,text:tip.textContent,root:{x:r.left,y:r.top,width:r.width,height:r.height},
+     return {crosshair:{vertical:{hidden:vertical.hidden,x:v.left-r.left,y:v.top-r.top,height:v.height},horizontal:{hidden:horizontal.hidden,x:h.left-r.left,y:h.top-r.top,width:h.width}},nodes:overlay.children.length,baseline:{x:baseline.left,width:baseline.width,height:baseline.height},pixelRatio:devicePixelRatio,hidden:tip.hidden,text:tip.textContent,root:{x:r.left,y:r.top,width:r.width,height:r.height},
       tip:{x:t.left,y:t.top,width:t.width,height:t.height},position:last?.position,hit:last?.hit?.source.point,
       trusted,updates,reads,sameFrame:chart.getFrame()===frame};
     };
@@ -406,7 +409,11 @@ try{
     assert.ok(!vertical.hidden&&!horizontal.hidden&&Math.abs(vertical.x-position.x)<.25&&Math.abs(vertical.y)<.25&&Math.abs(vertical.height-root.height)<.25&&Math.abs(horizontal.x)<.25&&Math.abs(horizontal.y-position.y)<.25&&Math.abs(horizontal.width-root.width)<.25,'Preserve logical crosshair position and extent '+JSON.stringify(state.crosshair));
     assert.ok(Math.abs(tip.width-state.baseline.width)<.25&&Math.abs(tip.height-state.baseline.height)<.25,'Preserve intrinsic sizing compared with native absolute positioning '+JSON.stringify(state));
     const x=position.x>root.width/2?position.x-tip.width-8:position.x+8;
-    assert.ok(Math.abs(tip.x-root.x-x)<.25,'Preserve horizontal pointer-side anchoring '+JSON.stringify(state));
+    assert.ok(Math.abs(tip.x-state.baseline.x)<.05,'Preserve native absolute horizontal anchoring '+JSON.stringify(state));
+    // WebKit can round transformed positions to a device pixel. Keep
+    // the analytic bound as a separate check, not a replacement for the
+    // strict comparison against the native prior layout above.
+    assert.ok(Math.abs(tip.x-root.x-x)<=1/state.pixelRatio,'Preserve horizontal pointer-side gap '+JSON.stringify(state));
     if(tip.height>root.height){oversizedCases++;return;}
     const preferred=position.y>root.height/2?position.y-tip.height-8:position.y+8;
     const expected=Math.max(0,Math.min(root.height-tip.height,preferred));
