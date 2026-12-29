@@ -224,7 +224,13 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
         const button=doc.createElement('button');button.type='button';button.setAttribute('aria-pressed',String(item.visible));
         Object.assign(button.style,{display:'inline-flex',alignItems:'center',gap:'6px',font:'inherit',color:'inherit',background:'none',border:'0',padding:'2px',cursor:'pointer'});
         button.append(swatch,label);li.append(button);
-        const click:LegendClick={invoke:()=>{if(owner===owned&&revision===generation&&chart.getFrame()===frame)toggle(Object.freeze({id:item.id,visible:!item.visible}));}};
+        const click:LegendClick={invoke:()=>{
+          if(owner!==owned||revision!==generation)return;
+          const current=chart.getFrame();
+          // A structural chart read can synchronously render or destroy this
+          // legend before returning the original frame observation.
+          if(owner===owned&&revision===generation&&current===frame)toggle(Object.freeze({id:item.id,visible:!item.visible}));
+        }};
         nextButtons.set(item.id,{node:button,click});button.onclick=clickCallback(click);
       }else li.append(swatch,label);
       fragment.append(li);

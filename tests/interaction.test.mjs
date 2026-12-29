@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChartEngine} from '../dist/index.js';
+import {createChartEngine,createRadialChartEngine} from '../dist/index.js';
 import {attachInteractions,mapClientPoint,mountChartOverlay,mountLegend} from '../dist/interaction.js';
 const spec={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'scatter',label:'<b>literal</b>',data:[{x:1,y:2}]}]};
 const chart=()=>createChartEngine(spec,{render(){},destroy(){}});
@@ -230,6 +230,53 @@ test('retained legend click callback is inert after replacement and manual destr
  c.update(spec);old();assert.equal(calls,0);
  const current=root.children[0].children[0].children[0].onclick;current();assert.equal(calls,1);
  binding.destroy();current();old();assert.equal(calls,1);c.update(spec);c.destroy();
+});
+
+for(const kind of ['cartesian','radial'])for(const action of ['normal','update','destroyLegend','destroyChart']){
+ test(`legend rechecks ownership after a structural click frame read (${kind}, ${action})`,()=>{
+  const config=kind==='cartesian'?spec:{width:400,height:300,kind:'donut',startAngle:0,data:[{id:'a',label:'A',value:1}]};
+  const c=(kind==='cartesian'?createChartEngine:createRadialChartEngine)(config,{render(){},destroy(){}});
+  const root=rootFixture(),requests=[];let armed=false,reads=0,legend;
+  const port={getFrame(){
+   const frame=c.getFrame();
+   if(armed){
+    armed=false;reads++;
+    if(action==='update')c.update({...config,hiddenIds:['a']});
+    if(action==='destroyLegend')legend.destroy();
+    if(action==='destroyChart')c.destroy();
+   }
+   return frame;
+  },on:(...args)=>c.on(...args)};
+  legend=mountLegend(port,root,{onToggle:request=>requests.push(request)});
+  const first=root.children[0].children[0].children[0].onclick;
+  try{
+   armed=true;first();
+   assert.equal(reads,1);
+   assert.deepEqual(requests,action==='normal'?[{id:'a',visible:false}]:[]);
+   if(action==='normal')assert.ok(Object.isFrozen(requests[0]));
+   if(action==='update'){
+    const current=root.children[0].children[0].children[0];
+    assert.equal(current.attrs.get('aria-pressed'),'false');first();
+    assert.deepEqual(requests,[]);
+    current.onclick();assert.deepEqual(requests,[{id:'a',visible:true}]);assert.ok(Object.isFrozen(requests[0]));
+   }
+   if(action==='destroyLegend'||action==='destroyChart'){
+    assert.deepEqual(root.children,[]);first();assert.deepEqual(requests,[]);
+   }
+  }finally{legend.destroy();c.destroy();}
+ });
+}
+test('legend still propagates current frame-reader and toggle callback exceptions',()=>{
+ const c=chart(),root=rootFixture(),readError=Error('frame reader failed'),toggleError=Error('toggle failed'),requests=[];
+ let failRead=false,failToggle=false;
+ const port={getFrame(){if(failRead)throw readError;return c.getFrame();},on:(...args)=>c.on(...args)};
+ const legend=mountLegend(port,root,{onToggle:request=>{if(failToggle)throw toggleError;requests.push(request);}});
+ const click=root.children[0].children[0].children[0].onclick;
+ try{
+  failRead=true;assert.throws(click,error=>error===readError);
+  failRead=false;failToggle=true;assert.throws(click,error=>error===toggleError);
+  failToggle=false;click();assert.deepEqual(requests,[{id:'a',visible:false}]);
+ }finally{legend.destroy();c.destroy();}
 });
 
 test('failed legend DOM replacement detaches unpublished click callbacks and later renders recover',()=>{
