@@ -51,6 +51,8 @@ function nodesOf(doc:Document,labels:SourceTableLabels):TableNodes {
   position.setAttribute('data-plotjs-role','source-position');
   controls.setAttribute('role','group');controls.setAttribute('aria-label',labels.position);
   input.type='number';input.min='1';input.step='1';input.setAttribute('data-plotjs-role','source-jump');
+  // The inspector owns this draft, not an enclosing application's form.
+  input.setAttribute('form','');
   jump.append(doc.createTextNode(labels.jump+' '),input);
   const buttons=Object.fromEntries(actions.map(action=>{
     const button=doc.createElement('button');button.type='button';button.textContent=labels[action];button.setAttribute('data-plotjs-action',action);return [action,button];

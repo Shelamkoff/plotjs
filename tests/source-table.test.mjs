@@ -31,7 +31,7 @@ const source=n=>createSourceData({series:[{id:'a',label:'<b>literal</b>',kind:'l
 test('native source table paginates exact values with no hidden per-row DOM',()=>{
  const root=fixture(),data=source(7),table=mountSourceTable(data,root,{pageSize:3,labels:{hidden:'Oculto'}});
  const panel=role(root,'source-table'),input=role(panel,'source-jump'),position=role(panel,'source-position');
- assert.equal(panel.getAttribute('aria-label'),'Source data');assert.equal(table.getPage(),0);
+ assert.equal(panel.getAttribute('aria-label'),'Source data');assert.equal(table.getPage(),0);assert.equal(input.getAttribute('form'),'');
  assert.equal(position.textContent,'Page: 1 / 3 (1–3 / 7)');
  assert.deepEqual(values(panel),[['a','<b>literal</b>','Oculto','1','-0','0','0'],['a','<b>literal</b>','Oculto','2','1','—','—'],['a','<b>literal</b>','Oculto','3','2','2','—']]);
  assert.equal(find(panel,'data-plotjs-column','x').scope,'col');

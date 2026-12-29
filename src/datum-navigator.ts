@@ -82,6 +82,8 @@ function nodesOf(doc:Document,labels:DatumNavigatorLabels):NavigatorNodes {
   const controls=doc.createElement('div'),jump=doc.createElement('label'),input=doc.createElement('input');
   controls.setAttribute('role','group');controls.setAttribute('aria-label',labels.position);
   input.type='number';input.min='1';input.step='1';input.setAttribute('data-plotjs-role','datum-jump');
+  // The inspector owns this draft, not an enclosing application's form.
+  input.setAttribute('form','');
   jump.append(doc.createTextNode(labels.jump+' '),input);
   function button(action:Action):HTMLButtonElement {
     const node=doc.createElement('button');node.type='button';node.textContent=labels[action];node.setAttribute('data-plotjs-action',action);return node;

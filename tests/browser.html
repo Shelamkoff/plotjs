@@ -655,6 +655,39 @@ try {
    else check(layer.style.display===''&&markerState()===[`0 0 ${current.frame.width} ${current.frame.height}`,String(current.hit.geometry.x),String(current.hit.geometry.y)].join('|'),'Highlight followed current nested chart frame');
   }finally{binding.destroy();navigator.destroy();chart.destroy();target.remove();controls.remove();overlay.remove();}
  }
+ // The inspectors are independent of any form containing the chart.
+ // Their local number constraints must not invalidate or reset host fields.
+ for(const mode of ['light','closed','standalone'])for(const kind of ['navigator','source']){
+  const holder=document.body.appendChild(document.createElement('div'));
+  const tree=mode==='closed'?holder.attachShadow({mode:'closed'}):holder;
+  const form=tree.appendChild(document.createElement('form'));
+  const hostInput=form.appendChild(document.createElement('input'));
+  hostInput.name='host';hostInput.required=true;hostInput.defaultValue='initial';
+  const mount=mode==='standalone'?tree:form;
+  const target=mount.appendChild(document.createElementNS('http://www.w3.org/2000/svg','svg')),controls=mount.appendChild(document.createElement('div'));
+  const spec={width:400,height:300,hitTesting:true,series:[{kind:'scatter',id:'s',data:[{x:20,y:25},{x:70,y:80},{x:90,y:95}]}]};
+  const chart=createSvgChart(target,spec),binding=kind==='navigator'?mountDatumNavigator(chart,controls):mountSourceTable(createSourceData(spec),controls,{pageSize:1});
+  const input=controls.querySelector('input'),go=controls.querySelector('[data-plotjs-action="go"]');
+  const position=()=>kind==='navigator'?binding.getIndex():binding.getPage();
+  const navigate=index=>kind==='navigator'?binding.goTo(index):binding.goToPage(index);
+  const label=mode+' '+kind,submissions=[];
+  form.addEventListener('submit',event=>{submissions.push([...new FormData(form)]);event.preventDefault();});
+  try{
+   navigate(1);hostInput.value='changed';form.reset();
+   check(input.value==='2'&&position()===1&&hostInput.value==='initial','Host reset preserves inspection position '+label);
+   check(input.form===null&&input.min==='1'&&input.max==='3'&&input.step==='1','Independent numeric inspection input '+label);
+   input.value='999';go.click();
+   check(input.validity.rangeOverflow&&input.getAttribute('aria-invalid')==='true'&&position()===1,'Local invalid jump remains rejected '+label);
+   check(form.checkValidity(),'Unrelated invalid chart draft does not block host validation '+label);
+   form.requestSubmit();check(submissions.length===1&&JSON.stringify(submissions[0])==='[["host","initial"]]','Host submits only its own valid field '+label);
+   hostInput.value='';form.requestSubmit();check(submissions.length===1,'Host required validation remains effective '+label);
+   form.reset();check(hostInput.value==='initial'&&input.value==='999'&&input.getAttribute('aria-invalid')==='true'&&position()===1,'Host reset preserves invalid inspection draft '+label);
+   input.value='1';const enter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});input.dispatchEvent(enter);
+   check(enter.defaultPrevented&&position()===0&&input.getAttribute('aria-invalid')==='false'&&submissions.length===1,'Enter navigates inspector, not host form '+label);
+   input.value='2';go.click();check(position()===1&&input.value==='2'&&input.validity.valid,'Go navigates valid local position '+label);
+   form.requestSubmit();check(submissions.length===2,'Host can submit after local navigation '+label);
+  }finally{binding.destroy();chart.destroy();holder.remove();}
+ }
  // The document exposes only the shadow host while an inner control has focus.
  const host=document.createElement('div');document.body.append(host);
  const shadow=host.attachShadow({mode:'closed'}),controls=document.createElement('div');shadow.append(controls);

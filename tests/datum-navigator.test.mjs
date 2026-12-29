@@ -33,7 +33,7 @@ function engine(spec=cfg(rows)){let renders=0;const chart=createChartEngine(spec
 test('navigator provides named region, native controls, exact source values and keyboard navigation without rendering',()=>{
  const f=engine(),root=fixture(),unrelated=root.ownerDocument.createElement('span');root.append(unrelated);
  const navigator=mountDatumNavigator(f.chart,root),panel=role(root,'datum-navigator'),position=role(panel,'datum-position'),status=role(panel,'datum-status'),input=role(panel,'datum-jump');
- assert.equal(panel.tabIndex,0);assert.equal(panel.getAttribute('aria-label'),'Chart data');
+ assert.equal(panel.tabIndex,0);assert.equal(panel.getAttribute('aria-label'),'Chart data');assert.equal(input.getAttribute('form'),'');
  assert.equal(position.textContent,'Position: 1 / 25');assert.equal(value(panel,'series'),'<b>literal</b> (a)');assert.equal(value(panel,'x'),'-0');assert.equal(value(panel,'size'),'2');
  assert.equal(field(panel,'x').children[0].scope,'row');assert.equal(status.getAttribute('role'),'status');assert.equal(status.textContent,'');
  const count=walk(panel).length;
