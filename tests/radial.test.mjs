@@ -122,3 +122,63 @@ test('extreme start angles do not create a sector beyond the representable final
   }
  }
 });
+
+test('radial datum capture uses one observed value for proportions and immutable hit metadata',()=>{
+ for(const kind of ['pie','donut']){
+  const reads=new Map();
+  function observed(id,values){return {id,get value(){const n=reads.get(id)??0;reads.set(id,n+1);return values[Math.min(n,values.length-1)];}};}
+  const cfg={kind,width:400,height:300,startAngle:0,hitTesting:true,hiddenIds:['hidden']};
+  const source=[{id:'steady',value:2},observed('reactive',[2,2,0,2]),observed('hidden',[7,11]),observed('zero',[-0,0,0,5])];
+  const plain=[{id:'steady',value:2},{id:'reactive',value:2},{id:'hidden',value:7},{id:'zero',value:0}];
+  const scene=buildRadialScene({...cfg,data:source});
+  assert.deepEqual(scene,buildRadialScene({...cfg,data:plain}));
+  assert.deepEqual([...reads],[['reactive',1],['hidden',1],['zero',1]]);
+  assert.deepEqual(scene.slices.map(s=>[s.value,s.sweep]),[[2,Math.PI],[2,Math.PI],[7,0],[0,0]]);
+  assert.equal(scene.hitTargets.length,2);
+  assert.deepEqual(scene.hitTargets.map(hit=>[hit.source.datum.id,hit.source.datum.value]),[['steady',2],['reactive',2]]);
+ }
+});
+
+test('failed radial render retains the committed frame and retries a freshly captured datum snapshot',()=>{
+ const cfg={kind:'donut',width:400,height:300,startAngle:0,hitTesting:true};
+ const initial={...cfg,data:[{id:'initial',value:1}]};
+ let failing=false,renders=0,updates=0;
+ const failure=Error('render refused');
+ const chart=createRadialChartEngine(initial,{
+  render(){renders++;if(failing)throw failure;},
+  destroy(){}
+ });
+ chart.on('update',()=>updates++);
+ const frame=chart.getFrame(),scene=chart.getScene(),hit=chart.hitTest(300,150,0),target=chart.getHitTargetAt(0);
+ function candidate(){
+  let reads=0;
+  const spec={...cfg,data:[{id:'steady',value:2},{id:'reactive',get value(){return ++reads===3?0:2;}}]};
+  return {spec,reads:()=>reads};
+ }
+ try{
+  let invalidReads=0;
+  assert.throws(()=>chart.update({...cfg,data:[{id:'invalid',get value(){return ++invalidReads===1?-1:2;}}]}),/Radial value/);
+  assert.equal(invalidReads,1);
+  assert.equal(renders,1);
+  assert.equal(chart.getFrame(),frame);
+  failing=true;
+  const rejected=candidate();
+  assert.throws(()=>chart.update(rejected.spec),error=>error===failure);
+  assert.equal(rejected.reads(),1);
+  assert.equal(chart.getFrame(),frame);
+  assert.deepEqual(chart.getScene(),scene);
+  assert.deepEqual(chart.getHitTargetAt(0),target);
+  assert.deepEqual(chart.hitTest(300,150,0),hit);
+  assert.equal(updates,0);
+  failing=false;
+  const accepted=candidate();
+  chart.update(accepted.spec);
+  assert.equal(accepted.reads(),1);
+  assert.equal(updates,1);
+  assert.equal(renders,3);
+  assert.deepEqual(chart.getScene(),buildRadialScene({...cfg,data:[{id:'steady',value:2},{id:'reactive',value:2}]}));
+  assert.equal(chart.getHitTargetCount(),2);
+  assert.equal(chart.getHitTargetAt(1).source.datum.id,'reactive');
+  assert.equal(chart.hitTest(200,50,0).source.datum.id,'reactive');
+ }finally{chart.destroy();}
+});

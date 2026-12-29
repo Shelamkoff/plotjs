@@ -78,10 +78,13 @@ export function buildRadialScene(spec:RadialChartSpec):RadialScene {
     if(ids.has(id))throw new TypeError('Duplicate radial datum ID: '+id);
     ids.add(id);
     if(typeof label!=='string')throw new TypeError('Radial label must be a string');
-    if(!Number.isFinite(d.value)||d.value<0)throw new RangeError('Radial value must be finite and nonnegative');
+    // A structural datum can supply its value through an accessor.
+    // Validate, partition and publish the same observed scalar.
+    const value=d.value;
+    if(!Number.isFinite(value)||value<0)throw new RangeError('Radial value must be finite and nonnegative');
     const visible=!hidden.has(id);
-    if(visible&&d.value>0){max=Math.max(max,d.value);min=Math.min(min,d.value);lastPositive=index;}
-    data.push({id,label,color,value:d.value===0?0:d.value,visible});
+    if(visible&&value>0){max=Math.max(max,value);min=Math.min(min,value);lastPositive=index;}
+    data.push({id,label,color,value:value===0?0:value,visible});
   }
   const totalSum=accumulator();let total=0;
   if(max>0)for(const d of data)if(d.visible&&d.value>0)total=totalSum.add(d.value/max);
