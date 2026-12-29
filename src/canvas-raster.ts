@@ -15,6 +15,17 @@ type PrefixCertificate=Certificate&{readonly image:ImageData|null|undefined};
 type CapturePaints=(ctx:CanvasRenderingContext2D,scene:RenderScene,key:unknown[])=>void;
 const MAX_MARKS=4096,MAX_FACES=128,MAX_KEY_VALUES=65536;
 const FONT_EVENTS=['loading','loadingdone','loadingerror'] as const;
+const CONTEXT_EVENTS=['contextlost','contextrestored'] as const;
+
+/** A host can remove a listener and still report a failure. Continue
+ * releasing the other registrations and preserve their individual errors. */
+function removeListeners(target:EventTarget|undefined,events:readonly string[],listener:()=>void):unknown[] {
+  const errors:unknown[]=[];
+  for(const event of events){
+    try{target?.removeEventListener?.(event,listener);}catch(error){errors.push(error);}
+  }
+  return errors;
+}
 
 /** A bounded, renderer-only key. Scene-level native ownership proves
  * mark identity independently of Path2D admission or primitive size. */
@@ -66,8 +77,20 @@ export class RasterFrameReuse {
   readonly #invalidate=():void=>{this.#previous=undefined;this.#prefix=undefined;this.#generation++;};
   constructor(target:HTMLCanvasElement,ratio:number,revision:RasterRevision,capturePaints:CapturePaints,cachePrefix=false){
     this.#target=target;this.#ratio=ratio;this.#revision=revision;this.#capturePaints=capturePaints;this.#cachePrefix=cachePrefix;
-    target.addEventListener?.('contextlost',this.#invalidate);
-    target.addEventListener?.('contextrestored',this.#invalidate);
+    const attempted:string[]=[];
+    try{
+      for(const event of CONTEXT_EVENTS){
+        // Record ownership before the native call: a host can install and
+        // then throw, leaving an already-registered callback to unwind.
+        attempted.push(event);
+        target.addEventListener?.(event,this.#invalidate);
+      }
+    }catch(error){
+      this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;
+      const cleanup=removeListeners(target,attempted.reverse(),this.#invalidate);
+      if(cleanup.length)throw new AggregateError([error,...cleanup],'Raster frame initialization and cleanup failed');
+      throw error;
+    }
   }
   #syncFonts(target:HTMLCanvasElement):void {
     const next=target.ownerDocument?.fonts;
@@ -150,10 +173,10 @@ export class RasterFrameReuse {
   destroy():void {
     const target=this.#target;
     if(!target)return;
-    this.#previous=undefined;this.#prefix=undefined;this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;
-    target.removeEventListener?.('contextlost',this.#invalidate);
-    target.removeEventListener?.('contextrestored',this.#invalidate);
-    for(const event of FONT_EVENTS)this.#fonts?.removeEventListener(event,this.#invalidate);
-    this.#fonts=undefined;
+    const fonts=this.#fonts;
+    this.#previous=undefined;this.#prefix=undefined;this.#target=undefined;this.#revision=undefined;this.#capturePaints=undefined;this.#fonts=undefined;
+    const errors=[...removeListeners(target,CONTEXT_EVENTS,this.#invalidate),...removeListeners(fonts,FONT_EVENTS,this.#invalidate)];
+    if(errors.length===1)throw errors[0];
+    if(errors.length>1)throw new AggregateError(errors,'Raster frame cleanup failed');
   }
 }

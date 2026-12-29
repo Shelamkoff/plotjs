@@ -171,6 +171,78 @@ test('Canvas raster setup reserves the target before invoking host resource regi
   }finally{outer?.destroy();nested?.destroy();}
 });
 
+test('Canvas raster registration failure rolls back every attempted listener and permits a retry',()=>{
+  for(const failedEvent of ['contextlost','contextrestored'])for(const after of [false,true])for(const failCleanup of [false,true]){
+    const {canvas}=canvasFixture(),listeners=new Map(),adds=[],removes=[];
+    const setupError=new Error('listener registration failed'),cleanupError=new Error('listener removal failed');
+    let installingFailure=true;
+    canvas.addEventListener=(type,listener)=>{
+      adds.push(type);
+      if(installingFailure&&type===failedEvent&&!after)throw setupError;
+      const active=listeners.get(type)??new Set();
+      active.add(listener);listeners.set(type,active);
+      if(installingFailure&&type===failedEvent&&after)throw setupError;
+    };
+    canvas.removeEventListener=(type,listener)=>{
+      removes.push(type);
+      listeners.get(type)?.delete(listener);
+      if(installingFailure&&failCleanup&&type===failedEvent)throw cleanupError;
+    };
+    const total=()=>[...listeners.values()].reduce((sum,list)=>sum+list.size,0);
+    const spec=config([], {width:480});
+    assert.throws(()=>createCanvasChart(canvas,spec,{rasterRevision:()=>undefined}),error=>{
+      if(!failCleanup)return error===setupError;
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors,[setupError,cleanupError]);return true;
+    });
+    assert.equal(canvas.width,300,'failed setup must not draw');
+    assert.deepEqual(removes,[...adds].reverse(),'all attempted registrations are retired');
+    assert.equal(total(),0,'no failed-owner listeners remain');
+    installingFailure=false;
+    const retry=createCanvasChart(canvas,spec,{rasterRevision:()=>undefined});
+    try{
+      assert.equal(total(),2);
+      assert.equal(canvas.width,480);
+      retry.update({...spec,width:512});
+      assert.equal(canvas.width,512);
+    }finally{retry.destroy();}
+    assert.equal(total(),0);
+  }
+});
+
+test('Canvas raster disposal attempts every context and font listener removal after host errors',()=>{
+  const {canvas}=canvasFixture(),listeners=new Map(),trace=[];
+  const fonts={};
+  canvas.ownerDocument.fonts=fonts;
+  const contextFailure=new Error('context removal failed'),fontFailure=new Error('font removal failed');
+  let failing=true;
+  function track(target,prefix){
+    target.addEventListener=(type,listener)=>{
+      const key=prefix+type,active=listeners.get(key)??new Set();
+      active.add(listener);listeners.set(key,active);
+    };
+    target.removeEventListener=(type,listener)=>{
+      const key=prefix+type;trace.push(key);listeners.get(key)?.delete(listener);
+      if(failing&&key==='canvas:contextlost')throw contextFailure;
+      if(failing&&key==='font:loadingdone')throw fontFailure;
+    };
+  }
+  track(canvas,'canvas:');track(fonts,'font:');
+  const spec=config([]),chart=createCanvasChart(canvas,spec,{rasterRevision:()=>undefined});
+  assert.equal([...listeners.values()].reduce((sum,list)=>sum+list.size,0),5);
+  assert.throws(()=>chart.destroy(),error=>{
+    assert.ok(error instanceof AggregateError);assert.deepEqual(error.errors,[contextFailure,fontFailure]);return true;
+  });
+  assert.deepEqual(trace,['canvas:contextlost','canvas:contextrestored','font:loading','font:loadingdone','font:loadingerror']);
+  assert.ok([...listeners.values()].every(list=>list.size===0));
+  const count=trace.length;
+  chart.destroy();assert.equal(trace.length,count);
+  failing=false;
+  const retry=createCanvasChart(canvas,spec,{rasterRevision:()=>undefined});
+  retry.destroy();
+  assert.ok([...listeners.values()].every(list=>list.size===0));
+});
+
 test('Canvas caches polygons, circles, and dots without changing the trace or composite order',()=>{
   const rows=Float64Array.from({length:50},(_,i)=>i),y=Float64Array.from(rows,i=>i%10),size=Float64Array.from(rows,i=>1+i%4);
   const data=new ColumnarData({x:rows,y,size});const series=['area','scatter','bubble','step-line','line'].map((kind,i)=>({id:String(i),kind,data,style:{stroke:'rgba(1,2,3,.5)',fill:'rgba(4,5,6,.5)',radius:8}}));
