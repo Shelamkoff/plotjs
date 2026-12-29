@@ -347,6 +347,90 @@ try{
    }
    assert.deepEqual(errors,[]);
   }finally{await page.evaluate(()=>window.pointerClickProbe.cleanup());}
+  // Tooltip text that fits the aligned chart must stay inside it, even
+  // when neither side of the pointer has enough vertical space. Actual
+  // trusted pointer movement exercises both renderer adapters.
+  let fitCases=0,clampCases=0,oversizedCases=0;
+  for(const kind of ['canvas','svg'])for(const [width,height] of [[160,100],[240,140],[320,180],[500,240]])for(const custom of [false,true])for(const direction of ['ltr','rtl']){
+   const location=await page.evaluate(async({kind,width,height,custom,direction})=>{
+    const {createChart}=await import('/dist/'+kind+'.js');
+    const {mountChartOverlay}=await import('/dist/interaction.js');
+    const root=document.createElement('div'),target=kind==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(root.style,{position:'fixed',left:'16px',top:'16px',width:width+'px',height:height+'px',zIndex:'10000',direction});
+    target.style.display='block';root.append(target);document.body.append(root);
+    const data=[.2,.5,.8].flatMap(x=>[.2,.45,.5,.55,.8].map(y=>({x,y:1-y})));
+    const spec={width,height,hitTesting:true,insets:{top:0,bottom:0,left:0,right:0},xAxis:{domain:[0,1]},yAxis:{domain:[0,1]},series:[{kind:'scatter',id:'s',data}]};
+    const chart=createChart(target,spec),frame=chart.getFrame();
+    let content='First line\nSecond line\nThird line\nFourth line\nFifth line',last,updates=0,trusted=false,reads=0;
+    const binding=mountChartOverlay(chart,target,root,custom?{formatTooltip:()=>content}:{});
+    binding.on('move',event=>last=event);chart.on('update',()=>updates++);
+    target.addEventListener('pointermove',event=>trusted=event.isTrusted);
+    const overlay=root.querySelector('[data-plotjs-role="overlay"]'),tip=overlay.lastElementChild;
+    const reference=tip.cloneNode(false);
+    Object.assign(reference.style,{position:'absolute',visibility:'hidden',pointerEvents:'none',marginLeft:'0',transform:'none'});
+    root.append(reference);
+    // Detect extra synchronous layout reads in pointer handling. The
+    // pointer mapper is still allowed to measure the chart target.
+    for(const node of [root,overlay,tip]){
+     const rect=node.getBoundingClientRect.bind(node);
+     node.getBoundingClientRect=()=>{reads++;return rect();};
+     for(const name of ['clientWidth','clientHeight','offsetWidth','offsetHeight','scrollWidth','scrollHeight']){
+      const proto=name.startsWith('offset')?HTMLElement.prototype:Element.prototype;
+      const getter=Object.getOwnPropertyDescriptor(proto,name).get;
+      Object.defineProperty(node,name,{get(){reads++;return getter.call(this);}});
+     }
+    }
+    const read=()=>{
+     const nativeRect=node=>Element.prototype.getBoundingClientRect.call(node),r=nativeRect(root),t=nativeRect(tip);
+     reference.textContent=tip.textContent;reference.hidden=tip.hidden;
+     reference.style.left=(last?.position.x??0)/r.width*100+'%';
+     const baseline=nativeRect(reference),[vertical,horizontal]=overlay.children;
+     const v=nativeRect(vertical),h=nativeRect(horizontal);
+     return {crosshair:{vertical:{hidden:vertical.hidden,x:v.left-r.left,y:v.top-r.top,height:v.height},horizontal:{hidden:horizontal.hidden,x:h.left-r.left,y:h.top-r.top,width:h.width}},nodes:overlay.children.length,baseline:{width:baseline.width,height:baseline.height},hidden:tip.hidden,text:tip.textContent,root:{x:r.left,y:r.top,width:r.width,height:r.height},
+      tip:{x:t.left,y:t.top,width:t.width,height:t.height},position:last?.position,hit:last?.hit?.source.point,
+      trusted,updates,reads,sameFrame:chart.getFrame()===frame};
+    };
+    window.tooltipFitProbe={read,resize(){const next={...spec,width:width+40,height:height+40};
+     Object.assign(root.style,{width:next.width+'px',height:next.height+'px'});content='Changed formatter\nNewest value';chart.update(next);
+     const scene=chart.getScene();return {x:16+scene.xScale.map(.5),y:16+scene.yScale.map(.5)};},
+     cleanup(){chart.destroy();root.remove();}};
+    const scene=chart.getScene();return {points:data.map(p=>({x:16+scene.xScale.map(p.x),y:16+scene.yScale.map(p.y)})),outside:{x:1100,y:900}};
+   },{kind,width,height,custom,direction});
+   const read=()=>page.evaluate(()=>window.tooltipFitProbe.read());
+   function verifyFit(state){
+    const {root,tip,position}=state;
+    assert.ok(state.trusted&&!state.hidden&&state.hit&&state.text,'Current tooltip under trusted pointer '+JSON.stringify(state));
+    assert.equal(state.reads,0,'Tooltip pointer handler forced a layout read');
+    assert.equal(state.nodes,3,'Overlay retains exactly its existing three children');
+    const {vertical,horizontal}=state.crosshair;
+    assert.ok(!vertical.hidden&&!horizontal.hidden&&Math.abs(vertical.x-position.x)<.25&&Math.abs(vertical.y)<.25&&Math.abs(vertical.height-root.height)<.25&&Math.abs(horizontal.x)<.25&&Math.abs(horizontal.y-position.y)<.25&&Math.abs(horizontal.width-root.width)<.25,'Preserve logical crosshair position and extent '+JSON.stringify(state.crosshair));
+    assert.ok(Math.abs(tip.width-state.baseline.width)<.25&&Math.abs(tip.height-state.baseline.height)<.25,'Preserve intrinsic sizing compared with native absolute positioning '+JSON.stringify(state));
+    const x=position.x>root.width/2?position.x-tip.width-8:position.x+8;
+    assert.ok(Math.abs(tip.x-root.x-x)<.25,'Preserve horizontal pointer-side anchoring '+JSON.stringify(state));
+    if(tip.height>root.height){oversizedCases++;return;}
+    const preferred=position.y>root.height/2?position.y-tip.height-8:position.y+8;
+    const expected=Math.max(0,Math.min(root.height-tip.height,preferred));
+    if(Math.abs(expected-preferred)>.25)clampCases++;
+    assert.ok(Math.abs(tip.y-root.y-expected)<.25,'Tooltip fits aligned chart vertically '+JSON.stringify({kind,width,height,custom,direction,state,expected}));
+    fitCases++;
+   }
+   try{
+    await page.mouse.move(location.outside.x,location.outside.y);
+    for(const point of location.points){await page.mouse.move(point.x,point.y);const state=await read();verifyFit(state);assert.equal(state.updates,0);assert.equal(state.sameFrame,true);}
+    // Repeated same-content moves reuse layout without measuring the
+    // tooltip or root; chart update retires the preceding observation.
+    const last=location.points.at(-1);await page.mouse.move(last.x-1,last.y);
+    verifyFit(await read());
+    const next=await page.evaluate(()=>window.tooltipFitProbe.resize());const cleared=await read();
+    assert.equal(cleared.hidden,true);assert.equal(cleared.text,'');assert.equal(cleared.updates,1);
+    await page.mouse.move(next.x,next.y);const fresh=await read();verifyFit(fresh);
+    if(custom)assert.equal(fresh.text,'Changed formatter\nNewest value');
+    await page.mouse.move(location.outside.x,location.outside.y);assert.equal((await read()).hidden,true);
+   }finally{await page.evaluate(()=>window.tooltipFitProbe.cleanup());}
+  }
+  assert.ok(fitCases>100&&clampCases>0&&oversizedCases>0,'Expected fitting/default/clamped/oversized controls');
+  assert.deepEqual(errors,[]);
+  console.log('PLOTJS_NATIVE_TOOLTIP_FIT '+JSON.stringify({browser:name,fitCases,clampCases,oversizedCases,exact:true}));
  }
 }finally{
  try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}

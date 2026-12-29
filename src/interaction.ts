@@ -131,11 +131,11 @@ export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root
   if(!['none','x','y','both'].includes(crosshair)||typeof showTooltip!=='boolean'||typeof format!=='function')throw new TypeError('Invalid overlay options');
   const doc=root.ownerDocument,overlay=doc.createElement('div'),vertical=doc.createElement('div'),horizontal=doc.createElement('div'),tip=doc.createElement('div');
   overlay.setAttribute('data-plotjs-role','overlay');overlay.setAttribute('aria-hidden','true');
-  Object.assign(overlay.style,{position:'absolute',inset:'0',pointerEvents:'none',overflow:'hidden'});
+  Object.assign(overlay.style,{position:'absolute',inset:'0',pointerEvents:'none',overflow:'hidden',display:'grid',gridTemplateColumns:'minmax(0, 1fr)'});
   const line={position:'absolute',pointerEvents:'none'};
   Object.assign(vertical.style,line,{width:'0',borderLeft:'1px dashed var(--plotjs-crosshair-color, #64748b)'});
   Object.assign(horizontal.style,line,{height:'0',borderTop:'1px dashed var(--plotjs-crosshair-color, #64748b)'});
-  Object.assign(tip.style,{position:'absolute',padding:'8px 10px',border:'1px solid var(--plotjs-tooltip-border, #64748b)',borderRadius:'4px',whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxWidth:'calc(50% - 20px)',boxSizing:'border-box',font:'var(--plotjs-tooltip-font, 12px system-ui, sans-serif)'});
+  Object.assign(tip.style,{position:'relative',gridRow:'2',gridColumn:'1',justifySelf:'left',alignSelf:'start',padding:'8px 10px',border:'1px solid var(--plotjs-tooltip-border, #64748b)',borderRadius:'4px',whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxWidth:'calc(50% - 20px)',boxSizing:'border-box',font:'var(--plotjs-tooltip-font, 12px system-ui, sans-serif)'});
   overlay.append(vertical,horizontal,tip);
   let revision=0;
   function hide():void {revision++;vertical.hidden=true;horizontal.hidden=true;tip.hidden=true;tip.textContent='';}
@@ -159,7 +159,14 @@ export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root
       if(token!==revision)return;
       try{if(chart.getFrame()!==frame)return;}catch{return;}
       tip.textContent=content;
-      Object.assign(tip.style,{left:`${x}%`,top:`${y}%`,transform:`translate(${x>50?'calc(-100% - 8px)':'8px'}, ${y>50?'calc(-100% - 8px)':'8px'})`,backgroundColor:`var(--plotjs-tooltip-background, ${frame.theme.background})`,color:`var(--plotjs-tooltip-color, ${frame.theme.foreground})`});
+      // The tooltip is the only in-flow grid item. Reserve its preferred
+      // pointer-side gap, then let that track shrink if the text needs more
+      // vertical space. This clamps fitting text without synchronous layout
+      // reads; oversized content still clips at the overlay's boundary.
+      overlay.style.gridTemplateRows=y>50?`minmax(0, 1fr) max-content minmax(0, calc(${100-y}% + 8px))`:`minmax(0, calc(${y}% + 8px)) max-content minmax(0, 1fr)`;
+      // A physical margin retains the absolute tooltip's previous
+      // shrink-to-fit horizontal space and its pointer-side translation.
+      Object.assign(tip.style,{marginLeft:`${x}%`,transform:`translateX(${x>50?'calc(-100% - 8px)':'8px'})`,backgroundColor:`var(--plotjs-tooltip-background, ${frame.theme.background})`,color:`var(--plotjs-tooltip-color, ${frame.theme.foreground})`});
       tip.hidden=false;
     });
     return binding;
