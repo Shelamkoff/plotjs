@@ -199,6 +199,19 @@ test('controlled legend toggles through native buttons and preserves focus and s
  c.update({...spec,hiddenIds:['a']});const replacement=root.children[0].children[0].children[0];assert.equal(button.onclick,null);assert.equal(root.ownerDocument.activeElement,replacement);assert.equal(replacement.attrs.get('aria-pressed'),'false');replacement.onclick();assert.deepEqual(requests[1],{id:'a',visible:true});
  binding.destroy();assert.equal(replacement.onclick,null);assert.equal(root.children.length,0);c.destroy();
 });
+test('legend retains a newer host focus selected during list replacement',()=>{
+ const c=chart(),root=rootFixture(),other=new Node(root.ownerDocument);root.append(other);
+ const binding=mountLegend(c,root,{onToggle(){}}),list=root.children[1],button=()=>list.children[0].children[0];
+ try{
+  const replace=list.replaceChildren.bind(list);button().focus();
+  list.replaceChildren=(...nodes)=>{replace(...nodes);other.focus();};
+  c.update({...spec,hiddenIds:['a']});
+  assert.equal(root.ownerDocument.activeElement,other,'newer host focus must win');
+  assert.equal(button().attrs.get('aria-pressed'),'false');
+  list.replaceChildren=replace;button().focus();c.update(spec);
+  assert.equal(root.ownerDocument.activeElement,button(),'ordinary same-ID focus still follows the replacement');
+ }finally{binding.destroy();c.destroy();}
+});
 test('controlled legend supports synchronous update and detaches callbacks on chart destruction',()=>{
  const c=chart(),root=rootFixture();let calls=0;mountLegend(c,root,{onToggle:({id,visible})=>{assert.equal(id,'a');calls++;c.update({...spec,hiddenIds:visible?[]:[id]});}});
  const first=root.children[0].children[0].children[0];const stale=first.onclick;first.onclick();assert.equal(c.getFrame().legend[0].visible,false);stale();assert.equal(calls,1);

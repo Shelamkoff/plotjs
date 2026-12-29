@@ -614,6 +614,31 @@ try {
  check(shadow.activeElement===legendButton(),'Shadow legend lost focus after redraw');
  check(page.value==='2','Shadow table lost page draft');
  legend.destroy();table.destroy();shadowNav.destroy();host.remove();
+ // A focused legend button can dispatch blur during its native removal.
+ // If the host moves focus in that callback, this newer choice must win.
+ for(const radial of [false,true])for(const mode of [undefined,'open','closed']){
+  const holder=document.createElement('div'),elsewhere=document.createElement('button');document.body.append(holder,elsewhere);
+  const tree=mode?holder.attachShadow({mode}):holder,legendRoot=document.createElement('div'),navRoot=document.createElement('div');tree.append(legendRoot,navRoot);
+  const target=document.createElementNS('http://www.w3.org/2000/svg','svg');document.body.append(target);
+  const spec={width:400,height:240,hitTesting:true,...(radial?{kind:'pie',data:[{id:'a',label:'Alpha',value:1},{id:'b',label:'Beta',value:2}]}:{series:[{kind:'scatter',id:'a',label:'Alpha',data:[{x:0,y:0},{x:1,y:1}]},{kind:'scatter',id:'b',label:'Beta',data:[{x:0,y:1}]}]})};
+  const chart=(radial?createSvgRadialChart:createSvgChart)(target,spec),binding=mountLegend(chart,legendRoot,{onToggle(){}}),navigator=mountDatumNavigator(chart,navRoot);
+  try{
+   const first=()=>legendRoot.querySelector('button'),active=()=>tree.activeElement??document.activeElement;
+   first().focus();chart.update({...spec,hiddenIds:['a']});
+   check(active()===first(),'Legend same-ID restoration '+radial+' '+mode);
+   let moved=false;
+   first().addEventListener('blur',()=>{elsewhere.focus();moved=document.activeElement===elsewhere;},{once:true});
+   chart.update(spec);
+   // Some browsers do not dispatch blur on native removal, or do not
+   // allow focus to move in that callback. If it moved, preserve it.
+   check(moved?document.activeElement===elsewhere:active()===first(),'Legend replaced newer host focus '+radial+' '+mode);
+   first().focus();first().addEventListener('blur',()=>elsewhere.focus(),{once:true});
+   chart.update(radial?{...spec,data:spec.data.slice(1)}:{...spec,series:spec.series.slice(1)});
+   check(!legendRoot.contains(active()),'Removed legend ID must not focus a different item '+radial+' '+mode);
+   chart.update(spec);const input=navRoot.querySelector('input');input.focus();input.value='2';chart.update(spec);
+   check(input.value==='2'&&active()===input,'Navigator draft and focus after dynamic update '+radial+' '+mode);
+  }finally{binding.destroy();navigator.destroy();chart.destroy();holder.remove();elsewhere.remove();target.remove();}
+ }
  inspectionChart.destroy();check(inspectionRoot.children.length===0&&layerRoot.children.length===0,'Navigator and highlight cleanup');inspectionRoot.remove();layerRoot.remove();highlight.destroy();
  document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}

@@ -207,7 +207,13 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
     const previous=buttons;
     generation=revision;buttons=nextButtons;published=true;
     clearLegendButtons(previous);
-    if(focused!==undefined)buttons.get(focused)?.node.focus({preventScroll:true});
+    if(focused!==undefined){
+      // Removal may dispatch blur and the host can move focus in response.
+      // Look outside the shadow root too when its active element is gone.
+      const current=activeElementOf(list)??doc.activeElement;
+      if(current==null||current===activeElement||current===doc.body||current===doc.documentElement)
+        buttons.get(focused)?.node.focus({preventScroll:true});
+    }
     }catch(error){
       if(!published){
         try{clearLegendButtons(nextButtons);}catch(cleanup){throw new AggregateError([error,cleanup],'Legend render and cleanup failed');}

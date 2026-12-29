@@ -391,7 +391,7 @@ mountLegend(chart, legendRoot, {
 });
 ```
 
-The helper is a pure configuration transformation; no hidden mutable chart state is introduced. Use `frame.legend[i].visible` for custom legends. Native buttons expose `aria-pressed`, retain focus when the same item remains available and emit requests without changing the model on their own. `--plotjs-legend-hidden-opacity` controls the appearance of hidden entries. Handle committed `ChartEventError` separately from failed updates as documented in the lifecycle contract.
+The helper is a pure configuration transformation; no hidden mutable chart state is introduced. Use `frame.legend[i].visible` for custom legends. Native buttons expose `aria-pressed`, restore focus when the same item remains available and replacement loses focus, preserve any newer host focus, and emit requests without changing the model on their own. `--plotjs-legend-hidden-opacity` controls the appearance of hidden entries. Handle committed `ChartEventError` separately from failed updates as documented in the lifecycle contract.
 
 
 ## Controlled data updates
