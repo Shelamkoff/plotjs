@@ -629,6 +629,32 @@ try {
  inspectionChart.update({...inspectionSpec,xAxis:{domain:[0,2],viewport:[.5,1.5]}});
  nav.goTo(0);check(layer.style.display==='none','Offscreen datum was highlighted');
  nav.goTo(1);check(layer.style.display===''&&markerMatches(),'Visible datum highlight');
+ // A structural selection read can synchronously publish a new chart
+ // frame. The old observation must not overwrite the new native marker.
+ for(const mode of ['new','empty']){
+  const target=document.createElementNS('http://www.w3.org/2000/svg','svg'),controls=document.createElement('div'),overlay=document.createElement('div');
+  document.body.append(target,controls,overlay);
+  const spec={width:400,height:300,hitTesting:true,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},series:[{kind:'scatter',id:'s',data:[{x:20,y:25},{x:70,y:80}]}]};
+  const chart=createSvgChart(target,spec),navigator=mountDatumNavigator(chart,controls);let armed=false;
+  const source={on:(...args)=>navigator.on(...args),getSelection(){
+   const selected=navigator.getSelection();
+   if(!armed||!selected)return selected;
+   return {...selected,get hit(){
+    armed=false;
+    chart.update({...spec,width:600,height:400,series:mode==='empty'?[]:[{kind:'scatter',id:'s',data:[{x:15,y:10},{x:85,y:90}]}]});
+    return selected.hit;
+   }};
+  }};
+  const binding=mountDatumHighlight(source,overlay),layer=overlay.firstElementChild,ring=layer.querySelector('[data-plotjs-role="datum-highlight-inner"]');
+  const markerState=()=>[layer.getAttribute('viewBox'),ring.getAttribute('cx'),ring.getAttribute('cy')].join('|');
+  const initial=markerState();
+  try{
+   armed=true;navigator.goTo(1);
+   const current=navigator.getSelection();
+   if(mode==='empty')check(current===undefined&&layer.style.display==='none'&&markerState()===initial,'Empty highlight did not retain retired geometry');
+   else check(layer.style.display===''&&markerState()===[`0 0 ${current.frame.width} ${current.frame.height}`,String(current.hit.geometry.x),String(current.hit.geometry.y)].join('|'),'Highlight followed current nested chart frame');
+  }finally{binding.destroy();navigator.destroy();chart.destroy();target.remove();controls.remove();overlay.remove();}
+ }
  // The document exposes only the shadow host while an inner control has focus.
  const host=document.createElement('div');document.body.append(host);
  const shadow=host.attachShadow({mode:'closed'}),controls=document.createElement('div');shadow.append(controls);

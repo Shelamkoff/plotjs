@@ -76,20 +76,36 @@ function bind(owner:Owner|undefined):DatumHighlight {
   function refresh():void {
     const owned=owner;if(!owned)return;
     const token=++revision,selection=owned.source.getSelection();
-    if(owner!==owned||revision!==token)return;
+    const current=()=>owner===owned&&revision===token;
+    if(!current())return;
     const {outer,plot,rings}=owned.nodes;
+    // Structural selection records may publish a newer frame even while
+    // reading their geometry or plot. Prepare attributes without touching
+    // the layer, then commit only if this observation still owns it.
+    let prepared:{viewBox:string;plot:Record<string,string>;ring:Record<string,string>}|undefined;
+    try{
+      if(selection){
+        const {frame,hit}=selection,marker=datumMarker(hit.geometry,frame);
+        if(marker){
+          const {x,y,width,height}=frame.plot;
+          prepared={viewBox:`0 0 ${frame.width} ${frame.height}`,
+            plot:{x:String(x),y:String(y),width:String(width),height:String(height),viewBox:`${x} ${y} ${width} ${height}`},
+            ring:{cx:String(marker.position.x),cy:String(marker.position.y),r:String(marker.radius)}};
+        }
+      }
+    }catch(error){
+      if(current())outer.style.display='none';
+      throw error;
+    }
+    if(!current())return;
     // Hide before updating attributes: a host failure cannot leave a
     // visibly stale selection. Only reveal after the complete update.
     outer.style.display='none';
-    if(!selection)return;
-    const {frame,hit}=selection,marker=datumMarker(hit.geometry,frame);
-    if(!marker)return;
-    const p=frame.plot;
-    attr(outer,'viewBox',`0 0 ${frame.width} ${frame.height}`);
-    attr(plot,'x',p.x);attr(plot,'y',p.y);attr(plot,'width',p.width);attr(plot,'height',p.height);
-    attr(plot,'viewBox',`${p.x} ${p.y} ${p.width} ${p.height}`);
-    for(const node of rings){attr(node,'cx',marker.position.x);attr(node,'cy',marker.position.y);attr(node,'r',marker.radius);}
-    if(owner===owned&&revision===token)outer.style.display='';
+    if(!prepared)return;
+    attr(outer,'viewBox',prepared.viewBox);
+    for(const [key,value] of Object.entries(prepared.plot))attr(plot,key,value);
+    for(const node of rings)for(const [key,value] of Object.entries(prepared.ring))attr(node,key,value);
+    if(current())outer.style.display='';
   }
   function destroy():void {
     const owned=owner;if(!owned)return;owner=undefined;revision++;

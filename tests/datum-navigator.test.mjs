@@ -447,3 +447,64 @@ for(const reenter of [false,true]){
   }finally{off();layer.destroy();nav.destroy();chart.destroy();}
  });
 }
+
+test('highlight preparation cannot overwrite a newer selected frame, empty layer or detached marker',()=>{
+ const spec=cfg([{x:20,y:25},{x:70,y:80}],{width:400,height:300,xAxis:{domain:[0,100]},yAxis:{domain:[0,100]}});
+ const next={...spec,width:600,height:400,series:[{kind:'scatter',id:'a',data:[{x:15,y:10},{x:85,y:90}]}]};
+ const observe=(object,key,trigger)=>Object.freeze({...object,get [key](){trigger();return object[key];}});
+ for(const field of ['selection','hit','frame','plot','geometry','x','width'])for(const kind of ['new','empty','destroy','throw']){
+  const f=engine(spec),nav=mountDatumNavigator(f.chart,fixture()),root=fixture();
+  const error=new Error('retired selection accessor failed');let armed=false,reads=0,layer;
+  const trigger=()=>{
+   if(!armed)return;armed=false;
+   if(kind==='destroy')layer.destroy();
+   else f.chart.update(kind==='empty'?{...next,series:[]}:next);
+   if(kind==='throw')throw error;
+  };
+  const source={on:(...args)=>nav.on(...args),getSelection(){
+   reads++;const s=nav.getSelection();if(!armed||!s)return s;
+   if(field==='selection'){trigger();return s;}
+   if(field==='hit'||field==='frame')return observe(s,field,trigger);
+   if(field==='plot'||field==='width')return {...s,frame:observe(s.frame,field,trigger)};
+   if(field==='geometry')return {...s,hit:observe(s.hit,field,trigger)};
+   return {...s,hit:{...s.hit,geometry:observe(s.hit.geometry,field,trigger)}};
+  }};
+  layer=mountDatumHighlight(source,root);
+  const marker=role(root,'datum-highlight'),ring=role(marker,'datum-highlight-inner');
+  const attrs=()=>[marker.getAttribute('viewBox'),ring.getAttribute('cx'),ring.getAttribute('cy'),ring.getAttribute('r')];
+  const prior=attrs(),label=field+'/'+kind;
+  try{
+   armed=true;
+   if(kind==='throw')assert.throws(()=>nav.goTo(1),e=>e instanceof AggregateError&&e.errors.includes(error),label);
+   else nav.goTo(1);
+   assert.equal(reads,kind==='destroy'?2:3,label);
+   if(kind==='new'||kind==='throw'){
+    const {frame,hit}=nav.getSelection();
+    assert.equal(marker.style.display,'',label);
+    assert.deepEqual(attrs(),[`0 0 ${frame.width} ${frame.height}`,String(hit.geometry.x),String(hit.geometry.y),'5'],label);
+   }else{
+    assert.equal(marker.style.display,'none',label);
+    assert.deepEqual(attrs(),prior,label);
+    if(kind==='destroy')assert.equal(root.children.length,0,label);
+    else assert.equal(nav.getSelection(),undefined,label);
+   }
+  }finally{layer.destroy();nav.destroy();f.chart.destroy();}
+ }
+});
+
+test('current highlight read failures retain existing reporting and hide policy',()=>{
+ const f=engine(),nav=mountDatumNavigator(f.chart,fixture()),root=fixture(),error=new Error('current read failed');let mode;
+ const source={on:(...args)=>nav.on(...args),getSelection(){
+  if(mode==='selection')throw error;
+  const selected=nav.getSelection();
+  return mode==='geometry'?{...selected,hit:{...selected.hit,get geometry(){throw error;}}}:selected;
+ }};
+ const layer=mountDatumHighlight(source,root),marker=role(root,'datum-highlight');
+ try{
+  for(const [next,display] of [['selection',''],['geometry','none']]){
+   mode=next;assert.throws(()=>nav.goTo(1),e=>e instanceof AggregateError&&e.errors.includes(error));
+   assert.equal(marker.style.display,display);
+   mode=undefined;nav.goTo(1);assert.equal(marker.style.display,'');
+  }
+ }finally{layer.destroy();nav.destroy();f.chart.destroy();}
+});
