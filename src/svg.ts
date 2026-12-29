@@ -287,6 +287,9 @@ export interface SvgChartOptions {readonly registry?:SeriesRegistry;readonly inc
 const ownedSvgs=new WeakSet<SVGSVGElement>();
 function chartRenderer(svg:SVGSVGElement,incremental:boolean|undefined):{render(scene:RenderScene):void;destroy():void} {
   if(incremental!==undefined&&typeof incremental!=='boolean')throw new TypeError('Invalid incremental option');
+  // The public factory checks before reading options, whose accessors may
+  // synchronously acquire this target themselves. Check at acquisition too.
+  if(ownedSvgs.has(svg))throw new Error('SVG is already owned by a chart');
   const renderer=incremental?retainedRenderer(svg):{render(scene:RenderScene){renderSvg(svg,scene);},destroy(){}};
   ownedSvgs.add(svg);
   return {render:renderer.render,destroy(){try{renderer.destroy();}finally{ownedSvgs.delete(svg);}}};

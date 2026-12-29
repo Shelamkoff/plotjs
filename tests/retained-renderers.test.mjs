@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ColumnarData, RingBuffer, buildScene, createRegistry, buildRadialScene} from '../dist/index.js';
 import {createChart as createSvgChart, createRadialChart as createSvgRadialChart, renderSvg} from '../dist/svg.js';
-import {createChart as createCanvasChart, renderCanvas} from '../dist/canvas.js';
+import {createChart as createCanvasChart, createRadialChart as createCanvasRadialChart, renderCanvas} from '../dist/canvas.js';
 
 // Model native node moves and replacements, not append-as-copy.
 function svgFixture(){
@@ -123,6 +123,54 @@ test('both renderer options validate before acquiring ownership and default to f
   const {canvas,built}=canvasFixture();assert.throws(()=>createCanvasChart(canvas,config(),{cachePaths:'yes'}),TypeError);
   const b=createCanvasChart(canvas,config());b.update(config());assert.equal(built.length,0);b.destroy();
 });
+test('a renderer option accessor cannot admit another owner of the same target',()=>{
+  const pie=width=>({kind:'pie',width,height:320,data:[{id:'a',value:1}]});
+  for(const kind of ['canvas','svg'])for(const family of ['cartesian','radial']){
+    const canvas=kind==='canvas',target=canvas?canvasFixture().canvas:svgFixture().svg;
+    const cart=canvas?createCanvasChart:createSvgChart,radial=canvas?createCanvasRadialChart:createSvgRadialChart;
+    const factory=family==='cartesian'?cart:radial;
+    const spec=family==='cartesian'?config(undefined,{width:640}):pie(640);
+    const innerSpec=config(undefined,{width:480}),key=canvas?'cachePaths':'incremental';
+    let inner,outer,replacement;
+    try{
+      assert.throws(()=>{outer=factory(target,spec,{get [key](){
+        inner=cart(target,innerSpec);
+        return true;
+      }});},/already owned/);
+      assert.equal(inner.getFrame().width,480);
+      assert.equal(canvas?target.width:Number(target.attrs.get('width')),480,
+        'the rejected owner must not draw over the admitted owner');
+      assert.throws(()=>cart(target,config()),/already owned/);
+      inner.update(config(undefined,{width:512}));
+      assert.equal(canvas?target.width:Number(target.attrs.get('width')),512);
+      inner.destroy();
+      replacement=factory(target,spec);
+      assert.equal(replacement.getFrame().width,640);
+    }finally{replacement?.destroy();outer?.destroy();inner?.destroy();}
+  }
+});
+
+test('Canvas raster setup reserves the target before invoking host resource registration',()=>{
+  const {canvas}=canvasFixture(),listeners=new Map(),initial=config(undefined,{width:480});
+  let nested,outer;
+  canvas.addEventListener=(type,listener)=>{
+    if(type==='contextlost')assert.throws(()=>{nested=createCanvasChart(canvas,config());},/already owned/);
+    listeners.set(type,listener);
+  };
+  canvas.removeEventListener=(type,listener)=>{if(listeners.get(type)===listener)listeners.delete(type);};
+  try{
+    outer=createCanvasChart(canvas,initial,{rasterRevision:()=>undefined});
+    assert.equal(outer.getFrame().width,480);
+    assert.equal(canvas.width,480);
+    assert.equal(listeners.size,2);
+    assert.throws(()=>createCanvasChart(canvas,config()),/already owned/);
+    outer.destroy();
+    assert.equal(listeners.size,0);
+    const replacement=createCanvasChart(canvas,config());
+    replacement.destroy();
+  }finally{outer?.destroy();nested?.destroy();}
+});
+
 test('Canvas caches polygons, circles, and dots without changing the trace or composite order',()=>{
   const rows=Float64Array.from({length:50},(_,i)=>i),y=Float64Array.from(rows,i=>i%10),size=Float64Array.from(rows,i=>1+i%4);
   const data=new ColumnarData({x:rows,y,size});const series=['area','scatter','bubble','step-line','line'].map((kind,i)=>({id:String(i),kind,data,style:{stroke:'rgba(1,2,3,.5)',fill:'rgba(4,5,6,.5)',radius:8}}));

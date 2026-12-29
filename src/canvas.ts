@@ -404,10 +404,17 @@ function chartRenderer(canvas:HTMLCanvasElement,ratio:number,cachePaths:boolean|
   if(rasterRevision!==undefined&&typeof rasterRevision!=='function')throw new TypeError('Invalid rasterRevision option');
   if(cacheRasterPrefix!==undefined&&typeof cacheRasterPrefix!=='boolean')throw new TypeError('Invalid cacheRasterPrefix option');
   if(cacheRasterPrefix&&rasterRevision===undefined)throw new TypeError('cacheRasterPrefix requires rasterRevision');
-  let committed:PathCache|undefined;
-  const raster=rasterRevision===undefined?undefined:new RasterFrameReuse(canvas,ratio,rasterRevision,checkPaints,cacheRasterPrefix??false);
-  const draw=(scene:RenderScene,prefix?:RasterPrefixDraw):void=>{committed=render(canvas,scene,ratio,cachePaths??false,committed,prefix);};
+  // Option access can synchronously create another owner after the public
+  // factory's early check. Acquire here, before host raster setup.
+  if(ownedCanvases.has(canvas))throw new Error('Canvas is already owned by a chart');
   ownedCanvases.add(canvas);
+  let committed:PathCache|undefined,raster:RasterFrameReuse|undefined;
+  try {
+    raster=rasterRevision===undefined?undefined:new RasterFrameReuse(canvas,ratio,rasterRevision,checkPaints,cacheRasterPrefix??false);
+  } catch(error) {
+    ownedCanvases.delete(canvas);throw error;
+  }
+  const draw=(scene:RenderScene,prefix?:RasterPrefixDraw):void=>{committed=render(canvas,scene,ratio,cachePaths??false,committed,prefix);};
   return {
     render(scene){if(raster)raster.render(scene,prefix=>draw(scene,prefix));else draw(scene);},
     destroy(){committed=undefined;try{raster?.destroy();}finally{ownedCanvases.delete(canvas);}}
