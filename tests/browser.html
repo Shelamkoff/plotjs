@@ -6,6 +6,37 @@ import {mountChartOverlay,mountLegend,mountSourceTable,mountDatumNavigator,mount
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
  const canvas=document.querySelector('#chart');
+ // Genuine numeric columns from an embedded document have a different
+ // JavaScript constructor identity but the same Float64Array kind.
+ {
+  const iframe=document.createElement('iframe');iframe.hidden=true;document.body.append(iframe);
+  let data;
+  try{
+   const ForeignFloat64=iframe.contentWindow.Float64Array;
+   const cols={x:ForeignFloat64.of(-0,2,4,6),y:ForeignFloat64.of(2,NaN,1,-0),size:ForeignFloat64.of(3,NaN,2,5)};
+   check(cols.x instanceof Float64Array===false&&ArrayBuffer.isView(cols.x),'Foreign genuine typed array fixture');
+   data=new ColumnarData(cols);
+   cols.x.fill(99);cols.y.fill(99);cols.size.fill(99);
+   let wrongKind=false;
+   try{new ColumnarData({x:iframe.contentWindow.Float32Array.of(1),y:ForeignFloat64.of(2)});}catch(error){wrongKind=error instanceof TypeError;}
+   check(wrongKind,'Foreign non-Float64Array columns are rejected');
+  }finally{iframe.remove();}
+  check(Object.is(data.at(0).x,-0)&&data.yAt(1)===null&&data.sizeAt(1)===undefined&&Object.is(data.at(3).y,-0),'Owned foreign data retains signed zeros and missing values');
+  const spec={width:300,height:200,insets:{left:30,right:30,top:20,bottom:20},xAxis:{domain:[0,6]},yAxis:{domain:[0,4]},hitTesting:true,
+   series:[{id:'foreign',kind:'scatter',data,style:{radius:8,fill:'#ff00ff'}}]};
+  const raster=document.createElement('canvas'),vector=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const c=createChart(raster,spec),s=createSvgChart(vector,spec);
+  try{
+   const pixel=raster.getContext('2d').getImageData(190,140,1,1).data;
+   check(pixel[0]===255&&pixel[1]===0&&pixel[2]===255&&pixel[3]===255,'Foreign column native Canvas pixel');
+   for(const chart of [c,s]){
+    const hit=chart.hitTest(190,140,0);
+    check(hit?.source.pointIndex===2&&hit.source.point.x===4&&hit.source.point.y===1&&hit.source.point.size===2,'Foreign column native chart hit provenance');
+   }
+   const ring=new RingBuffer(3,{snapshotStorage:'segmented'});ring.appendMany(data);
+   check(ring.snapshot().length===3&&ring.snapshot().at(0).y===null&&Object.is(ring.snapshot().at(2).y,-0),'Foreign columns preserve ring snapshot values');
+  }finally{c.destroy();s.destroy();}
+ }
  // A transparent frame must erase every prior backing pixel, including
  // when the previous context has a restrictive clip and nondefault state.
  // Exercise both reset() and the width-assignment fallback, as well as a

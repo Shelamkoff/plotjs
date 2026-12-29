@@ -3,6 +3,14 @@ import type {Bounds} from './scales.js';
 import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visitSegmentedVisible,visitSegmentedX,visitSegmentedRunRanges,visitSegmentedVisibleIndices,countSegmentedVisibleRange,copySegmentedSuffixInto} from './ring-segments.js';
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
+// Use the typed-array intrinsic kind rather than a realm-specific
+// constructor identity. Genuine Float64Array views may come from another
+// browser document or Node runtime context.
+const typedArrayKind=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),Symbol.toStringTag)!.get!;
+function isFloat64Array(value:unknown):value is Float64Array {
+  return typedArrayKind.call(value)==='Float64Array';
+}
+
 export interface NumericColumns {
   readonly x:Float64Array;
   /** NaN represents a missing Y (null in row form). */
@@ -139,7 +147,7 @@ export class ColumnarData implements Iterable<DataPoint> {
   constructor(columns:NumericColumns){
     if(new.target!==ColumnarData)throw new TypeError('ColumnarData does not support subclassing');
     const {x,y,size}=columns;
-    if(!(x instanceof Float64Array)||!(y instanceof Float64Array)||(size!==undefined&&!(size instanceof Float64Array)))throw new TypeError('Expected Float64Array columns');
+    if(!isFloat64Array(x)||!isFloat64Array(y)||(size!==undefined&&!isFloat64Array(size)))throw new TypeError('Expected Float64Array columns');
     if(x.length>0xffffffff)throw new RangeError('Column length exceeds source index capacity');
     if(x.length!==y.length||(size!==undefined&&size.length!==x.length))throw new RangeError('Column lengths must match');
     const window=copyWindows.get(columns);

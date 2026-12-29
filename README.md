@@ -413,7 +413,7 @@ These operations prepare a configuration, not an incremental renderer. `chart.up
 
 ## Columnar data
 
-All Cartesian series accept row arrays or owned `ColumnarData` instances. The latter copy and validate equal-length `Float64Array` columns once, retain binary64 precision, and do not expose mutable backing buffers. NaN in Y represents a gap; NaN in the optional size column represents an absent size. X must be finite. Infinity is rejected in every column. Do not modify the source columns concurrently during construction.
+All Cartesian series accept row arrays or owned `ColumnarData` instances. The latter copy and validate equal-length `Float64Array` columns once (including genuine arrays from another runtime realm), retain binary64 precision, and do not expose mutable backing buffers. NaN in Y represents a gap; NaN in the optional size column represents an absent size. X must be finite. Infinity is rejected in every column. Do not modify the source columns concurrently during construction.
 
 ```ts
 import { ColumnarData, pointAt, appendSeriesData } from 'plotjs';
