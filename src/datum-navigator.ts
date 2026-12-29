@@ -118,20 +118,31 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
   let index:number|undefined,count=0,selection:DatumSelection|undefined;
   let revision=0,notifying=false;
   function active():Owner {if(!owner)throw new Error('Datum navigator has been destroyed');return owner;}
+  function owns(owned:Owner,token:number):boolean {return owner===owned&&revision===token;}
+  function currentFrame(owned:Owner,token:number,frame:ChartFrame):boolean {
+    if(!owns(owned,token))return false;
+    const observed=owned.chart.getFrame();
+    // The structural getter itself can synchronously publish a newer frame
+    // or selection, even when it returns the previously captured frame.
+    return owns(owned,token)&&observed===frame;
+  }
   function show(request:number|undefined,announce:boolean,strict=false):void {
     const owned=active(),token=++revision,{chart,labels,nodes}=owned,frame=chart.getFrame();
-    const available=frame.hitTesting,n=available?chart.getHitTargetCount():0;
-    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
+    if(!owns(owned,token))return;
+    const available=frame.hitTesting;
+    if(!owns(owned,token))return;
+    const n=available?chart.getHitTargetCount():0;
+    if(!currentFrame(owned,token,frame))return;
     if(!Number.isSafeInteger(n)||n<0)throw new RangeError('Invalid datum inspection count');
     if(strict&&(!Number.isSafeInteger(request)||request!<0||request!>=n))throw new RangeError('Datum ordinal outside current range');
     const next=n===0?undefined:Math.min(n-1,Math.max(0,request??index??0));
     const hit=next===undefined?undefined:chart.getHitTargetAt(next);
     // A structural inspection adapter may reenter while reading. A
     // superseded observation must not overwrite a newer selection.
-    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
+    if(!currentFrame(owned,token,frame))return;
     if(next!==undefined&&!hit)throw new Error('Datum inspection changed during read');
     const values=hit?valuesOf(hit,frame):{};
-    if(owner!==owned||revision!==token||chart.getFrame()!==frame)return;
+    if(!currentFrame(owned,token,frame))return;
     const position=next===undefined?(available?labels.empty:labels.unavailable):labels.position+': '+(next+1)+' / '+n;
     text(nodes.position,position);
     nodes.table.hidden=next===undefined;
@@ -174,9 +185,13 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
       // A committed chart frame can outlive a failed DOM panel update.
       // Invalidate any obsolete record, including its decorative layers.
       // An observer failure after successful selection commit is distinct.
-      if(owner===owned&&selection&&selection.frame!==owned.chart.getFrame()){
-        selection=undefined;index=undefined;count=0;
-        try{notifyChange();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum refresh and invalidation failed');}
+      const failed=selection,token=revision;
+      if(owner===owned&&failed){
+        const observed=owned.chart.getFrame();
+        if(owns(owned,token)&&failed.frame!==observed){
+          selection=undefined;index=undefined;count=0;
+          try{notifyChange();}catch(cleanup){throw new AggregateError([error,cleanup],'Datum refresh and invalidation failed');}
+        }
       }
       throw error;
     }

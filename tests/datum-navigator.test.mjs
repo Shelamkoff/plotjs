@@ -358,3 +358,92 @@ test('navigator mounts on the frame committed during update subscription',()=>{
   assert.equal(value(root,'y'),'42');
  }finally{nav.destroy();chart.destroy();}
 });
+
+for(const kind of ['goTo','update','disable','destroy']){
+ for(const at of [1,2,3,4]){
+  test(`structural frame read ${at} cannot overwrite newer navigator ${kind}`,()=>{
+   const f=engine(cfg(rows.slice(0,10))),root=fixture(),overlay=fixture(),chart=f.chart;
+   let nav,reads=0,armed=false,reentered=false;
+   const structural={
+    on:chart.on.bind(chart),getHitTargetCount:chart.getHitTargetCount.bind(chart),getHitTargetAt:chart.getHitTargetAt.bind(chart),
+    getFrame(){
+     const frame=chart.getFrame();
+     if(armed&&++reads===at){
+      armed=false;reentered=true;
+      if(kind==='goTo')nav.goTo(7);
+      else if(kind==='update')chart.update(cfg(rows.slice(0,4).map(p=>({...p,y:p.y+100}))));
+      else if(kind==='disable')chart.update(cfg(rows.slice(0,10),{hitTesting:false}));
+      else nav.destroy();
+     }
+     return frame;
+    }
+   };
+   nav=mountDatumNavigator(structural,root);
+   const layer=mountDatumHighlight(nav,overlay),marker=role(overlay,'datum-highlight'),events=[];
+   nav.goTo(5);
+   const off=nav.on('change',()=>events.push(nav.getIndex()));
+   try{
+    armed=true;
+    assert.doesNotThrow(()=>nav.goTo(2));
+    assert.ok(reentered);
+    if(kind==='destroy'){
+     assert.equal(root.children.length,0);assert.equal(overlay.children.length,0);
+     assert.throws(()=>nav.getSelection(),/destroyed/);assert.deepEqual(events,[]);return;
+    }
+    const panel=role(root,'datum-navigator'),position=role(panel,'datum-position'),input=role(panel,'datum-jump'),status=role(panel,'datum-status');
+    if(kind==='disable'){
+     assert.equal(nav.getSelection(),undefined);assert.equal(nav.getIndex(),undefined);
+     assert.equal(position.textContent,'Hit testing is disabled.');assert.equal(input.value,'');assert.equal(input.max,'0');
+     assert.equal(input.readOnly,true);assert.equal(value(panel,'row'),'');assert.equal(value(panel,'y'),'');
+     assert.equal(status.textContent,'');assert.deepEqual(events,[undefined]);assert.equal(marker.style.display,'none');return;
+    }
+    const expected=kind==='goTo'?7:3,count=kind==='goTo'?10:4,point=chart.getHitTargetAt(expected).source.point;
+    const selection=nav.getSelection();
+    assert.equal(nav.getIndex(),expected);assert.equal(selection.index,expected);assert.equal(selection.count,count);
+    assert.equal(selection.frame,chart.getFrame());assert.deepEqual(selection.hit.source.point,point);
+    assert.equal(position.textContent,`Position: ${expected+1} / ${count}`);
+    assert.equal(input.value,String(expected+1));assert.equal(input.max,String(count));
+    assert.equal(value(panel,'row'),String(expected+1));assert.equal(value(panel,'y'),String(point.y));
+    assert.equal(action(panel,'next').getAttribute('aria-disabled'),String(expected===count-1));
+    if(kind==='goTo')assert.match(status.textContent,new RegExp('Y: '+point.y));else assert.equal(status.textContent,'');
+    assert.deepEqual(events,[expected]);assert.equal(marker.style.display,'');
+   }finally{off();layer.destroy();nav.destroy();chart.destroy();}
+  });
+ }
+}
+
+for(const reenter of [false,true]){
+ test(`automatic refresh failure ${reenter?'preserves newer selection from structural read':'invalidates obsolete selection'}`,()=>{
+  const f=engine(cfg(rows.slice(0,10))),root=fixture(),overlay=fixture(),chart=f.chart;
+  let nav,reads=0,armed=false;
+  const structural={
+   on:chart.on.bind(chart),getHitTargetCount:chart.getHitTargetCount.bind(chart),getHitTargetAt:chart.getHitTargetAt.bind(chart),
+   getFrame(){
+    const frame=chart.getFrame();
+    if(armed&&++reads===5&&reenter){armed=false;nav.goTo(1);}
+    return frame;
+   }
+  };
+  nav=mountDatumNavigator(structural,root);nav.goTo(5);
+  const layer=mountDatumHighlight(nav,overlay),marker=role(overlay,'datum-highlight'),position=role(root,'datum-position');
+  const error=new Error('one-shot panel failure'),descriptor=Object.getOwnPropertyDescriptor(position,'textContent'),events=[];
+  Object.defineProperty(position,'textContent',{configurable:true,get(){return descriptor.value;},set(){Object.defineProperty(position,'textContent',descriptor);throw error;}});
+  const off=nav.on('change',()=>events.push(nav.getIndex()));
+  try{
+   armed=true;
+   assert.throws(()=>chart.update(cfg(rows.slice(0,4).map(p=>({...p,y:p.y+100})))),failure=>{
+    assert.ok(failure instanceof ChartEventError);assert.equal(failure.errors.length,1);assert.equal(failure.errors[0],error);return true;
+   });
+   if(reenter){
+    const selection=nav.getSelection();
+    assert.ok(selection);assert.equal(selection.frame,chart.getFrame());assert.equal(selection.index,1);assert.equal(selection.count,4);
+    assert.equal(nav.getIndex(),1);assert.equal(value(root,'y'),'102');assert.equal(position.textContent,'Position: 2 / 4');
+    assert.equal(role(root,'datum-jump').value,'2');assert.equal(marker.style.display,'');assert.deepEqual(events,[1]);
+   }else{
+    assert.equal(nav.getSelection(),undefined);assert.equal(nav.getIndex(),undefined);assert.equal(marker.style.display,'none');
+    assert.deepEqual(events,[undefined]);
+    chart.update(cfg(rows.slice(0,4)));assert.equal(nav.getIndex(),0);assert.equal(value(root,'y'),'1');
+   }
+  }finally{off();layer.destroy();nav.destroy();chart.destroy();}
+ });
+}
