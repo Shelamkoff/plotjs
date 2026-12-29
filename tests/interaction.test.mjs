@@ -354,3 +354,85 @@ test('a chart update while already outside does not hide the only pointer leave'
   assert.deepEqual(seen,['move','pointer']);
  }finally{c.destroy();}
 });
+
+test('primary pointer releases recover browser clicks whose isPrimary flag is false',()=>{
+ for(const pointerType of ['mouse','touch','pen']){
+  const c=chart(),target=new Target(),events=[];
+  const binding=attachInteractions(c,target,{mapPointer:p=>p,tolerance:0});
+  binding.on('select',e=>events.push(e));
+  const s=c.getScene(),fields={clientX:s.xScale.map(1),clientY:s.yScale.map(2),button:0,pointerId:7,pointerType};
+  try{
+   target.fire('pointerdown',{...fields,isPrimary:true});
+   target.fire('pointerup',{...fields,isPrimary:true});
+   // Touch can leave the target immediately after release, before click.
+   target.fire('pointerleave',{...fields,isPrimary:true});
+   target.fire('click',{...fields,isPrimary:false});
+   assert.equal(events.length,1,pointerType);
+   assert.deepEqual(events[0].hit.source.point,{x:1,y:2});
+   target.fire('click',{...fields,isPrimary:false});
+   assert.equal(events.length,1,'a release is consumed by one click');
+  }finally{binding.destroy();c.destroy();}
+ }
+});
+
+test('release evidence cannot admit unrelated, cancelled, secondary or nonprimary clicks',()=>{
+ const c=chart(),target=new Target(),events=[];
+ const binding=attachInteractions(c,target,{mapPointer:p=>p,tolerance:0});
+ binding.on('select',e=>events.push(e));
+ const s=c.getScene(),fields={clientX:s.xScale.map(1),clientY:s.yScale.map(2),button:0,pointerId:7,pointerType:'touch'};
+ const up=overrides=>target.fire('pointerup',{...fields,isPrimary:true,...overrides});
+ const click=overrides=>target.fire('click',{...fields,isPrimary:false,...overrides});
+ try{
+  click();
+  up({isPrimary:false});click();
+  up({button:2});click();
+  up();click({pointerId:8});click();
+  up();click({pointerType:'pen'});click();
+  up();target.fire('pointercancel',{...fields,isPrimary:true});click();
+  up();target.fire('pointerdown',{...fields,pointerId:8,isPrimary:false});click();
+  up();up({pointerId:8,isPrimary:false});click();
+  up();click({button:2});click();
+  assert.equal(events.length,0);
+  // Standard primary PointerEvent and older MouseEvent click shapes continue
+  // to work even without the release observation.
+  click({isPrimary:true});
+  target.fire('click',{clientX:fields.clientX,clientY:fields.clientY,button:0});
+  assert.equal(events.length,2);
+  assert.ok(events.every(e=>e.hit.source.point.y===2));
+ }finally{binding.destroy();c.destroy();}
+});
+
+test('release correlation survives only the current binding and cannot be reused by nested input',()=>{
+ const c=chart(),target=new Target(),live=new Map();
+ const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);
+ target.addEventListener=(type,fn)=>{add(type,fn);live.set(type,fn);};
+ target.removeEventListener=(type,fn)=>{remove(type,fn);if(live.get(type)===fn)live.delete(type);};
+ const s=c.getScene(),fields={clientX:s.xScale.map(1),clientY:s.yScale.map(2),button:0,pointerId:7,pointerType:'touch'};
+ let selected=0;
+ const click=()=>target.fire('click',{...fields,isPrimary:false});
+ const binding=attachInteractions(c,target,{mapPointer:p=>p,tolerance:0});
+ binding.on('select',()=>{selected++;click();});
+ try{
+  // Reading an older host event must not overwrite newer release state.
+  const outer=new Event('pointerup');
+  Object.assign(outer,{...fields,isPrimary:true});
+  Object.defineProperty(outer,'pointerType',{get(){
+   target.fire('pointerup',{...fields,isPrimary:false});return 'touch';
+  }});
+  target.dispatchEvent(outer);click();
+  assert.equal(selected,0);
+  target.fire('pointerup',{...fields,isPrimary:true});click();
+  assert.equal(selected,1,'nested click cannot consume the release twice');
+  target.fire('pointerup',{...fields,isPrimary:true});
+  const staleRelease=live.get('pointerup'),staleSelection=live.get('click');
+  binding.destroy();assert.equal(live.size,0);
+  staleRelease({...fields,isPrimary:true,isTrusted:false});
+  staleSelection({...fields,isPrimary:false,isTrusted:false});
+  const next=attachInteractions(c,target,{mapPointer:p=>p,tolerance:0});
+  next.on('select',()=>{selected++;});
+  click();assert.equal(selected,1,'a replacement binding cannot inherit a prior release');
+  target.fire('pointerup',{...fields,isPrimary:true});click();
+  assert.equal(selected,2);
+  next.destroy();assert.equal(live.size,0);
+ }finally{binding.destroy();c.destroy();}
+});

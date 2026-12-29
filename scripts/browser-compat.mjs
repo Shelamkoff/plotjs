@@ -277,6 +277,76 @@ try{
   console.log(JSON.stringify({browser:name,version:browser.version(),...result,errors}));
   assert.deepEqual(errors,[]);
   assert.equal(result.status,'pass',result.result);
+  // Real browser activation complements the synthetic smoke events: some
+  // engines deliver a PointerEvent click with isPrimary=false even though
+  // the primary pointer's preceding down/up both had isPrimary=true.
+  const positions=await page.evaluate(async()=>{
+   const {createChart:canvasChart}=await import('/dist/canvas.js');
+   const {createChart:svgChart}=await import('/dist/svg.js');
+   const {attachInteractions}=await import('/dist/interaction.js');
+   const host=document.createElement('div'),logs=[],charts=[];
+   Object.assign(host.style,{position:'fixed',left:'16px',top:'16px',display:'flex',gap:'16px',zIndex:'10000',background:'white'});
+   document.body.append(host);
+   const locations=[];
+   for(const kind of ['canvas','svg']){
+    const target=kind==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(target.style,{display:'block',width:'240px',height:'160px',touchAction:'none'});
+    host.append(target);
+    const chart=(kind==='canvas'?canvasChart:svgChart)(target,{width:240,height:160,hitTesting:true,
+     insets:{left:20,right:20,top:20,bottom:20},xAxis:{domain:[0,100]},yAxis:{domain:[0,100]},
+     series:[{id:'sample',kind:'scatter',data:[{x:50,y:50}],style:{radius:10}}]});
+    charts.push(chart);
+    attachInteractions(chart,target,{tolerance:0}).on('select',e=>logs.push({kind,type:'selection',
+     point:e.hit?.source.point,position:e.position}));
+    for(const type of ['pointerup','click'])target.addEventListener(type,e=>logs.push({kind,type,button:e.button,
+     trusted:e.isTrusted,primary:e.isPrimary,pointerType:e.pointerType,pointerId:e.pointerId}));
+    target.addEventListener('contextmenu',e=>e.preventDefault());
+    const rect=target.getBoundingClientRect();
+    locations.push({kind,x:rect.left+120,y:rect.top+80,outsideX:rect.left+2,outsideY:rect.top+2});
+   }
+   window.pointerClickProbe={logs,cleanup(){for(const chart of charts)chart.destroy();host.remove();}};
+   return locations;
+  });
+  const read=()=>page.evaluate(()=>window.pointerClickProbe.logs);
+  async function checkClick(location,activate,pointer){
+   const before=(await read()).length;
+   await activate(location.x,location.y);
+   await page.waitForFunction(n=>window.pointerClickProbe.logs.slice(n).some(e=>e.type==='click'),before);
+   const records=(await read()).slice(before),selected=records.filter(e=>e.type==='selection');
+   assert.equal(selected.length,1,location.kind+' '+pointer+' primary click '+JSON.stringify(records));
+   assert.deepEqual(selected[0].point,{x:50,y:50});
+   assert.ok(Math.abs(selected[0].position.x-120)<1&&Math.abs(selected[0].position.y-80)<1);
+   const clicks=records.filter(e=>e.type==='click');
+   assert.equal(clicks.length,1);
+   assert.equal(clicks[0].trusted,true);
+   assert.equal(clicks[0].button,0);
+   assert.equal(clicks[0].kind,location.kind);
+   console.log('PLOTJS_NATIVE_SELECTION '+JSON.stringify({browser:name,kind:location.kind,pointer,click:clicks[0],exact:true}));
+  }
+  try{
+   for(const location of positions){
+    await checkClick(location,(x,y)=>page.mouse.click(x,y),'mouse');
+    const before=(await read()).filter(e=>e.type==='selection').length;
+    await page.mouse.click(location.x,location.y,{button:'right'});
+    await page.mouse.click(location.outsideX,location.outsideY);
+    assert.equal((await read()).filter(e=>e.type==='selection').length,before,
+     location.kind+' secondary or outside click unexpectedly selected');
+   }
+   if(name==='chromium'){
+    const cdp=await page.context().newCDPSession(page);
+    try{
+     await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+     for(const location of positions)await checkClick(location,async(x,y)=>{
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+     },'emulated-touch');
+    }finally{
+     await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+     await cdp.detach();
+    }
+   }
+   assert.deepEqual(errors,[]);
+  }finally{await page.evaluate(()=>window.pointerClickProbe.cleanup());}
  }
 }finally{
  try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}

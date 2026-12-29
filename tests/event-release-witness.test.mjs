@@ -33,11 +33,11 @@ function scenario(orientation,failing){
    return true;
   });else dispatch();
   assert.deepEqual(trace,['map','first move','leave','destroy']);
-  assert.deepEqual(removed,['pointermove','pointerleave','pointercancel','click'].map(type=>[type,true]));assert.equal(listeners.size,0);
+  assert.deepEqual(removed,['pointermove','pointerleave','pointercancel','click','pointerdown','pointerup'].map(type=>[type,true]));assert.equal(listeners.size,0);
   assert.deepEqual(observed,[{type:'move',position:{x,y},frame,hit:{source:{kind:'cartesian',seriesId:'a',pointIndex:0,point:{x:2,y:4}},geometry:{kind:'circle',x,y,radius:2},distance:0}}, {type:'leave',reason:'destroy'},{type:'destroy'}]);
   for(const fn of stale)fn(pointer);for(const unsubscribe of off){unsubscribe();unsubscribe();}
   binding.destroy();chart.update({...config,width:256});assert.equal(chart.getFrame().width,256);
-  assert.deepEqual(trace,['map','first move','leave','destroy']);assert.equal(removed.length,4);
+  assert.deepEqual(trace,['map','first move','leave','destroy']);assert.equal(removed.length,6);
   assert.throws(()=>binding.on('move',()=>{}),{name:'Error',message:'Interaction has been destroyed'});
  }finally{binding.destroy();chart.destroy();}
 }

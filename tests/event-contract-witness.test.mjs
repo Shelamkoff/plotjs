@@ -80,7 +80,7 @@ test('interaction makes retained host callbacks inert before removal and attempt
   retained.get('pointermove')(pointer);assert.deepEqual([mapped,queried],[1,1]);
   target.onRemove=(type,listener)=>{if(type==='pointermove'){listener(pointer);throw hostError;}};
   aggregate(()=>binding.destroy(),[hostError,leaveError,destroyError],/Interaction cleanup failed/);
-  assert.deepEqual(target.removed,['pointermove','pointerleave','pointercancel','click']);assert.equal(target.listeners.size,0);
+  assert.deepEqual(target.removed,['pointermove','pointerleave','pointercancel','click','pointerdown','pointerup']);assert.equal(target.listeners.size,0);
   assert.deepEqual(trace,['move',['leave','destroy'],['leave later','destroy'],'destroy','destroy later']);
   assert.deepEqual([mapped,queried],[1,1],'cleanup must not reuse live mapper or chart');
   for(const listener of retained.values())listener(pointer);

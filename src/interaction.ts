@@ -34,6 +34,9 @@ export function attachInteractions(chart:InteractionChart,target:ChartTarget,opt
 function bindInteractions(owner:InteractionOwner|undefined):InteractionController {
   const events=new EventHub<InteractionEvents>(),cleanups:(()=>void)[]=[];
   let inside=false,generation=0,lastMove=0;
+  let releaseRevision=0;
+  let primaryRelease:{id:number;type:string;trusted:boolean}|undefined;
+  function clearRelease():void {releaseRevision++;primaryRelease=undefined;}
   function leave(reason:InteractionEvents['leave']['reason']):unknown[]{
     generation++;
     if(!inside)return [];
@@ -66,8 +69,28 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
   }
   function move(e:Event):void {const event=e as PointerEvent;if(event.isPrimary!==false)handle('move',event);}
   function exit(e:Event):void {if(owner&&(e as PointerEvent).isPrimary!==false)throwErrors(leave('pointer'),'Pointer leave listeners failed');}
-  function select(e:Event):void {const event=e as MouseEvent;if(event.button===0&&(event as PointerEvent).isPrimary!==false)handle('select',event);}
+  function release(e:Event):void {
+    const owned=owner;
+    clearRelease();
+    const revision=releaseRevision;
+    const {button,isPrimary,pointerId,pointerType,isTrusted}=e as PointerEvent;
+    if(owned&&owner===owned&&releaseRevision===revision&&button===0&&isPrimary===true&&
+      Number.isInteger(pointerId)&&pointerType)primaryRelease={id:pointerId,type:pointerType,trusted:isTrusted};
+  }
+  function cancel(e:Event):void {clearRelease();exit(e);}
+  function select(e:Event):void {
+    const event=e as PointerEvent,previous=primaryRelease;
+    clearRelease();
+    const revision=releaseRevision;
+    const {button,isPrimary,pointerId,pointerType,isTrusted}=event;
+    // Some browsers report false primary status on a native click generated
+    // by a primary pointer. Accept that click only with a matching release.
+    if(button!==0||releaseRevision!==revision||isPrimary===false&&
+      (!previous||previous.id!==pointerId||previous.type!==pointerType||previous.trusted!==isTrusted))return;
+    handle('select',event);
+  }
   function destroy():void {
+    clearRelease();
     if(!owner)return;owner=undefined;
     const errors:unknown[]=[];
     try{
@@ -80,7 +103,8 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
     const owned=owner!,{chart,target}=owned,current=()=>owner===owned,message='Interaction destroyed during initialization';
     subscribeOwned(cleanups,current,()=>chart.on('update',()=>{if(owner)throwErrors(leave('update'),'Pointer leave listeners failed');}),message);
     subscribeOwned(cleanups,current,()=>chart.on('destroy',destroy),message);
-    for(const [type,listener] of [['pointermove',move],['pointerleave',exit],['pointercancel',exit],['click',select]] as const){
+    for(const [type,listener] of [['pointermove',move],['pointerleave',exit],['pointercancel',cancel],['click',select],
+      ['pointerdown',clearRelease],['pointerup',release]] as const){
       installOwnedResource(cleanups,current,()=>target.addEventListener(type,listener),()=>target.removeEventListener(type,listener),message);
     }
   }catch(error){try{destroy();}catch(cleanup){throw new AggregateError([error,cleanup],'Interaction initialization and cleanup failed');}throw error;}

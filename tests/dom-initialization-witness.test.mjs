@@ -6,7 +6,7 @@ import {attachInteractions,attachViewportNavigation,observeChartSize} from '../d
 const config={width:192,height:192,insets:{top:32,right:32,bottom:32,left:32},hitTesting:true,
  xAxis:{domain:[0,8],viewport:[0,8]},yAxis:{domain:[0,8],viewport:[0,8]},series:[{id:'a',kind:'scatter',data:[{x:2,y:4}],style:{radius:2}}]};
 const kinds=[
- {name:'interaction',types:['pointermove','pointerleave','pointercancel','click'],message:'Interaction destroyed during initialization',initialization:'Interaction initialization and cleanup failed',cleanup:'Interaction cleanup failed',bind:(chart,target,mapper)=>attachInteractions(chart,target,{mapPointer:mapper,tolerance:0})},
+ {name:'interaction',types:['pointermove','pointerleave','pointercancel','click','pointerdown','pointerup'],message:'Interaction destroyed during initialization',initialization:'Interaction initialization and cleanup failed',cleanup:'Interaction cleanup failed',bind:(chart,target,mapper)=>attachInteractions(chart,target,{mapPointer:mapper,tolerance:0})},
  {name:'navigation',types:['wheel','pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'],message:'Viewport binding destroyed during initialization',initialization:'DOM binding initialization and cleanup failed',cleanup:'Viewport binding cleanup failed',bind:(chart,target,mapper)=>attachViewportNavigation(chart,target,{mapPointer:mapper,onChange(){}})}
 ];
 function fixture(){
@@ -71,7 +71,7 @@ test('partial listener registration preserves setup and cleanup failures and lea
    f.chart.destroy();assert.deepEqual(f.counts(),[2,1,0]);assert.equal(h.removes.length,prefix.length);checked++;
   }finally{f.chart.destroy();}
  }
- assert.equal(checked,40);
+ assert.equal(checked,48);
 });
 
 test('late host installation after synchronous chart destruction preserves both failures and removes the late listener',()=>{
@@ -95,7 +95,7 @@ test('late host installation after synchronous chart destruction preserves both 
    f.chart.destroy();assert.equal(h.removes.length,prefix.length+1);checked++;
   }finally{f.chart.destroy();}
  }
- assert.equal(checked,40);
+ assert.equal(checked,48);
 });
 
 test('late unsubscribe handles from a destroyed chart release the subscription and propagate removal failures',()=>{
