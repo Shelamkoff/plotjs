@@ -277,6 +277,39 @@ try{
   console.log(JSON.stringify({browser:name,version:browser.version(),...result,errors}));
   assert.deepEqual(errors,[]);
   assert.equal(result.status,'pass',result.result);
+  // A host can release a pending capture in a later pointerdown
+  // listener. Some engines never emit a capture-loss event in that case.
+  let pendingCaptureCases=0;
+  for(const backend of ['canvas','svg'])for(const mode of ['normal','pending-release','acquired-release']){
+   const point=await page.evaluate(async({backend,mode})=>{
+    const api=await import('/dist/'+backend+'.js'),{attachViewportNavigation}=await import('/dist/interaction.js');
+    const target=backend==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(target.style,{position:'fixed',left:'16px',top:'16px',width:'400px',height:'300px',zIndex:'10000',touchAction:'none'});document.body.append(target);
+    let spec={width:400,height:300,xAxis:{domain:[0,100],viewport:[25,75]},series:[{id:'p',kind:'line',data:[{x:0,y:0},{x:100,y:100}]}]};
+    const chart=api.createChart(target,spec),first=chart.getFrame(),requests=[],events=[],releases=[];
+    const binding=attachViewportNavigation(chart,target,{wheel:false,onChange(r){requests.push(r.viewport);spec={...spec,xAxis:{...spec.xAxis,viewport:r.viewport}};chart.update(spec);}});
+    let id;
+    function release(){const before=target.hasPointerCapture(id);target.releasePointerCapture(id);releases.push([before,target.hasPointerCapture(id)]);}
+    for(const type of ['pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture'])target.addEventListener(type,event=>{
+     if(type==='pointerdown'){id=event.pointerId;if(mode==='pending-release')release();}
+     events.push({type,trust:event.isTrusted,prevented:event.defaultPrevented,capture:target.hasPointerCapture(event.pointerId)});
+    });
+    window.captureProbe={release,read(){return {requests,events,releases,domain:chart.getFrame().navigation.x.domain,sameFrame:chart.getFrame()===first};},cleanup(){binding.destroy();chart.destroy();target.remove();}};
+    const plot=first.plot,r=target.getBoundingClientRect();return {x:Math.round(r.left+plot.x+plot.width/2),y:Math.round(r.top+plot.y+plot.height/2)};
+   },{backend,mode});
+   try{
+    await page.mouse.move(point.x,point.y);await page.mouse.down();
+    if(mode==='acquired-release'){await page.mouse.move(point.x,point.y+5);await page.evaluate(()=>window.captureProbe.release());}
+    await page.mouse.move(point.x-40,point.y+(mode==='acquired-release'?5:0));await page.mouse.up();
+    const state=await page.evaluate(()=>window.captureProbe.read()),moves=state.events.filter(e=>e.type==='pointermove');
+    assert.ok(state.events.every(e=>e.trust),'Native pointer events expected');assert.ok(moves.length>=2);
+    if(mode==='normal'){assert.equal(state.requests.length,1);assert.equal(moves.at(-1).prevented,true);assert.ok(state.domain[0]>25);}
+    else{assert.deepEqual(state.releases,[[true,false]]);assert.equal(state.requests.length,0);assert.equal(moves.at(-1).prevented,false);assert.equal(moves.at(-1).capture,false);assert.equal(state.sameFrame,true);assert.deepEqual(state.domain,[25,75]);}
+    pendingCaptureCases++;
+   }finally{await page.mouse.up();await page.evaluate(()=>window.captureProbe.cleanup());}
+  }
+  assert.equal(pendingCaptureCases,6);assert.deepEqual(errors,[]);
+  console.log('PLOTJS_NATIVE_PENDING_CAPTURE '+JSON.stringify({browser:name,cases:pendingCaptureCases,exact:true}));
   // Re-enter a previously inactive frame through genuine browser input,
   // not a programmatic focus request whose activation may be asynchronous.
   // The text input receives the native click on all supported engines; Tab

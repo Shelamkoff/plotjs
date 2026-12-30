@@ -467,3 +467,46 @@ for(const transition of ['update','unbind','destroy']){
   binding.destroy();chart.destroy();
  });
 }
+
+test('a pending mouse capture released without a lostpointercapture event cannot publish a pan',()=>{
+ for(const mode of ['plain','direct','prepared']){
+  const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target(),requests=[];let previews=0,mappings=0;
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>{mappings++;return p},onChange:r=>requests.push(r),
+   ...(mode==='direct'?{previewPanRange(){previews++;return chart.getFrame().navigation.x.range;}}:mode==='prepared'?{preparePanRange(){previews++;return ()=>chart.getFrame().navigation.x.range;}}:{})});
+  try{
+   const first=chart.getFrame();target.fire('pointerdown');assert.deepEqual([...target.captured],[1]);
+   // Native pending capture can be released before its first acquisition
+   // event, so the browser has no lostpointercapture event to dispatch.
+   target.releasePointerCapture(1);const before=mappings;
+   assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,false);
+   assert.equal(requests.length,0);assert.equal(previews,0);assert.equal(mappings,before);assert.equal(chart.getFrame(),first);
+   assert.equal(target.fire('pointermove',{clientX:140}).defaultPrevented,false);
+   target.fire('pointerup');target.fire('pointerdown');assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,true);
+   assert.equal(requests.length,1);assert.equal(requests[0].reason,'pan');assert.equal(target.captured.has(1),true);
+  }finally{binding.destroy();chart.destroy();}
+ }
+});
+test('capture-query unavailability retains existing event-based pan behavior',()=>{
+ for(const missing of [true,false]){
+  const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target(),requests=[];
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,onChange:r=>requests.push(r)});
+  try{
+   target.fire('pointerdown');assert.equal(target.captured.has(1),true);
+   const check=target.hasPointerCapture;
+   target.hasPointerCapture=missing?undefined:()=>{throw Error('capture query unavailable')};
+   try{assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,true);assert.equal(requests.length,1);}finally{target.hasPointerCapture=check;}
+  }finally{binding.destroy();chart.destroy();}
+ }
+});
+
+test('capture-ownership checks cannot map or publish after a reentrant update or destruction',()=>{
+ for(const mode of ['update','destroy']){
+  const spec={...base,xAxis:{viewport:[2,8]}},chart=createChartEngine(spec,renderer),target=new Target();let requests=0,mappings=0;
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>{mappings++;return p},onChange(){requests++}});
+  try{
+   target.fire('pointerdown');const before=mappings,check=target.hasPointerCapture.bind(target);let entered=false;
+   target.hasPointerCapture=id=>{const observed=check(id);if(!entered){entered=true;if(mode==='update')chart.update({...spec,width:410});else binding.destroy();}return observed;};
+   assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,false);assert.equal(requests,0);assert.equal(mappings,before);assert.equal(target.captured.size,0);
+  }finally{binding.destroy();chart.destroy();}
+ }
+});

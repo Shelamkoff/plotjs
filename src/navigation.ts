@@ -221,10 +221,25 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     rebase(old);
     publish(owned,'pinch',result.viewport,frame,event,{pinch:result});
   }
+  function stillCaptured(owned:NavigationOwner,old:PointerGesture):boolean {
+    // Capture can be released before its pending native acquisition is
+    // processed; in that case no lostpointercapture event is dispatched.
+    // If a host cannot answer the query, keep the existing event policy.
+    captureBusy=true;
+    try{
+      for(const {id} of contacts(old)){
+        let captured:boolean|undefined;
+        try{captured=owned.target.hasPointerCapture(id);}catch{/* Unavailable native capture query. */}
+        if(owner!==owned||gesture!==old)return false;
+        if(captured===false){revision++;endGesture(owned.target);return false;}
+      }
+      return true;
+    }finally{captureBusy=false;}
+  }
   function onMove(e:Event):void {
     const event=e as PointerEvent,old=gesture,owned=owner;
     if(!owned||publishing||previewing||captureBusy||!old)return;
-    const moved=contactFor(old,event.pointerId);if(!moved)return;
+    const moved=contactFor(old,event.pointerId);if(!moved||!stillCaptured(owned,old))return;
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endGesture(owned.target);return;}
     const token=++revision,client={x:event.clientX,y:event.clientY};
     if(old.second){onPinchMove(owned,old,moved,client,frame,token,event);return;}

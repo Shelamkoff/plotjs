@@ -259,3 +259,16 @@ test('strict pinch options reject before attaching event listeners',()=>{
  for(const options of [{pinch:null},{pinch:'true'},{previewPinchRange:null},{preparePinchRange:123},{preparePinchRange(){},previewPinchRange(){}}])assert.throws(()=>attachViewportNavigation(chart,target,{...options,onChange(){}}),TypeError);
  assert.equal(target.listeners.size,0);chart.destroy();
 });
+
+test('a pending release of either tracked contact cancels the entire gesture without a capture-loss event',()=>{
+ for(const released of [1,2])for(const moved of [1,2]){
+  const p=setup(),t=p.target;try{
+   pair(t);assert.deepEqual([...t.captured],[1,2]);const original=p.chart.getFrame();
+   t.releasePointerCapture(released);
+   assert.equal(t.fire('pointermove',moved,moved===1?150:330).defaultPrevented,false);
+   assert.equal(p.requests.length,0);assert.equal(p.chart.getFrame(),original);assert.equal(t.captured.size,0);
+   t.fire('pointermove',moved,moved===1?130:350);assert.equal(p.requests.length,0);
+   t.fire('pointerup',1);t.fire('pointerup',2);pair(t);assert.equal(t.fire('pointermove',2,340).defaultPrevented,true);assert.equal(p.requests.length,1);
+  }finally{p.destroy();}
+ }
+});
