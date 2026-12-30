@@ -101,7 +101,12 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const {x,y}=p;
     return Number.isFinite(x)&&Number.isFinite(y)?{x,y}:undefined;
   }
-  function current(owned:NavigationOwner,frame:ChartFrame,token:number):boolean{return owner===owned&&revision===token&&owned.chart.getFrame()===frame;}
+  function current(owned:NavigationOwner,frame:ChartFrame,token:number):boolean {
+    if(owner!==owned||revision!==token)return false;
+    // A structural chart can publish an update or destroy the binding during this read.
+    const activeFrame=owned.chart.getFrame();
+    return activeFrame===frame&&owner===owned&&revision===token;
+  }
   function along(p:Position,frame:ChartFrame):number{return frame.navigation!.orientation==='horizontal'?p.y:p.x;}
   /** Prediction is not publication: an external update during a pan
    * preview cancels capture, while an accepted onChange may keep it. */

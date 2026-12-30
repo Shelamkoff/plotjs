@@ -439,3 +439,31 @@ test('wheel zoom reads line units before legacy pixel-normalized deltas',()=>{
   assert.deepEqual(requests[1],requests[0]);
  }finally{chart.destroy();}
 });
+
+for(const transition of ['update','unbind','destroy']){
+ test('wheel does not consume an event or publish a stale request after frame-read '+transition,()=>{
+  const chart=createChartEngine(base,renderer),target=new Target(),requests=[];
+  let afterRead;
+  const adapter={
+   on:(type,fn)=>chart.on(type,fn),
+   getFrame(){const frame=chart.getFrame(),run=afterRead;afterRead=undefined;run?.();return frame;},
+  };
+  let armed=true;
+  const binding=attachViewportNavigation(adapter,target,{
+   mapPointer:p=>{
+    if(armed){armed=false;afterRead=()=>{if(transition==='update')chart.update({...base,width:480});else if(transition==='unbind')binding.destroy();else chart.destroy();};}
+    return p;
+   },
+   onChange:r=>requests.push(r),
+  });
+  const wheel=target.fire('wheel');
+  assert.equal(wheel.defaultPrevented,false,transition);
+  assert.equal(requests.length,0,transition);
+  if(transition==='update'){
+   assert.equal(target.fire('wheel').defaultPrevented,true);
+   assert.equal(requests.length,1);
+   assert.equal(requests[0].frame,chart.getFrame());
+  }
+  binding.destroy();chart.destroy();
+ });
+}
