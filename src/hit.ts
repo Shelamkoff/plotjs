@@ -1,4 +1,4 @@
-import {pointAt,columnarSummary} from './data.js';
+import {pointAt,columnarSummary,isUint32Array} from './data.js';
 import {exactRadialGap,exactRectGap,exactRaySide,exactSectorEdgeGap,sumResidual} from './affine-fallback.js';
 import {TAU,sectorRay} from './radial-angle.js';
 import type {Direction} from './radial-angle.js';
@@ -37,7 +37,7 @@ export function collectCartesianHits(targets:HitTarget[],mark:Mark,mapping:Uint3
   if(mapping===undefined)return;
   if(mark.type==='polygon'||mark.type==='sector')throw new TypeError('Unsupported pick mapping');
   const stride=mark.type==='rects'?4:mark.type==='circles'?3:2,c=mark.coordinates;
-  if(!(mapping instanceof Uint32Array)||mapping.length!==c.length/stride)throw new TypeError('Invalid pointIndices');
+  if(!isUint32Array(mapping)||mapping.length!==c.length/stride)throw new TypeError('Invalid pointIndices');
   // Copy a potentially shared input view before interpreting it.
   const indices=new Uint32Array(mapping);
   for(let i=0;i<indices.length;i++){

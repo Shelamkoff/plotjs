@@ -1,7 +1,7 @@
 import type { NumericScale } from './scales.js';
 import type { ResolvedStyle, SeriesStyle } from './theme.js';
 import { nonempty, positive } from './theme.js';
-import {ColumnarData,pointAt,xAt,yAt,hasY,countNonNull,visitRuns,visitSegmentedRows} from './data.js';
+import {ColumnarData,isFloat64Array,pointAt,xAt,yAt,hasY,countNonNull,visitRuns,visitSegmentedRows} from './data.js';
 import type {SeriesData} from './data.js';
 import {sampleSegment} from './sampling.js';
 import {trimSegment} from './culling.js';
@@ -462,7 +462,7 @@ function sealMark(mark:Mark,coordinates:Float64Array):Mark {
 export function copyMark(mark:Mark):Mark {
   // Allocate ordinary, independent storage even if the source is a shared view.
   const source=mark.coordinates;
-  if(!(source instanceof Float64Array))throw new TypeError('Invalid coordinate buffer');
+  if(!isFloat64Array(source))throw new TypeError('Invalid coordinate buffer');
   return sealMark(mark,new Float64Array(source));
 }
 /** Internal ownership transfer. Only freshly returned native builder marks

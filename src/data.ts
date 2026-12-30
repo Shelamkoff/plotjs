@@ -4,11 +4,15 @@ import {RingSegmentCache,segmentedX,segmentedY,segmentedSize,segmentedPoint,visi
 import type {SegmentedColumns,VisibleRowVisitor} from './ring-segments.js';
 
 // Use the typed-array intrinsic kind rather than a realm-specific
-// constructor identity. Genuine Float64Array views may come from another
-// browser document or Node runtime context.
+// constructor identity. Genuine numeric views may come from another
+// browser document or Node runtime context. These internal guards share
+// the same brand check for columns and borrowed extension mark buffers.
 const typedArrayKind=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype),Symbol.toStringTag)!.get!;
-function isFloat64Array(value:unknown):value is Float64Array {
+export function isFloat64Array(value:unknown):value is Float64Array {
   return typedArrayKind.call(value)==='Float64Array';
+}
+export function isUint32Array(value:unknown):value is Uint32Array {
+  return typedArrayKind.call(value)==='Uint32Array';
 }
 
 export interface NumericColumns {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
-import { buildScene, createRegistry, createChartEngine } from '../dist/index.js';
+import { buildScene, createRegistry, createChartEngine, createHitIndex, NO_POINT } from '../dist/index.js';
 import { createChart } from '../dist/canvas.js';
 const point = (x,y) => ({x,y});
 const series = (kind,data,extra={}) => ({id:'s',kind,data,...extra});
@@ -87,4 +88,46 @@ test('non-Float64 plugin buffers do not become valid by copying',()=>{
 test('same-paint sentinel values remain valid',()=>{
   const canvas=canvasFixture();
   createChart(canvas,{...sample,theme:{background:'#010203',foreground:'#040506',font:'10px sans-serif'}}).destroy();
+});
+
+
+test('custom mark buffers and pick mappings work across realms and remain detached',()=>{
+ const coordinatesFor=type=>({polyline:[100,100,150,150],dots:[100,100,150,150],circles:[100,100,4,150,150,5],rects:[100,100,4,7,150,150,5,8],polygon:[100,100,150,100,150,150]})[type];
+ const foreign=runInNewContext('({Float64Array,Uint32Array})');
+ for(const orientation of ['vertical','horizontal'])for(const type of ['polyline','dots','circles','rects','polygon']){
+  const values=coordinatesFor(type),conf=spec(series('foreign',[point(0,1),point(1,2)]),{hitTesting:true,orientation});
+  const base={type,color:'red',...(type==='polyline'?{lineWidth:1}:type==='dots'?{radius:2}:{})};
+  const getMark=(coordinates,indices)=>({...base,coordinates,...(type==='polygon'?{}:{pointIndices:indices})});
+  const make=mark=>buildScene(conf,createRegistry().register('foreign',{build(){return [mark]}}));
+  const baseline=make(getMark(Float64Array.from(values),Uint32Array.of(0,NO_POINT)));
+  for(const [CoordinateArray,MappingArray] of [[foreign.Float64Array,Uint32Array],[Float64Array,foreign.Uint32Array],[foreign.Float64Array,foreign.Uint32Array]]){
+   const buffer=CoordinateArray.from([9,...values,9]),mapping=MappingArray.of(99,0,NO_POINT,99);
+   const coords=buffer.subarray(1,-1),indices=mapping.subarray(1,-1);
+   const scene=make(getMark(coords,indices));
+   assert.deepEqual(scene.marks,baseline.marks);
+   assert.deepEqual(scene.hitTargets,baseline.hitTargets);
+   assert.ok(scene.marks[0].coordinates instanceof Float64Array);
+   assert.notEqual(scene.marks[0].coordinates.buffer,buffer.buffer);
+   buffer.fill(9);mapping.fill(99);
+   assert.deepEqual(scene.marks,baseline.marks);
+   assert.deepEqual(scene.hitTargets,baseline.hitTargets);
+   const target=scene.hitTargets[0];
+   if(target){
+    const {x,y}=target.geometry;
+    assert.deepEqual(createHitIndex(scene).hitTest(x,y,0)?.source,target.source);
+   }
+  }
+ }
+});
+
+test('custom foreign mark buffers require genuine declared typed array kinds',()=>{
+ const foreign=runInNewContext('({Float32Array,Float64Array,Uint8Array,Uint32Array})');
+ const conf=spec(series('foreign',[point(0,1)]),{hitTesting:true});
+ const build=(coordinates,pointIndices)=>buildScene(conf,createRegistry().register('foreign',{build(){return [{type:'dots',color:'red',radius:2,coordinates,pointIndices}]}}));
+ for(const coordinates of [foreign.Float32Array.of(100,100),[100,100],{0:100,1:100,length:2,[Symbol.toStringTag]:'Float64Array'},Object.create(Float64Array.prototype),new Proxy(foreign.Float64Array.of(100,100),{})]){
+  assert.throws(()=>build(coordinates,Uint32Array.of(0)),/Invalid coordinate buffer/);
+ }
+ for(const indices of [foreign.Uint8Array.of(0),[0],{0:0,length:1,[Symbol.toStringTag]:'Uint32Array'},Object.create(Uint32Array.prototype),new Proxy(foreign.Uint32Array.of(0),{})]){
+  assert.throws(()=>build(Float64Array.of(100,100),indices),/Invalid pointIndices/);
+ }
 });

@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>PlotJS browser smoke test</title></head><body data-status="pending"><canvas id="chart"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><pre id="result"></pre><script type="module">
-import {ColumnarData,RingBuffer,buildScene,previewChartLayout,prepareViewportLayout,createSourceData, darkTheme} from '../dist/index.js';
+import {ColumnarData,RingBuffer,buildScene,createRegistry,previewChartLayout,prepareViewportLayout,createSourceData, darkTheme} from '../dist/index.js';
 import {createChart,createRadialChart,renderCanvas,createCanvasTextMeasurer} from '../dist/canvas.js';
 import {createChart as createSvgChart,createRadialChart as createSvgRadialChart} from '../dist/svg.js';
 import {mountChartOverlay,mountLegend,mountSourceTable,mountDatumNavigator,mountDatumHighlight,mapClientPoint,attachViewportNavigation} from '../dist/interaction.js';
@@ -36,6 +36,31 @@ try {
    const ring=new RingBuffer(3,{snapshotStorage:'segmented'});ring.appendMany(data);
    check(ring.snapshot().length===3&&ring.snapshot().at(0).y===null&&Object.is(ring.snapshot().at(2).y,-0),'Foreign columns preserve ring snapshot values');
   }finally{c.destroy();s.destroy();}
+ }
+ // An extension running in the iframe may also return genuine foreign mark
+ // buffers and explicit picks; the parent scene owns their independent copy.
+ {
+  const iframe=document.createElement('iframe');iframe.hidden=true;document.body.append(iframe);
+  const win=iframe.contentWindow;
+  const coordinates=win.Float64Array.of(190,140),pointIndices=win.Uint32Array.of(0);
+  const registry=createRegistry().register('foreign-mark',{build(){return [{type:'dots',color:'#ff00ff',radius:8,coordinates,pointIndices}];}});
+  const spec={width:300,height:200,insets:{left:30,right:30,top:20,bottom:20},xAxis:{domain:[0,6]},yAxis:{domain:[0,4]},hitTesting:true,
+   series:[{id:'foreign-mark',kind:'foreign-mark',data:[{x:4,y:1}]}]};
+  const raster=document.createElement('canvas'),vector=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const charts=[];
+  try{
+   check(!(coordinates instanceof Float64Array)&&!(pointIndices instanceof Uint32Array),'Foreign extension arrays are from the iframe realm');
+   charts.push(createChart(raster,spec,{registry}));
+   charts.push(createSvgChart(vector,spec,{registry}));
+   coordinates.fill(0);pointIndices.fill(99);
+   const pixel=raster.getContext('2d').getImageData(190,140,1,1).data;
+   check(pixel[0]===255&&pixel[1]===0&&pixel[2]===255&&pixel[3]===255,'Foreign extension native Canvas pixel');
+   for(const chart of charts){
+    const hit=chart.hitTest(190,140,0);
+    check(hit?.source.pointIndex===0&&hit.source.point.x===4&&hit.source.point.y===1,'Foreign extension mark hit provenance remains detached');
+    check(chart.getScene().marks[0].coordinates instanceof Float64Array,'Foreign extension mark copied to parent realm');
+   }
+  }finally{for(const chart of charts)chart.destroy();iframe.remove();}
  }
  // A transparent frame must erase every prior backing pixel, including
  // when the previous context has a restrictive clip and nondefault state.
