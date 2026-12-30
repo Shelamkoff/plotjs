@@ -482,6 +482,33 @@ try{
    }
    assert.deepEqual(errors,[]);
   }finally{await page.evaluate(()=>window.pointerClickProbe.cleanup());}
+  // A default tooltip displays the exact original numeric values, including
+  // the sign of zero, under genuine browser pointer movement.
+  let signedZeroCases=0;
+  for(const kind of ['canvas','svg'])for(const orientation of ['vertical','horizontal'])for(const storage of ['rows','columns']){
+   const location=await page.evaluate(async({kind,orientation,storage})=>{
+    const {createChart}=await import('/dist/'+kind+'.js'),{ColumnarData}=await import('/dist/index.js'),{mountChartOverlay}=await import('/dist/interaction.js');
+    const root=document.createElement('div'),target=kind==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(root.style,{position:'fixed',left:'16px',top:'16px',width:'400px',height:'280px',zIndex:'10000'});target.style.display='block';root.append(target);document.body.append(root);
+    const rows=[{x:-0,y:-0,size:-0},{x:0,y:-1,size:0},{x:1.25,y:1.5},{x:-1.5,y:1.25,size:8.25}];
+    const data=storage==='rows'?rows:new ColumnarData({x:Float64Array.from(rows.map(p=>p.x)),y:Float64Array.from(rows.map(p=>p.y)),size:Float64Array.from(rows.map(p=>p.size??NaN))});
+    const chart=createChart(target,{width:400,height:280,hitTesting:true,orientation,xAxis:{domain:[-2,2]},yAxis:{domain:[-2,2]},series:[{kind:'scatter',id:'s',data,style:{radius:5}}]});
+    let last, trusted=false,binding;
+    function install(options){binding=mountChartOverlay(chart,target,root,options);binding.on('move',event=>last=event);}
+    target.addEventListener('pointermove',event=>trusted=event.isTrusted);install({});
+    const box=target.getBoundingClientRect(),points=rows.map((_,i)=>{const {x,y}=chart.getHitTargetAt(i).geometry;return {x:box.x+x,y:box.y+y}});
+    window.signedZeroTooltipProbe={read(){const tip=root.querySelector('[data-plotjs-role=overlay]').lastElementChild,source=last?.hit?.source;return {text:tip.textContent,hidden:tip.hidden,trusted,row:source?.pointIndex,negative:source?[Object.is(source.point.x,-0),Object.is(source.point.y,-0),Object.is(source.point.size,-0)]:null}},custom(){binding.destroy();last=undefined;trusted=false;install({formatTooltip:hit=>String(hit.source.point.x)})},cleanup(){binding.destroy();chart.destroy();root.remove()}};
+    return {points,outside:{x:box.right+20,y:box.bottom+20}};
+   },{kind,orientation,storage});
+   const expected=['s\nx: -0\ny: -0\nsize: -0','s\nx: 0\ny: -1\nsize: 0','s\nx: 1.25\ny: 1.5','s\nx: -1.5\ny: 1.25\nsize: 8.25'];
+   try{
+    await page.mouse.move(location.outside.x,location.outside.y);
+    for(let i=0;i<location.points.length;i++){const point=location.points[i];await page.mouse.move(point.x,point.y);const state=await page.evaluate(()=>window.signedZeroTooltipProbe.read());assert.deepEqual(state,{text:expected[i],hidden:false,trusted:true,row:i,negative:i===0?[true,true,true]:[false,false,false]},kind+'/'+orientation+'/'+storage+'/'+i+' signed source tooltip');signedZeroCases++}
+    await page.mouse.move(location.outside.x,location.outside.y);await page.evaluate(()=>window.signedZeroTooltipProbe.custom());await page.mouse.move(location.points[0].x,location.points[0].y);
+    assert.deepEqual(await page.evaluate(()=>window.signedZeroTooltipProbe.read()),{text:'0',hidden:false,trusted:true,row:0,negative:[true,true,true]},'Custom formatter retains its own zero representation');
+   }finally{await page.evaluate(()=>window.signedZeroTooltipProbe.cleanup())}
+  }
+  console.log('PLOTJS_NATIVE_SIGNED_ZERO_TOOLTIP '+JSON.stringify({browser:name,cases:signedZeroCases,exact:true}));
   // Tooltip text that fits the aligned chart must stay inside it, even
   // when neither side of the pointer has enough vertical space. Actual
   // trusted pointer movement exercises both renderer adapters.

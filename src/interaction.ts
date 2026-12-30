@@ -124,10 +124,11 @@ export interface OverlayOptions extends InteractionOptions {
   readonly tooltip?:boolean;
   readonly formatTooltip?:(hit:HitResult)=>string;
 }
+function tooltipNumber(value:number|null):string {return Object.is(value,-0)?'-0':String(value);}
 function defaultTooltip(hit:HitResult):string {
   const s=hit.source;
-  if(s.kind==='radial')return `${s.datum.label??s.datum.id}: ${s.datum.value}`;
-  return `${s.seriesId}\nx: ${s.point.x}\ny: ${s.point.y}${s.point.size===undefined?'':`\nsize: ${s.point.size}`}`;
+  if(s.kind==='radial')return `${s.datum.label??s.datum.id}: ${tooltipNumber(s.datum.value)}`;
+  return `${s.seriesId}\nx: ${tooltipNumber(s.point.x)}\ny: ${tooltipNumber(s.point.y)}${s.point.size===undefined?'':`\nsize: ${tooltipNumber(s.point.size)}`}`;
 }
 /** Requires an aligned, positioned root; use raw events for custom layouts. */
 export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root:HTMLElement,options:OverlayOptions={}):InteractionController {

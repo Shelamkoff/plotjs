@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChartEngine,createRadialChartEngine} from '../dist/index.js';
+import {ColumnarData,createChartEngine,createRadialChartEngine} from '../dist/index.js';
 import {attachInteractions,mapClientPoint,mountChartOverlay,mountLegend} from '../dist/interaction.js';
 const spec={width:400,height:300,hitTesting:true,series:[{id:'a',kind:'scatter',label:'<b>literal</b>',data:[{x:1,y:2}]}]};
 const chart=()=>createChartEngine(spec,{render(){},destroy(){}});
@@ -259,6 +259,25 @@ test('default tooltip shows original bubble value and radial text without Cartes
  target.fire('pointermove',{clientX:c.getFrame().plot.x,clientY:c.getFrame().plot.y});assert.equal(tip.hidden,true);c.destroy();
  const r=createRadialChartEngine({width:400,height:300,kind:'donut',hitTesting:true,data:[{id:'a',label:'Alpha',value:8}]},{render(){},destroy(){}});
  mountChartOverlay(r,target,root,{mapPointer:p=>p});const [cx,cy,inner,outer]=r.getScene().marks[0].coordinates;target.fire('pointermove',{clientX:cx+(inner+outer)/2,clientY:cy});const [rv,rh,rt]=root.children[0].children;assert.ok(rv.hidden&&rh.hidden);assert.equal(rt.textContent,'Alpha: 8');r.destroy();
+});
+test('default tooltip preserves the original sign of zero without changing ordinary or custom text',()=>{
+ const rows=[{x:-0,y:-0,size:-0},{x:0,y:-1,size:0},{x:1.25,y:1.5},{x:-1.5,y:1.25,size:8.25}];
+ const texts=['s\nx: -0\ny: -0\nsize: -0','s\nx: 0\ny: -1\nsize: 0','s\nx: 1.25\ny: 1.5','s\nx: -1.5\ny: 1.25\nsize: 8.25'];
+ for(const orientation of ['vertical','horizontal'])for(const data of [rows,new ColumnarData({x:Float64Array.from(rows.map(p=>p.x)),y:Float64Array.from(rows.map(p=>p.y)),size:Float64Array.from(rows.map(p=>p.size??NaN))})]){
+  const c=createChartEngine({...spec,orientation,xAxis:{domain:[-2,2]},yAxis:{domain:[-2,2]},series:[{kind:'scatter',id:'s',data}]},{render(){},destroy(){}}),target=new Target(),root=rootFixture();
+  const binding=mountChartOverlay(c,target,root,{mapPointer:p=>p});
+  const hover=index=>{const {x,y}=c.getHitTargetAt(index).geometry;target.fire('pointermove',{clientX:x,clientY:y});return root.children[0].children[2].textContent};
+  try{
+   const signed=c.getHitTargetAt(0).source.point;assert.ok(Object.is(signed.x,-0)&&Object.is(signed.y,-0)&&Object.is(signed.size,-0));
+   assert.deepEqual(texts.map((_,i)=>hover(i)),texts);
+   binding.destroy();const custom=mountChartOverlay(c,target,root,{mapPointer:p=>p,formatTooltip:hit=>String(hit.source.point.x)});
+   assert.equal(hover(0),'0');custom.destroy();
+  }finally{binding.destroy();c.destroy()}
+ }
+ const r=createRadialChartEngine({width:400,height:300,kind:'donut',hitTesting:true,data:[{id:'negative-zero',value:-0},{id:'positive-zero',value:0},{id:'positive',label:'Positive',value:8}]},{render(){},destroy(){}});
+ const target=new Target(),root=rootFixture(),binding=mountChartOverlay(r,target,root,{mapPointer:p=>p});
+ try{assert.equal(r.getHitTargetCount(),1);assert.equal(r.getHitTargetAt(0).source.datum.id,'positive');const [cx,cy,inner,outer]=r.getScene().marks[0].coordinates;target.fire('pointermove',{clientX:cx+(inner+outer)/2,clientY:cy});assert.equal(root.children[0].children[2].textContent,'Positive: 8')}
+ finally{binding.destroy();r.destroy()}
 });
 test('partial attachment failure releases chart and DOM listeners',()=>{
  const c=chart(),target=new Target();const add=target.addEventListener.bind(target),remove=target.removeEventListener.bind(target);let adds=0,removes=0;
