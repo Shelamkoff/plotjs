@@ -277,6 +277,54 @@ try{
   console.log(JSON.stringify({browser:name,version:browser.version(),...result,errors}));
   assert.deepEqual(errors,[]);
   assert.equal(result.status,'pass',result.result);
+  // Re-enter a previously inactive frame through genuine browser input,
+  // not a programmatic focus request whose activation may be asynchronous.
+  // The text input receives the native click on all supported engines; Tab
+  // then focuses the real legend button, including closed shadow roots.
+  let legendReactivationCases=0;
+  for(const backend of ['canvas','svg'])for(const radial of [false,true])for(const mode of ['light','open','closed']){
+   const point=await page.evaluate(async({backend,radial,mode})=>{
+    const api=await import('/dist/'+backend+'.js'),{mountLegend}=await import('/dist/interaction.js');
+    const frame=document.createElement('iframe'),outside=document.createElement('button');outside.textContent='Parent control';
+    Object.assign(frame.style,{position:'fixed',left:'16px',top:'16px',width:'440px',height:'340px',border:'0',zIndex:'10000',background:'white'});
+    Object.assign(outside.style,{position:'fixed',left:'480px',top:'16px',zIndex:'10000'});
+    document.body.append(frame,outside);
+    const doc=frame.contentDocument,holder=doc.createElement('div');doc.body.append(holder);
+    const root=mode==='light'?holder:holder.attachShadow({mode}),input=doc.createElement('input'),legendRoot=doc.createElement('div');
+    input.setAttribute('aria-label','Re-enter chart');input.value='Re-enter chart';
+    const target=backend==='canvas'?doc.createElement('canvas'):doc.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(target.style,{display:'block',width:'200px',height:'160px'});root.append(input,target,legendRoot);
+    const spec={width:200,height:160,hitTesting:true,...(radial?{kind:'pie',data:[{id:'a',label:'Alpha',value:1},{id:'b',label:'Beta',value:2}]}:{series:[{kind:'scatter',id:'a',label:'Alpha',data:[{x:0,y:0},{x:1,y:1}]},{kind:'scatter',id:'b',label:'Beta',data:[{x:0,y:1}]}]})};
+    const chart=(radial?api.createRadialChart:api.createChart)(target,spec),requests=[],legend=mountLegend(chart,legendRoot,{onToggle:request=>requests.push(request)});
+    const active=()=>mode==='light'?doc.activeElement:root.activeElement,first=()=>legendRoot.querySelector('button');
+    const state=()=>({docFocus:doc.hasFocus(),parentFrame:document.activeElement===frame,focusedInput:active()===input,focusedItem:active()===first(),outside:document.activeElement===outside});
+    let clickTrusted=false,tabTrusted=false;
+    input.addEventListener('click',event=>{clickTrusted=event.isTrusted;});
+    input.addEventListener('keydown',event=>{if(event.key==='Tab')tabTrusted=event.isTrusted;});
+    window.plotLegendReactivation={state,verify(){
+      const before=state(),retiring=first();
+      if(!before.docFocus||!before.parentFrame||!before.focusedItem||!clickTrusted||!tabTrusted)throw Error('Trusted legend reactivation precondition '+JSON.stringify({backend,radial,mode,before,clickTrusted,tabTrusted}));
+      chart.update(spec);
+      const after=state();return {before,after,clickTrusted,tabTrusted,retired:!retiring.isConnected,pressed:first().getAttribute('aria-pressed'),requests:requests.length};
+    },destroy(){legend.destroy();chart.destroy();frame.remove();outside.remove();}};
+    first().focus();if(!state().docFocus||!state().focusedItem)throw Error('Initial embedded legend focus fixture');
+    outside.focus();if(!state().outside||state().docFocus)throw Error('Fixture did not leave embedded document');
+    chart.update({...spec,width:220,height:180,hiddenIds:['a']});
+    if(!state().outside||state().docFocus)throw Error('Inactive legend reclaimed native focus');
+    const f=frame.getBoundingClientRect(),r=input.getBoundingClientRect();return {x:f.left+r.left+r.width/2,y:f.top+r.top+r.height/2};
+   },{backend,radial,mode});
+   try{
+    await page.mouse.click(point.x,point.y);
+    const clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+    assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.focusedInput,'Native click failed to activate embedded input '+JSON.stringify({backend,radial,mode,clicked}));
+    await page.keyboard.press('Tab');
+    const receipt=await page.evaluate(()=>window.plotLegendReactivation.verify());
+    assert.ok(receipt.after.docFocus&&receipt.after.parentFrame&&receipt.after.focusedItem&&receipt.retired&&receipt.pressed==='true'&&receipt.requests===0,'Embedded legend failed actual same-ID restoration '+JSON.stringify({backend,radial,mode,receipt}));
+    legendReactivationCases++;
+   }finally{await page.evaluate(()=>{window.plotLegendReactivation.destroy();delete window.plotLegendReactivation;});}
+  }
+  assert.equal(legendReactivationCases,12);
+  console.log('PLOTJS_NATIVE_LEGEND_REACTIVATION '+JSON.stringify({browser:name,version:browser.version(),cases:legendReactivationCases,trustedClicks:legendReactivationCases,trustedTabs:legendReactivationCases,exact:true}));
   // Real browser activation complements the synthetic smoke events: some
   // engines deliver a PointerEvent click with isPrimary=false even though
   // the primary pointer's preceding down/up both had isPrimary=true.
