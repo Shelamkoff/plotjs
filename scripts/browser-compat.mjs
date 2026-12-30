@@ -281,7 +281,7 @@ try{
   // not a programmatic focus request whose activation may be asynchronous.
   // The text input receives the native click on all supported engines; Tab
   // then focuses the real legend button, including closed shadow roots.
-  let legendReactivationCases=0;
+  let legendReactivationCases=0,legendEntryTabs=0;
   for(const backend of ['canvas','svg'])for(const radial of [false,true])for(const mode of ['light','open','closed']){
    const point=await page.evaluate(async({backend,radial,mode})=>{
     const api=await import('/dist/'+backend+'.js'),{mountLegend}=await import('/dist/interaction.js');
@@ -297,10 +297,11 @@ try{
     const spec={width:200,height:160,hitTesting:true,...(radial?{kind:'pie',data:[{id:'a',label:'Alpha',value:1},{id:'b',label:'Beta',value:2}]}:{series:[{kind:'scatter',id:'a',label:'Alpha',data:[{x:0,y:0},{x:1,y:1}]},{kind:'scatter',id:'b',label:'Beta',data:[{x:0,y:1}]}]})};
     const chart=(radial?api.createRadialChart:api.createChart)(target,spec),requests=[],legend=mountLegend(chart,legendRoot,{onToggle:request=>requests.push(request)});
     const active=()=>mode==='light'?doc.activeElement:root.activeElement,first=()=>legendRoot.querySelector('button');
-    const state=()=>({docFocus:doc.hasFocus(),parentFrame:document.activeElement===frame,focusedInput:active()===input,focusedItem:active()===first(),outside:document.activeElement===outside});
-    let clickTrusted=false,tabTrusted=false;
+    let clickTrusted=false,tabTrusted=false,entryTabTrusted=false;
+    const state=()=>({docFocus:doc.hasFocus(),parentFrame:document.activeElement===frame,focusedInput:active()===input,focusedItem:active()===first(),outside:document.activeElement===outside,activeBody:doc.activeElement===doc.body,clickTrusted,entryTabTrusted});
     input.addEventListener('click',event=>{clickTrusted=event.isTrusted;});
     input.addEventListener('keydown',event=>{if(event.key==='Tab')tabTrusted=event.isTrusted;});
+    doc.addEventListener('keydown',event=>{if(event.key==='Tab'&&event.target===doc.body&&doc.activeElement===doc.body)entryTabTrusted=event.isTrusted;},true);
     window.plotLegendReactivation={state,verify(){
       const before=state(),retiring=first();
       if(!before.docFocus||!before.parentFrame||!before.focusedItem||!clickTrusted||!tabTrusted)throw Error('Trusted legend reactivation precondition '+JSON.stringify({backend,radial,mode,before,clickTrusted,tabTrusted}));
@@ -315,8 +316,17 @@ try{
    },{backend,radial,mode});
    try{
     await page.mouse.click(point.x,point.y);
-    const clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
-    assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.focusedInput,'Native click failed to activate embedded input '+JSON.stringify({backend,radial,mode,clicked}));
+    let clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+    assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.clickTrusted,'Native click failed to activate embedded input document '+JSON.stringify({backend,radial,mode,clicked}));
+    // Some engines activate the frame but retain BODY focus on the first
+    // real click. One ordinary native Tab must enter its first input.
+    if(!clicked.focusedInput){
+     assert.ok(clicked.activeBody,'Native click focused an unexpected element '+JSON.stringify({backend,radial,mode,clicked}));
+     await page.keyboard.press('Tab');
+     clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+     assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.focusedInput&&clicked.entryTabTrusted,'Native entry Tab did not focus the intended input '+JSON.stringify({backend,radial,mode,clicked}));
+     legendEntryTabs++;
+    }
     await page.keyboard.press('Tab');
     const receipt=await page.evaluate(()=>window.plotLegendReactivation.verify());
     assert.ok(receipt.after.docFocus&&receipt.after.parentFrame&&receipt.after.focusedItem&&receipt.retired&&receipt.pressed==='true'&&receipt.requests===0,'Embedded legend failed actual same-ID restoration '+JSON.stringify({backend,radial,mode,receipt}));
@@ -324,7 +334,7 @@ try{
    }finally{await page.evaluate(()=>{window.plotLegendReactivation.destroy();delete window.plotLegendReactivation;});}
   }
   assert.equal(legendReactivationCases,12);
-  console.log('PLOTJS_NATIVE_LEGEND_REACTIVATION '+JSON.stringify({browser:name,version:browser.version(),cases:legendReactivationCases,trustedClicks:legendReactivationCases,trustedTabs:legendReactivationCases,exact:true}));
+  console.log('PLOTJS_NATIVE_LEGEND_REACTIVATION '+JSON.stringify({browser:name,version:browser.version(),cases:legendReactivationCases,trustedClicks:legendReactivationCases,trustedTabs:legendReactivationCases,entryTabs:legendEntryTabs,exact:true}));
   // Real browser activation complements the synthetic smoke events: some
   // engines deliver a PointerEvent click with isPrimary=false even though
   // the primary pointer's preceding down/up both had isPrimary=true.
