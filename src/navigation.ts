@@ -192,11 +192,12 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
   }
   function onPinchMove(owned:NavigationOwner,old:PointerGesture,moved:Contact,client:Position,frame:ChartFrame,token:number,event:PointerEvent):void {
     const axis=frame.navigation!.x,second=old.second!;
-    const valid=()=>current(owned,frame,token)&&gesture===old;
+    const captured=()=>gesture===old&&stillCaptured(owned,old);
+    const valid=()=>current(owned,frame,token)&&captured();
     function map(clientPoint:Position):Position|undefined {
       if(!valid())return undefined;
       const p=position(owned,clientPoint,frame);
-      return p&&valid()?p:undefined;
+      return valid()?p:undefined;
     }
     const a=map(old.first.last);if(!a)return;
     const b=map(second.last);if(!b)return;
@@ -215,16 +216,17 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const preview=owned.previewPinchRange,prepare=owned.preparePinchRange;
     const solve=(predict:(viewport:Bounds)=>Bounds|undefined)=>solveViewportPinch(axis,factor,{sourcePosition,targetPosition,nextRange,previewRange:predict});
     const result=preview!==undefined||prepare!==undefined
-      ?withRangePreview(owned,frame,token,'pinch',()=>gesture===old,preview,prepare,solve)
+      ?withRangePreview(owned,frame,token,'pinch',captured,preview,prepare,solve)
       :solve(()=>nextRange);
     if(result===undefined||!valid())return;
     rebase(old);
     publish(owned,'pinch',result.viewport,frame,event,{pinch:result});
   }
   function stillCaptured(owned:NavigationOwner,old:PointerGesture):boolean {
-    // Capture can be released before its pending native acquisition is
-    // processed; in that case no lostpointercapture event is dispatched.
-    // If a host cannot answer the query, keep the existing event policy.
+    // Capture can be released before its native acquisition is processed
+    // or within a synchronous mapper/predictor. The loss notification can
+    // be absent or arrive after the current move. If a host cannot answer
+    // the query, keep the existing event policy.
     captureBusy=true;
     try{
       for(const {id} of contacts(old)){
@@ -243,10 +245,12 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
     const frame=owned.chart.getFrame(),axis=frame.navigation?.x;if(!axis){endGesture(owned.target);return;}
     const token=++revision,client={x:event.clientX,y:event.clientY};
     if(old.second){onPinchMove(owned,old,moved,client,frame,token,event);return;}
+    const captured=()=>gesture===old&&stillCaptured(owned,old);
+    const valid=()=>current(owned,frame,token)&&captured();
     const before=position(owned,moved.last,frame);
-    if(!before||!current(owned,frame,token)||gesture!==old)return;
+    if(!valid()||!before)return;
     const after=position(owned,client,frame);
-    if(!after||!current(owned,frame,token)||gesture!==old)return;
+    if(!valid()||!after)return;
     moved.current=client;
     if(!pan){moved.last=client;return;}
     const sourcePosition=along(before,frame),targetPosition=along(after,frame);
@@ -257,9 +261,9 @@ function bindNavigation(owner:NavigationOwner|undefined,wheel:boolean,pan:boolea
       if(delta===0){moved.last=client;return;}
       const plot=frame.plot,horizontal=frame.navigation!.orientation==='horizontal';
       const start=horizontal?plot.y:plot.x,span=horizontal?plot.height:plot.width;
-      const result=withRangePreview(owned,frame,token,'pan',()=>gesture===old,preview,prepare,predict=>
+      const result=withRangePreview(owned,frame,token,'pan',captured,preview,prepare,predict=>
         solveViewportPan(axis,{sourcePosition,targetPosition,nextRange:[start,start+span],previewRange:predict}));
-      if(result===undefined||!current(owned,frame,token)||gesture!==old)return;
+      if(result===undefined||!valid())return;
       moved.last=client;
       publish(owned,'pan',result.viewport,frame,event,{pan:result});
       return;

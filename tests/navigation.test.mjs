@@ -510,3 +510,41 @@ test('capture-ownership checks cannot map or publish after a reentrant update or
   }finally{binding.destroy();chart.destroy();}
  }
 });
+
+test('pan drops capture lost inside a mapper, range preview or prepared factory before publishing',()=>{
+ for(const mode of ['map-first','map-second','map-empty','preview','prepare','predictor','preview-empty','published']){
+  const spec={...base,xAxis:{viewport:[2,8]}},chart=createChartEngine(spec,renderer),target=new Target(),requests=[];
+  let armed=false,mapped=0,prepared=0,predicted=0;
+  const release=()=>target.releasePointerCapture(1);
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>{
+   if(armed){mapped++;if(mode==='map-first'&&mapped===1||mode==='map-second'&&mapped===2||mode==='map-empty'&&mapped===1){release();if(mode==='map-empty')return undefined;}}
+   return p;
+  },...(mode.startsWith('preview')?{previewPanRange(_viewport,frame){predicted++;if(armed){release();if(mode==='preview-empty')return undefined;}return frame.navigation.x.range;}}:
+   mode==='prepare'||mode==='predictor'?{preparePanRange(frame){prepared++;if(armed&&mode==='prepare')release();return ()=>{predicted++;if(armed&&mode==='predictor')release();return frame.navigation.x.range;};}}:{}),
+   onChange(request){requests.push(request);if(armed&&mode==='published')release();}});
+  try{
+   target.fire('pointerdown');const frame=chart.getFrame();armed=true;
+   const move=target.fire('pointermove',{clientX:160});
+   assert.equal(move.defaultPrevented,mode==='published',mode);
+   assert.equal(requests.length,mode==='published'?1:0,mode);assert.equal(chart.getFrame(),frame);
+   assert.equal(mapped,mode==='map-first'||mode==='map-empty'?1:2,mode);
+   assert.equal(prepared,mode==='prepare'||mode==='predictor'?1:0,mode);
+   assert.equal(predicted,mode.startsWith('preview')||mode==='predictor'?1:0,mode);
+   assert.equal(target.captured.size,0,mode);
+   assert.equal(target.fire('pointermove',{clientX:140}).defaultPrevented,false,mode);
+   armed=false;target.fire('pointerup');target.fire('pointerdown');assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,true,mode);
+   assert.equal(requests.length,mode==='published'?2:1,mode);
+  }finally{binding.destroy();chart.destroy();}
+ }
+});
+
+test('unavailable capture query remains event-based across a valid pan prediction',()=>{
+ for(const missing of [true,false]){
+  const chart=createChartEngine({...base,xAxis:{viewport:[2,8]}},renderer),target=new Target(),requests=[];
+  const binding=attachViewportNavigation(chart,target,{mapPointer:p=>p,previewPanRange(_viewport,frame){return frame.navigation.x.range},onChange:r=>requests.push(r)});
+  try{target.fire('pointerdown');const query=target.hasPointerCapture;target.hasPointerCapture=missing?undefined:()=>{throw Error('capture query unavailable')};
+   try{assert.equal(target.fire('pointermove',{clientX:160}).defaultPrevented,true);assert.equal(requests.length,1);}
+   finally{target.hasPointerCapture=query;}
+  }finally{binding.destroy();chart.destroy();}
+ }
+});

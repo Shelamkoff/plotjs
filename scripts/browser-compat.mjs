@@ -310,6 +310,50 @@ try{
   }
   assert.equal(pendingCaptureCases,6);assert.deepEqual(errors,[]);
   console.log('PLOTJS_NATIVE_PENDING_CAPTURE '+JSON.stringify({browser:name,cases:pendingCaptureCases,exact:true}));
+  // Capture is also observable within an already acquired gesture. A
+  // synchronous mapper/predictor may release it before the native loss
+  // notification, so the pending move must not publish or consume input.
+  let predictionCaptureCases=0;
+  for(const backend of ['canvas','svg'])for(const mode of ['mapper-control','mapper-release','preview-control','preview-release','prepare-control','prepare-release','predictor-release','published-release']){
+   const point=await page.evaluate(async({backend,mode})=>{
+    const api=await import('/dist/'+backend+'.js'),{attachViewportNavigation}=await import('/dist/interaction.js');
+    const target=backend==='canvas'?document.createElement('canvas'):document.createElementNS('http://www.w3.org/2000/svg','svg');
+    Object.assign(target.style,{position:'fixed',left:'16px',top:'16px',width:'400px',height:'300px',zIndex:'10000',touchAction:'none'});document.body.append(target);
+    let spec={width:400,height:300,xAxis:{domain:[0,100],viewport:[25,75]},series:[{id:'p',kind:'line',data:[{x:0,y:0},{x:100,y:100}]}]};
+    const chart=api.createChart(target,spec),first=chart.getFrame(),requests=[],events=[],releases=[],calls=[];
+    let id,armed=false,released=false;
+    function release(stage){if(!armed||released)return;released=true;const before=target.hasPointerCapture(id);target.releasePointerCapture(id);releases.push({stage,before,after:target.hasPointerCapture(id)});}
+    const options={wheel:false,onChange(r){requests.push(r.viewport);if(mode==='published-release')release('published');spec={...spec,xAxis:{...spec.xAxis,viewport:r.viewport}};chart.update(spec);}};
+    if(mode.startsWith('mapper'))options.mapPointer=client=>{calls.push('mapper');if(mode==='mapper-release')release('mapper');const r=target.getBoundingClientRect();return {x:client.x-r.left,y:client.y-r.top};};
+    if(mode.startsWith('preview'))options.previewPanRange=(_viewport,frame)=>{calls.push('preview');if(mode==='preview-release')release('preview');return frame.navigation.x.range;};
+    if(mode.startsWith('prepare')||mode==='predictor-release')options.preparePanRange=frame=>{calls.push('prepare');if(mode==='prepare-release')release('prepare');return ()=>{calls.push('predictor');if(mode==='predictor-release')release('predictor');return frame.navigation.x.range;};};
+    const binding=attachViewportNavigation(chart,target,options);
+    for(const type of ['pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture'])target.addEventListener(type,event=>{
+     if(type==='pointerdown')id=event.pointerId;events.push({type,trust:event.isTrusted,prevented:event.defaultPrevented,capture:target.hasPointerCapture(event.pointerId)});
+    });
+    window.predictionCaptureProbe={arm(){armed=true;calls.length=0;events.length=0;return target.hasPointerCapture(id);},
+     read(){return {requests,events,releases,calls,domain:chart.getFrame().navigation.x.domain,sameFrame:chart.getFrame()===first};},
+     cleanup(){binding.destroy();chart.destroy();target.remove();}};
+    const plot=first.plot,r=target.getBoundingClientRect();return {x:Math.round(r.left+plot.x+plot.width/2),y:Math.round(r.top+plot.y+plot.height/2)};
+   },{backend,mode});
+   try{
+    await page.mouse.move(point.x,point.y);await page.mouse.down();await page.mouse.move(point.x,point.y+5);
+    assert.equal(await page.evaluate(()=>window.predictionCaptureProbe.arm()),true,'Acquired native capture expected');
+    await page.mouse.move(point.x-40,point.y+5);await page.mouse.move(point.x-55,point.y+5);await page.mouse.up();
+    const state=await page.evaluate(()=>window.predictionCaptureProbe.read()),moves=state.events.filter(e=>e.type==='pointermove');
+    assert.ok(state.events.every(e=>e.trust),'Native pointer events expected');assert.equal(moves.length,2);
+    if(mode.endsWith('-control')){assert.equal(state.requests.length,2);assert.ok(moves.every(e=>e.prevented));assert.deepEqual(state.releases,[]);}
+    else if(mode==='published-release'){assert.equal(state.requests.length,1);assert.equal(moves[0].prevented,true);assert.equal(moves[1].prevented,false);}
+    else{
+     assert.deepEqual(state.releases,[{stage:mode.split('-')[0],before:true,after:false}]);
+     assert.equal(state.requests.length,0);assert.ok(moves.every(e=>!e.prevented));assert.equal(state.sameFrame,true);assert.deepEqual(state.domain,[25,75]);
+     const wanted=mode==='predictor-release'?['prepare','predictor']:[mode.split('-')[0]];assert.deepEqual(state.calls,wanted);
+    }
+    predictionCaptureCases++;
+   }finally{await page.mouse.up();await page.evaluate(()=>window.predictionCaptureProbe.cleanup());}
+  }
+  assert.equal(predictionCaptureCases,16);assert.deepEqual(errors,[]);
+  console.log('PLOTJS_NATIVE_PREDICTION_CAPTURE '+JSON.stringify({browser:name,cases:predictionCaptureCases,exact:true}));
   // Re-enter a previously inactive frame through genuine browser input,
   // not a programmatic focus request whose activation may be asynchronous.
   // The text input receives the native click on all supported engines; Tab

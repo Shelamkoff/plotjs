@@ -272,3 +272,28 @@ test('a pending release of either tracked contact cancels the entire gesture wit
   }finally{p.destroy();}
  }
 });
+
+test('pinch drops both contacts lost during mapping or prediction without needing a later capture event',()=>{
+ for(const released of [1,2])for(const mode of ['map-first','map-last','map-empty','preview','prepare','predictor','preview-empty']){
+  const chart=createChartEngine(base,renderer),target=new Target(),requests=[];
+  let armed=false,mapped=0,prepared=0,predicted=0;
+  const release=()=>target.releasePointerCapture(released);
+  const binding=attachViewportNavigation(chart,target,{pinch:true,mapPointer:p=>{
+   if(armed){mapped++;if(mode==='map-first'&&mapped===1||mode==='map-last'&&mapped===4||mode==='map-empty'&&mapped===1){release();if(mode==='map-empty')return undefined;}}
+   return p;
+  },...(mode.startsWith('preview')?{previewPinchRange(_viewport,frame){predicted++;if(armed){release();if(mode==='preview-empty')return undefined;}return frame.navigation.x.range;}}:
+   mode==='prepare'||mode==='predictor'?{preparePinchRange(frame){prepared++;if(armed&&mode==='prepare')release();return ()=>{predicted++;if(armed&&mode==='predictor')release();return frame.navigation.x.range;};}}:{}),
+   onChange(request){requests.push(request);}});
+  try{
+   pair(target);const frame=chart.getFrame();armed=true;const label=mode+'/'+released;
+   assert.equal(target.fire('pointermove',2,340).defaultPrevented,false,label);
+   assert.equal(requests.length,0,label);assert.equal(chart.getFrame(),frame);assert.equal(target.captured.size,0,label);
+   assert.equal(mapped,mode==='map-first'||mode==='map-empty'?1:4,label);
+   assert.equal(prepared,mode==='prepare'||mode==='predictor'?1:0,label);
+   assert.equal(predicted,mode.startsWith('preview')||mode==='predictor'?1:0,label);
+   assert.equal(target.fire('pointermove',1,180).defaultPrevented,false,label);
+   armed=false;target.fire('pointerup',1);target.fire('pointerup',2);pair(target);
+   assert.equal(target.fire('pointermove',2,340).defaultPrevented,true,label);assert.equal(requests.length,1,label);
+  }finally{binding.destroy();chart.destroy();}
+ }
+});
