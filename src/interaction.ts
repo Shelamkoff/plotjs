@@ -213,6 +213,7 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
     const revision=generation+1,fragment=doc.createDocumentFragment(),nextButtons=new Map<string,LegendButton>();
     const activeElement=activeElementOf(list);
     const focused=[...buttons].find(([,button])=>button.node===activeElement)?.[0];
+    const hadDocumentFocus=focused!==undefined&&doc.hasFocus?.()!==false;
     let published=false;
     try{
     for(const item of frame.legend){
@@ -244,8 +245,9 @@ function bindLegend(owner:LegendOwner|undefined,root:HTMLElement):LegendControll
     const previous=buttons;
     generation=revision;buttons=nextButtons;published=true;
     clearLegendButtons(previous);
-    if(focused!==undefined){
-      // Removal may dispatch blur and the host can move focus in response.
+    if(focused!==undefined&&hadDocumentFocus&&doc.hasFocus?.()!==false&&owner===owned&&generation===revision){
+      // Native removal can dispatch blur and the host can move focus to a
+      // different document. A local body fallback is not focus ownership.
       // Look outside the shadow root too when its active element is gone.
       const current=activeElementOf(list)??doc.activeElement;
       if(current==null||current===activeElement||current===doc.body||current===doc.documentElement)

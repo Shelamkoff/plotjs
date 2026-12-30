@@ -851,7 +851,41 @@ try {
    check(input.value==='2'&&active()===input,'Navigator draft and focus after dynamic update '+radial+' '+mode);
   }finally{binding.destroy();navigator.destroy();chart.destroy();holder.remove();elsewhere.remove();target.remove();}
  }
+ // Same-origin embedded legends can lose focus to the parent or another
+ // embedded document during native removal. A local body fallback is not
+ // permission to bring focus back to the old document.
+ let embeddedLegendCases=0,embeddedLegendRedirects=0;
+ for(const backend of ['canvas','svg'])for(const radial of [false,true])for(const mode of [undefined,'open','closed']){
+  const frame=document.createElement('iframe'),sibling=document.createElement('iframe'),outside=document.createElement('button');
+  document.body.append(frame,sibling,outside);
+  const doc=frame.contentDocument,otherDoc=sibling.contentDocument,host=doc.createElement('div'),sameDoc=doc.createElement('button'),other=otherDoc.createElement('button');
+  doc.body.append(host,sameDoc);otherDoc.body.append(other);
+  const tree=mode?host.attachShadow({mode}):host,legendRoot=doc.createElement('div');
+  const target=backend==='canvas'?doc.createElement('canvas'):doc.createElementNS('http://www.w3.org/2000/svg','svg');tree.append(target,legendRoot);
+  const spec={width:200,height:160,hitTesting:true,...(radial?{kind:'pie',data:[{id:'a',label:'Alpha',value:1},{id:'b',label:'Beta',value:2}]}:{series:[{kind:'scatter',id:'a',label:'Alpha',data:[{x:0,y:0},{x:1,y:1}]},{kind:'scatter',id:'b',label:'Beta',data:[{x:0,y:1}]}]})};
+  const create=backend==='canvas'?(radial?createRadialChart:createChart):(radial?createSvgRadialChart:createSvgChart);
+  const chart=create(target,spec),requests=[],binding=mountLegend(chart,legendRoot,{onToggle:request=>requests.push(request)});
+  try{
+   const first=()=>legendRoot.querySelector('button'),active=()=>mode?tree.activeElement:doc.activeElement;
+   const updated={...spec,width:220,height:180,hiddenIds:['a']};
+   first().focus();check(doc.hasFocus()&&active()===first(),'Embedded legend focus fixture '+backend+' '+radial+' '+mode);
+   chart.update(updated);check(doc.hasFocus()&&active()===first(),'Embedded legend restores owned focus');
+   for(const destination of [sameDoc,outside,other]){
+    const old=first();old.focus();check(doc.hasFocus()&&active()===old,'Embedded legend original focused');
+    let moved=false;const isTarget=()=>destination.matches(':focus')&&destination.ownerDocument.hasFocus();
+    old.addEventListener('blur',()=>{destination.focus();moved=isTarget();},{once:true});
+    chart.update(spec);if(moved)embeddedLegendRedirects++;
+    check(moved?isTarget():(doc.hasFocus()&&active()===first()),'Embedded legend stole newer host focus '+backend+' '+radial+' '+mode+' '+(destination===sameDoc?'owner':destination===outside?'parent':'sibling'));
+    check(!old.isConnected&&first().getAttribute('aria-pressed')==='true','Embedded legend replacement');
+    old.click();check(requests.length===0,'Retired embedded legend button invoked');
+   }
+   first().focus();outside.focus();check(!doc.hasFocus()&&document.activeElement===outside,'Fixture inactive embedded document');
+   chart.update(updated);check(!doc.hasFocus()&&document.activeElement===outside,'Inactive embedded legend reclaimed focus');
+   first().focus();chart.update(spec);check(doc.hasFocus()&&active()===first(),'Embedded legend resumes ordinary focus restoration');
+   embeddedLegendCases++;
+  }finally{binding.destroy();chart.destroy();frame.remove();sibling.remove();outside.remove();}
+ }
  inspectionChart.destroy();check(inspectionRoot.children.length===0&&layerRoot.children.length===0,'Navigator and highlight cleanup');inspectionRoot.remove();layerRoot.remove();highlight.destroy();
- document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed';
+ document.body.dataset.status='pass';document.querySelector('#result').textContent='Browser smoke passed; embedded legend focus: '+embeddedLegendCases+' cases, '+embeddedLegendRedirects+' actual host redirects';
 }catch(e){document.body.dataset.status='fail';document.querySelector('#result').textContent=String(e.stack??e);}
 </script></body></html>

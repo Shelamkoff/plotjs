@@ -212,6 +212,28 @@ test('legend retains a newer host focus selected during list replacement',()=>{
   assert.equal(root.ownerDocument.activeElement,button(),'ordinary same-ID focus still follows the replacement');
  }finally{binding.destroy();c.destroy();}
 });
+test('legend restores focus only while its owner document remains focused',()=>{
+ const c=chart(),root=rootFixture(),doc=root.ownerDocument,body=new Node(doc);doc.body=body;
+ let focusedDocument=true;doc.hasFocus=()=>focusedDocument;
+ const binding=mountLegend(c,root,{onToggle(){}}),list=root.children[0],button=()=>list.children[0].children[0];
+ try{
+  const replace=list.replaceChildren.bind(list);
+  button().focus();list.replaceChildren=(...nodes)=>{replace(...nodes);doc.activeElement=body;focusedDocument=false;};
+  c.update({...spec,hiddenIds:['a']});
+  assert.equal(doc.activeElement,body,'native blur redirect to another document must not be overwritten');
+  assert.equal(button().attrs.get('aria-pressed'),'false');
+  // An inactive document may still retain the previous local activeElement.
+  button().focus();list.replaceChildren=replace;const inactive=button();c.update(spec);
+  assert.equal(doc.activeElement,inactive,'inactive document must not reclaim focus');
+  // Even if the host activates this document during the replacement, the
+  // retired control did not own document focus when the edit started.
+  button().focus();list.replaceChildren=(...nodes)=>{replace(...nodes);doc.activeElement=body;focusedDocument=true;};
+  c.update({...spec,hiddenIds:['a']});
+  assert.equal(doc.activeElement,body,'newly activated document does not restore stale focus');
+  list.replaceChildren=replace;button().focus();c.update(spec);
+  assert.equal(doc.activeElement,button(),'ordinary owned focus is restored');
+ }finally{binding.destroy();c.destroy();}
+});
 test('controlled legend supports synchronous update and detaches callbacks on chart destruction',()=>{
  const c=chart(),root=rootFixture();let calls=0;mountLegend(c,root,{onToggle:({id,visible})=>{assert.equal(id,'a');calls++;c.update({...spec,hiddenIds:visible?[]:[id]});}});
  const first=root.children[0].children[0].children[0];const stale=first.onclick;first.onclick();assert.equal(c.getFrame().legend[0].visible,false);stale();assert.equal(calls,1);
