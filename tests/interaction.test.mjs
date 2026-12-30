@@ -152,6 +152,86 @@ test('interaction discards superseded move and select observations at each exter
  }
  assert.equal(checked,18);
 });
+// getFrame is itself a public structural adapter boundary, not just
+// a passive property of the engine. A retired frame must stop subsequent work.
+for(const stage of [1,2,3,4]){
+ test('interaction retires work during structural frame read '+stage,()=>{
+  const config={...spec,insets:{left:20,right:20,top:20,bottom:20},xAxis:{domain:[0,2]},yAxis:{domain:[0,4]}};
+  for(const type of ['move','select'])for(const action of ['update','destroy','nested']){
+   const c=createChartEngine(config,{render(){},destroy(){}}),listeners=new Map(),seen=[],leaves=[],queries=[],mapped=[],positionReads=[];
+   const target={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name)}};
+   const hostType=type==='move'?'pointermove':'click',at=x=>({clientX:x,clientY:150,button:0,isPrimary:true});
+   let armed=false,reads=0;
+   const port={
+    getFrame(){
+     const frame=c.getFrame();
+     if(armed&&++reads===stage){
+      armed=false;
+      if(action==='update')c.update({...config,width:450});
+      else if(action==='destroy')c.destroy();
+      else listeners.get(hostType)(at(200));
+     }
+     return frame;
+    },
+    on:(name,listener)=>c.on(name,listener),
+    hitTest(x,y,tolerance){queries.push(x);return c.hitTest(x,y,tolerance);}
+   };
+   const binding=attachInteractions(port,target,{tolerance:0,mapPointer(p){
+    mapped.push(p.x);
+    if(p.x!==180)return p;
+    return {get x(){positionReads.push('x');return p.x},get y(){positionReads.push('y');return p.y}};
+   }});
+   binding.on(type,event=>seen.push(event));binding.on('leave',event=>leaves.push(event.reason));
+   const dispatch=listeners.get(hostType);
+   try{
+    armed=true;
+    assert.doesNotThrow(()=>dispatch(at(180)),action+' stage '+stage);
+    assert.equal(reads,stage);assert.equal(armed,false);
+    assert.deepEqual(mapped.filter(x=>x===180),stage>=2?[180]:[]);
+    assert.deepEqual(positionReads,stage>=3?['x','y']:[]);
+    assert.deepEqual(queries.filter(x=>x===180),stage>=4?[180]:[]);
+    if(action==='destroy'){
+     assert.equal(listeners.size,0);assert.deepEqual(seen,[]);assert.deepEqual(leaves,[]);
+     const before=[mapped.length,queries.length];dispatch(at(200));assert.deepEqual([mapped.length,queries.length],before);
+    }else{
+     assert.equal(seen.length,action==='nested'?1:0);
+     if(action==='nested'){
+      assert.deepEqual(seen[0].position,{x:200,y:150});assert.equal(seen[0].hit.source.point.y,2);
+     }
+     listeners.get('pointerleave')(at(180));
+     assert.deepEqual(leaves,action==='nested'&&type==='move'?['pointer']:[]);
+     const previous=seen.length,x=action==='update'?225:200;
+     dispatch(at(x));assert.equal(seen.length,previous+1);
+     assert.deepEqual(seen.at(-1).position,{x,y:150});assert.equal(seen.at(-1).hit.source.point.y,2);
+    }
+   }finally{binding.destroy();c.destroy();}
+  }
+ });
+}
+test('overlay does not resurrect formatted text after the final structural frame read retires it',()=>{
+ const config={...spec,insets:{left:20,right:20,top:20,bottom:20},xAxis:{domain:[0,2]},yAxis:{domain:[0,4]}};
+ const c=createChartEngine(config,{render(){},destroy(){}}),target=new Target(),root=rootFixture();
+ let armed=false,reads=0;
+ const port={
+  getFrame(){
+   const frame=c.getFrame();
+   if(armed&&++reads===5){
+    armed=false;c.update({...config,series:[{...config.series[0],data:[{x:0,y:0}]}]});
+   }
+   return frame;
+  },
+  on:(type,fn)=>c.on(type,fn),hitTest:(...args)=>c.hitTest(...args)
+ };
+ const binding=mountChartOverlay(port,target,root,{mapPointer:p=>p,tolerance:0});
+ const [vertical,horizontal,tip]=root.children[0].children;
+ try{
+  armed=true;target.fire('pointermove',{clientX:200,clientY:150});
+  assert.equal(reads,5);assert.equal(armed,false);
+  assert.ok(vertical.hidden&&horizontal.hidden&&tip.hidden);assert.equal(tip.textContent,'');
+  target.fire('pointermove',{clientX:20,clientY:280});
+  assert.equal(tip.hidden,false);assert.equal(tip.textContent,'a\nx: 0\ny: 0');
+ }finally{binding.destroy();c.destroy();}
+});
 test('singular SVG, invalid options and disabled attachment',()=>{
  const c=chart(),target=new Target();target.localName='svg';target.getScreenCTM=()=>({is2D:true,inverse(){throw Error('singular')}});
  assert.equal(mapClientPoint(target,c.getFrame(),{x:1,y:2}),undefined);

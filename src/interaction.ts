@@ -50,17 +50,21 @@ function bindInteractions(owner:InteractionOwner|undefined):InteractionControlle
     const owned=owner;if(!owned)return;
     const {chart,target,mapper,tolerance}=owned;
     const revision=++generation,frame=chart.getFrame();
-    if(!frame.hitTesting)return;
+    const alive=()=>owner===owned&&generation===revision;
+    // A structural chart read can itself update or destroy the chart.
+    // Recheck ownership after the read, not only before it.
+    const current=()=>alive()&&chart.getFrame()===frame&&alive();
+    if(!alive()||!frame.hitTesting)return;
     const mapped=mapper(Object.freeze({x:event.clientX,y:event.clientY}),frame,target);
     // A user mapper may synchronously update or destroy the chart. Discard its stale result.
-    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
+    if(!current())return;
     const position=mapped&&point(mapped.x,mapped.y),p=frame.plot;
-    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
+    if(!current())return;
     if(!position||position.x<p.x||position.x>p.x+p.width||position.y<p.y||position.y>p.y+p.height){
       if(type==='move')throwErrors(leave('outside'),'Pointer leave listeners failed');return;
     }
     const hit=chart.hitTest(position.x,position.y,tolerance);
-    if(owner!==owned||generation!==revision||chart.getFrame()!==frame)return;
+    if(!current())return;
     if(type==='move'){
       // A listener can synchronously publish a new frame or pointer event.
       inside=true;lastMove=revision;
@@ -157,7 +161,7 @@ export function mountChartOverlay(chart:InteractionChart,target:ChartTarget,root
       if(typeof content!=='string')throw new TypeError('Tooltip formatter must return a string');
       // The formatter may destroy/update the chart. Never show a stale tooltip.
       if(token!==revision)return;
-      try{if(chart.getFrame()!==frame)return;}catch{return;}
+      try{if(chart.getFrame()!==frame||token!==revision)return;}catch{return;}
       tip.textContent=content;
       // The tooltip is the only in-flow grid item. Reserve its preferred
       // pointer-side gap, then let that track shrink if the text needs more
