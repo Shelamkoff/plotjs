@@ -412,12 +412,17 @@ try{
      clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
     }
     assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.clickTrusted,'Native click failed to activate embedded input document '+JSON.stringify({backend,radial,mode,clicked}));
-    // Some engines activate the frame but retain BODY focus on the first
-    // real click. One ordinary native Tab must enter its first input.
+    // Firefox can leave BODY active but start sequential navigation at
+    // the clicked control. If Tab already reached the legend, return to
+    // the input with a trusted Shift+Tab before the forward Tab probe.
     if(!clicked.focusedInput){
      assert.ok(clicked.activeBody,'Native click focused an unexpected element '+JSON.stringify({backend,radial,mode,clicked}));
      await page.keyboard.press('Tab');
      clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+     if(clicked.focusedItem&&clicked.entryTabTrusted){
+      await page.keyboard.press('Shift+Tab');
+      clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+     }
      assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.focusedInput&&clicked.entryTabTrusted,'Native entry Tab did not focus the intended input '+JSON.stringify({backend,radial,mode,clicked}));
      legendEntryTabs++;
     }
