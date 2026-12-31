@@ -389,14 +389,21 @@ try{
     outside.focus();if(!state().outside||state().docFocus)throw Error('Fixture did not leave embedded document');
     chart.update({...spec,width:220,height:180,hiddenIds:['a']});
     if(!state().outside||state().docFocus)throw Error('Inactive legend reclaimed native focus');
-    // Let the new child frame paint before using viewport coordinates.
-    // Firefox can otherwise route the first click to the frame's body.
-    await new Promise(resolve=>frame.contentWindow.requestAnimationFrame(()=>frame.contentWindow.requestAnimationFrame(resolve)));
+    // Sample the frame after layout in the active parent. An inactive
+    // about:blank child may not deliver animation frames in Firefox.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     const f=frame.getBoundingClientRect(),r=input.getBoundingClientRect();return {x:f.left+r.left+r.width/2,y:f.top+r.top+r.height/2};
    },{backend,radial,mode});
    try{
+    await page.mouse.move(point.x,point.y);
     await page.mouse.click(point.x,point.y);
     let clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+    // Some Firefox builds use the first click only to activate the frame.
+    // Still require a trusted click on the actual input before testing Tab.
+    if(clicked.docFocus&&clicked.parentFrame&&clicked.activeBody&&!clicked.clickTrusted){
+     await page.mouse.click(point.x,point.y);
+     clicked=await page.evaluate(()=>window.plotLegendReactivation.state());
+    }
     assert.ok(clicked.docFocus&&clicked.parentFrame&&clicked.clickTrusted,'Native click failed to activate embedded input document '+JSON.stringify({backend,radial,mode,clicked}));
     // Some engines activate the frame but retain BODY focus on the first
     // real click. One ordinary native Tab must enter its first input.
