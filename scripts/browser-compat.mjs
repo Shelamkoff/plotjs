@@ -365,7 +365,12 @@ try{
     const frame=document.createElement('iframe'),outside=document.createElement('button');outside.textContent='Parent control';
     Object.assign(frame.style,{position:'fixed',left:'16px',top:'16px',width:'440px',height:'340px',border:'0',zIndex:'10000',background:'white'});
     Object.assign(outside.style,{position:'fixed',left:'480px',top:'16px',zIndex:'10000'});
+    // Build the controls in a loaded document. Firefox may still replace
+    // an iframe's initial about:blank after the parent has taken focus.
+    const loaded=new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+    frame.srcdoc='<!doctype html><html lang="en"><title>Chart legend</title><body></body></html>';
     document.body.append(frame,outside);
+    await loaded;
     const doc=frame.contentDocument,holder=doc.createElement('div');doc.body.append(holder);
     const root=mode==='light'?holder:holder.attachShadow({mode}),input=doc.createElement('input'),legendRoot=doc.createElement('div');
     input.setAttribute('aria-label','Re-enter chart');input.value='Re-enter chart';
@@ -389,10 +394,12 @@ try{
     outside.focus();if(!state().outside||state().docFocus)throw Error('Fixture did not leave embedded document');
     chart.update({...spec,width:220,height:180,hiddenIds:['a']});
     if(!state().outside||state().docFocus)throw Error('Inactive legend reclaimed native focus');
-    // Sample the frame after layout in the active parent. An inactive
-    // about:blank child may not deliver animation frames in Firefox.
+    // Sample the frame after layout in the active parent.
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    const f=frame.getBoundingClientRect(),r=input.getBoundingClientRect();return {x:f.left+r.left+r.width/2,y:f.top+r.top+r.height/2};
+    const f=frame.getBoundingClientRect(),r=input.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    if(frame.contentDocument!==doc||doc.elementFromPoint(x,y)!==(mode==='light'?input:holder)||document.elementFromPoint(f.left+x,f.top+y)!==frame)
+     throw Error('Embedded input is not the native hit target '+JSON.stringify({backend,radial,mode,x,y,frame:f.toJSON(),input:r.toJSON()}));
+    return {x:f.left+x,y:f.top+y};
    },{backend,radial,mode});
    try{
     await page.mouse.move(point.x,point.y);
