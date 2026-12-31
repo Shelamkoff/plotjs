@@ -50,7 +50,10 @@ test('navigator provides named region, native controls, exact source values and 
  action(panel,'last').fire('click');assert.equal(navigator.getIndex(),24);
  action(panel,'next').fire('click');assert.equal(navigator.getIndex(),24);
  action(panel,'first').fire('click');assert.equal(navigator.getIndex(),0);
- input.value='7';panel.fire('keydown',{key:'Enter',target:input});assert.equal(navigator.getIndex(),6);
+ input.value='7';
+ assert.equal(panel.fire('keydown',{key:'Enter',keyCode:229,target:input}).defaultPrevented,false);
+ assert.equal(navigator.getIndex(),0);
+ panel.fire('keydown',{key:'Enter',target:input});assert.equal(navigator.getIndex(),6);
  input.value='12';action(panel,'go').fire('click');assert.equal(navigator.getIndex(),11);
  for(const invalid of ['','0','26','3.5','Infinity']){input.value=invalid;action(panel,'go').fire('click');assert.equal(navigator.getIndex(),11);assert.match(status.textContent,/whole number/);}
  for(const i of [-1,25,.5,NaN,Infinity,'1',undefined])assert.throws(()=>navigator.goTo(i),/outside current range/);

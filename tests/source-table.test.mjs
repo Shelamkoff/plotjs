@@ -40,7 +40,10 @@ test('native source table paginates exact values with no hidden per-row DOM',()=
  action(panel,'next').fire('click');assert.equal(table.getPage(),1);assert.equal(values(panel)[0][4],'3');
  action(panel,'last').fire('click');assert.equal(table.getPage(),2);assert.equal(values(panel).length,1);
  action(panel,'next').fire('click');assert.equal(table.getPage(),2);
- input.value='1';assert.equal(panel.fire('keydown',{target:input,key:'Enter'}).defaultPrevented,true);assert.equal(table.getPage(),0);
+ input.value='1';
+ assert.equal(panel.fire('keydown',{target:input,key:'Enter',keyCode:229}).defaultPrevented,false);
+ assert.equal(table.getPage(),2);
+ assert.equal(panel.fire('keydown',{target:input,key:'Enter'}).defaultPrevented,true);assert.equal(table.getPage(),0);
  input.value='2';action(panel,'go').fire('click');assert.equal(table.getPage(),1);
  for(const invalid of ['','0','4','1.5','Infinity']){input.value=invalid;action(panel,'go').fire('click');assert.equal(table.getPage(),1);}
  for(const i of [-1,3,.5,NaN,Infinity,'0'])assert.throws(()=>table.goToPage(i),/outside current source range/);

@@ -219,7 +219,7 @@ function bind(owner:Owner|undefined):ObservableDatumNavigator {
   function keydown(event:Event):void {
     const owned=owner;if(!owned||notifying)return;
     const e=event as KeyboardEvent;
-    if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     if(e.target===owned.nodes.input&&e.key==='Enter'){e.preventDefault();navigate('go');return;}
     // Never intercept arrow keys of controls, unrelated elements or a
     // surrounding chart. The dedicated panel itself must have focus.
