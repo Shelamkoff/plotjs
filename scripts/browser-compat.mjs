@@ -389,6 +389,9 @@ try{
     outside.focus();if(!state().outside||state().docFocus)throw Error('Fixture did not leave embedded document');
     chart.update({...spec,width:220,height:180,hiddenIds:['a']});
     if(!state().outside||state().docFocus)throw Error('Inactive legend reclaimed native focus');
+    // Let the new child frame paint before using viewport coordinates.
+    // Firefox can otherwise route the first click to the frame's body.
+    await new Promise(resolve=>frame.contentWindow.requestAnimationFrame(()=>frame.contentWindow.requestAnimationFrame(resolve)));
     const f=frame.getBoundingClientRect(),r=input.getBoundingClientRect();return {x:f.left+r.left+r.width/2,y:f.top+r.top+r.height/2};
    },{backend,radial,mode});
    try{
